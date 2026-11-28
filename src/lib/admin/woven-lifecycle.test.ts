@@ -115,7 +115,7 @@ describe("runAccountLifecycle", () => {
     const d: LifecycleDeps & { done: string[] } = {
       done,
       actor: vi.fn(async () => ({ id: "admin-id", email: "admin@example.com", role: "admin" as Role })),
-      loadPlan: vi.fn(async () => ({ rows, guard: { mutationsAllowed: true } }) as never),
+      loadPlan: vi.fn(async () => ({ rows, guard: { mutationsAllowed: true, codes: [] } }) as never),
       link: vi.fn(async (r) => void done.push(`link:${r.app_user_id}`)),
       ...over,
     };
@@ -137,9 +137,23 @@ describe("runAccountLifecycle", () => {
     expect(d.done).toEqual(["link:u-L1"]);
   });
 
-  it("nothing while the guards stop changes", async () => {
-    const d = deps(rows, { loadPlan: async () => ({ rows, guard: { mutationsAllowed: false } }) as never });
+  it("nothing while a directory-health guard stops changes", async () => {
+    // Changed on purpose (28 Nov 2026): the plan's guard is read by its codes, as the apply step reads it.
+    const d = deps(rows, { loadPlan: async () => ({ rows, guard: { mutationsAllowed: false, codes: ["directory_sync_stale"] } }) as never });
     expect(await runAccountLifecycle({ env: { ...ON, ...ACTOR } }, d)).toEqual({ status: "blocked", code: "guards" });
     expect(d.done).toEqual([]);
+  });
+
+  /*
+   * 23:17 UTC sync, 28 Nov 2026: Woven proposed 48 CREATE_USER (over the batch limit of 25), which this app never
+   * applies. The access sync's apply step ignores that guard; the link step stopped on it, and none of the exact email
+   * matches Pau approved ("if you are sure that there will be no problem … you can link them") was linked.
+   */
+  it("a create, location-move or role-change count over its limit does not stop a link", async () => {
+    for (const code of ["creates_exceed_batch_limit", "location_moves_exceed_threshold", "role_changes_exceed_threshold"]) {
+      const d = deps(rows, { loadPlan: async () => ({ rows, guard: { mutationsAllowed: false, codes: [code] } }) as never });
+      expect(await runAccountLifecycle({ env: { ...ON, ...ACTOR } }, d)).toEqual({ status: "completed", linked: 1, failed: 0 });
+      expect(d.done).toEqual(["link:u-L1"]);
+    }
   });
 });
