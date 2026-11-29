@@ -54,7 +54,7 @@ import { warningLevelFromConversation } from "@/lib/forms/warning-level-conversa
 import { TERMINATION_OPTION, statesTermination } from "@/lib/forms/termination-stated";
 import { saysTerminationWord } from "@/lib/forms/termination-word";
 import { cardPayrollAmount } from "@/lib/forms/card-payroll-amount";
-import { applyLoopFollowUpDefault } from "@/lib/forms/follow-up-default-write";
+import { applyLoopFollowUpDefault, followUpDefaultFailed } from "@/lib/forms/follow-up-default-write";
 import { EXIT_DETAIL_FIELDS, EXIT_NOTICE_GROUP, EXIT_OPTION, EXIT_TEMPLATE_KEY, EXIT_TYPE_GROUP } from "@/lib/forms/exit-library";
 import { employmentChangeKind } from "@/lib/forms/employment-change";
 import { exitReasonOnly } from "@/lib/forms/exit-reason-only";
@@ -848,7 +848,7 @@ export async function POST(request: Request) {
             ? parseHistory(body.conversation).filter((turn) => turn.role === "user").map((turn) => String(turn.content)).join("\n")
             : "",
           actorId: actor.id,
-        }).catch(() => null)
+        }).catch((error: unknown) => followUpDefaultFailed("create", error))
       : null;
 
     return NextResponse.json({
