@@ -1,5 +1,7 @@
 import { expect, vi } from "vitest";
 
+import { latestIncidentDateEnabled } from "@/lib/config/chat-quality-flags";
+
 import { STAFF, WEST_DODGE, type DirectoryRow, type ReplayCase, type ReplayContext } from "./cases";
 
 /**
@@ -45,7 +47,16 @@ async function told(t: ReplayContext, answer: string) {
   const reply = await thread.say(answer);
   expect(thread.proposal, `no Corrective Action card:\n${reply.content}`).toMatchObject({ templateKey: "dpoa", employeeName: "Rhea Calloway" });
   expect(observation(reply.content), `the shift dates are lost:\n${reply.content}`).toMatch(/11\/7 and 11\/8/);
-  expect(reply.content, `no date question:\n${reply.content}`).toMatch(/Which date goes on the form\?/);
+  /*
+   * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): several dates are no longer a question, on purpose; the card is
+   * dated with the latest (11/8) instead. Off, the question is asked, as this case was written for.
+   */
+  if (latestIncidentDateEnabled()) {
+    expect(reply.content, `the date is still asked about:\n${reply.content}`).not.toMatch(/Which date goes on the form\?/);
+    expect((thread.proposal as { formDate?: string | null } | null)?.formDate ?? null, "the card is not dated 11/8, the latest date").toBe("2026-11-08");
+  } else {
+    expect(reply.content, `no date question:\n${reply.content}`).toMatch(/Which date goes on the form\?/);
+  }
 }
 
 export const NOV8_CA_SHIFT_DATES_KEPT_CASES: ReplayCase[] = [
