@@ -71,7 +71,8 @@ function bundled(keep: (key: string) => boolean): GuideTemplate[] {
     }));
 }
 
-async function guideTemplates(): Promise<GuideTemplate[]> {
+/** The live library's guide templates (the bundled ones when it cannot be read); the loop's read_forms_guide reads them too. */
+export async function guideTemplates(): Promise<GuideTemplate[]> {
   try {
     const summaries = await listTemplateSummaries();
     return summaries

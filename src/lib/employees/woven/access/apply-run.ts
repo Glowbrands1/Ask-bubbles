@@ -7,6 +7,9 @@ import { applyAccessLifecycle, type ApplyDeps, type ApplyOutcome } from "./apply
 import { readWovenAccessConfig } from "./config";
 import { loadAccessPlan } from "./load";
 import { notifyAdminsOfDisabled } from "@/lib/admin/disable-notices";
+import { notifyOps } from "@/lib/ops/alerts";
+
+import { applyOutcomeAlert } from "./apply-alerts";
 
 /**
  * The apply step with the real services: the plan from the database, the
@@ -25,12 +28,17 @@ export function realApplyDeps(): ApplyDeps {
   };
 }
 
-export async function runAccessLifecycle(requestedBy: string, now: Date = new Date()): Promise<ApplyOutcome> {
+export async function runAccessLifecycle(requestedBy: string, now: Date = new Date(), deps: () => ApplyDeps = realApplyDeps): Promise<ApplyOutcome> {
   const config = readWovenAccessConfig();
   if (config.mode !== "apply") return { status: "off" };
+  let outcome: ApplyOutcome;
   try {
-    return await applyAccessLifecycle({ requestedBy, config, now }, realApplyDeps());
+    outcome = await applyAccessLifecycle({ requestedBy, config, now }, deps());
   } catch {
-    return { status: "failed", code: "apply_failed", accessRunId: null };
+    outcome = { status: "failed", code: "apply_failed", accessRunId: null };
   }
+  /* Owner, 29 Nov 2026: an aborted, failed or half-failed run tells the owner (log always; OPS_ALERT_EMAILS' bell). */
+  const alert = applyOutcomeAlert(outcome);
+  if (alert) await notifyOps(alert, now);
+  return outcome;
 }
