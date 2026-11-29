@@ -26,6 +26,9 @@ import { businessZone } from "@/lib/business-date";
  * (sidebar.tsx, `SearchLauncher`), it lives in the rail on desktop (`rail`)
  * and in the top bar on phones (`bar`), where that bar is always shown.
  */
+/** The panel's line when the notifications could not be read (`BellData.unavailable`). */
+export const BELL_UNAVAILABLE = "Your notifications couldn't be loaded just now. Reload the page in a moment.";
+
 export function NotificationBell({
   data,
   variant = "bar",
@@ -226,6 +229,7 @@ export function NotificationBell({
             };
           })}
           unread={unread}
+          {...(data.unavailable ? { emptyText: BELL_UNAVAILABLE } : {})}
           onOpen={(id) => {
             const n = items.find((item) => item.id === id);
             if (n) openOne(n);

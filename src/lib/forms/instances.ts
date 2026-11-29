@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { businessToday } from "@/lib/business-date";
+import type { FormsActor } from "./access";
 import { isProposalId } from "./proposal-id";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
@@ -1202,6 +1203,12 @@ export interface FinalizeOptions {
   readonly fromHrApproval?: boolean;
   /** With `fromHrApproval`: the HR account that approved, stored on the form's private approval columns only. */
   readonly hrDecidedBy?: string;
+  /**
+   * Who is finalizing, to look up the forms on file under their own Forms Register visibility before a blank Corrective
+   * Action history box is written "N/A" (`fillNoPriorActionsFound`). Without it nothing is looked up, so nothing is
+   * written: the box is never called empty unlooked.
+   */
+  readonly reader?: FormsActor;
 }
 
 /**
@@ -1254,14 +1261,32 @@ export function finalizePreflight(before: LoadedInstance, options: FinalizeOptio
  * Finalize and at "Finalize and send for approval", a Corrective Action whose history box is still blank — no step the
  * manager stated, no form on file the draft found — is written "N/A" by the app, with provenance saying so, rather than
  * refused. Anything already in the box is left exactly as it is. Returns the form as it now stands.
+ *
+ * ONLY WHEN THE LOOKUP SAID NONE (audit, 29 Nov 2026). It used to write "N/A" without looking, so a draft whose forms on
+ * file could not be read was frozen saying there was no history. Now the forms on file are looked up first, under the
+ * finalizing person's own visibility (`reader`), as the draft route reads them: "N/A" only when that read succeeded and
+ * found none to list. A failed read, or forms on file, leaves the box blank, so Finalize's required-field check asks the
+ * manager to fill in Prior actions while the form is still a draft.
  */
-export async function fillNoPriorActionsFound(before: LoadedInstance, actor: string): Promise<LoadedInstance> {
+export async function fillNoPriorActionsFound(before: LoadedInstance, actor: string, reader: FormsActor | null = null): Promise<LoadedInstance> {
   if (!allFieldsRequiredEnabled() || !editableDraftNow(before.instance)) return before;
   const onForm = fieldsForVariant(parseFormDocument(before.version.document), before.instance.variantKey).some(
     (field) => field.key === PRIOR_ACTIONS_KEY,
   );
   if (!onForm) return before;
   if ((before.values.find((row) => row.fieldKey === PRIOR_ACTIONS_KEY)?.value ?? "").trim() !== "") return before;
+  if (!reader) return before;
+  const { foundNoPriorForms, lookUpPriorFormsOnFile } = await import("./prior-forms");
+  const { priorFormsUpToTodayEnabled } = await import("@/lib/config/chat-quality-flags");
+  const lookup = await lookUpPriorFormsOnFile({
+    actor: reader,
+    employeeName: before.instance.employeeName ?? "",
+    excludeInstanceId: before.instance.id,
+    locationId: before.instance.locationId ?? null,
+    // As the draft route reads them (PRIOR_FORMS_UP_TO_TODAY_ENABLED: every form on file up to today).
+    before: priorFormsUpToTodayEnabled() ? businessToday() : before.instance.formDate,
+  });
+  if (!foundNoPriorForms(lookup)) return before;
   await writeValues(before.instance.id, { values: { [PRIOR_ACTIONS_KEY]: NO_PRIOR_ACTIONS_FOUND }, checked: {} }, "system", {
     [PRIOR_ACTIONS_KEY]: { source: "no_prior_actions_found" },
   });
@@ -1296,7 +1321,7 @@ export async function finalizeInstance(
   if (heldForHr(before.instance.hrApprovalState) && options.fromHrApproval !== true && (await hrHoldLive())) {
     throw new HeldForHrError();
   }
-  const checked = options.fromHrApproval === true ? before : await fillNoPriorActionsFound(before, actor);
+  const checked = options.fromHrApproval === true ? before : await fillNoPriorActionsFound(before, actor, options.reader ?? null);
   const { unverified } = finalizePreflight(checked, options);
 
   const supabase = getSupabaseAdmin();

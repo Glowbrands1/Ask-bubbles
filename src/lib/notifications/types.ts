@@ -27,6 +27,8 @@ export interface NewNotification {
 export interface BellData {
   items: AppNotification[];
   unread: number;
+  /** The notifications could not be read just now (audit, 29 Nov 2026): the panel says so, never "Nothing yet". */
+  unavailable?: boolean;
   /**
    * HR approvers only: how many forms in this app still need their decision (the Forms Register's "Pending HR approval"
    * count). Pau, 24 Nov 2026: "can u please not remove the notification in the bar on the left side if there are still

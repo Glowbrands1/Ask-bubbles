@@ -3,7 +3,8 @@ import "server-only";
 import { promptLabel } from "@/lib/ai/prompts";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { businessToday } from "@/lib/business-date";
-import { formRecordsNoJudgementEnabled, formsOnFileCountsEnabled, formsOnFileOrderMatchPossibleEnabled, priorRecordFinalOnlyEnabled } from "@/lib/config/chat-quality-flags";
+import { formRecordsNoJudgementEnabled, formsOnFileCountsEnabled, formsOnFileOrderMatchPossibleEnabled, parallelReadsEnabled, priorRecordFinalOnlyEnabled } from "@/lib/config/chat-quality-flags";
+import { held } from "@/lib/ai/held-promise";
 import { countFormsOnFile, type FormCounts } from "./forms-on-file-counts";
 import { locationById } from "@/lib/locations";
 import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
@@ -12,7 +13,7 @@ import type { AccessScope, Role } from "@/types";
 import type { FormsActor } from "./access";
 import { foldName } from "./fold-name";
 import { FOLLOW_UP_LABEL, followUpState } from "./follow-up";
-import { resolveFormsVisibility } from "./forms-visibility";
+import { resolveFormsVisibilityChecked } from "./forms-visibility";
 import { instanceListFilterFor, visibleInstances } from "./instance-scope";
 import { listInstances, type InstanceRow } from "./instances";
 import { authorizedLocationIds } from "./location-scope";
@@ -616,6 +617,8 @@ export function renderFormRecordsBlock(input: {
    * listed of how many, with whether the read was complete. Absent: as before.
    */
   counted?: { counts: FormCounts; listed: number; of: number; complete: boolean } | null;
+  /** A store lookup behind the reader's visibility failed (audit, 29 Nov 2026): the list may be missing forms. */
+  incomplete?: boolean;
 }): string {
   const viewerId = input.viewerId ?? null;
   const { words, matches, recent, today } = input;
@@ -623,6 +626,7 @@ export function renderFormRecordsBlock(input: {
   const sections: string[] = [
     FORM_RECORDS_HEADING,
     `${RECORDS_RULES} ${scopeSentence(input.visibility)}${viewerId ? ` ${CREATED_BY_RULE}` : ""}${formRecordsNoJudgementEnabled() ? ` ${RECORDS_NO_JUDGEMENT_RULE}` : ""}`,
+    ...(input.incomplete ? [FORM_RECORDS_INCOMPLETE_RULE] : []),
   ];
 
   if (matches) {
@@ -690,6 +694,10 @@ function narrowedSentence(narrowed: NarrowedList, count: number): string {
     : `This is every ${narrowedWhat(narrowed, false)} this user can see, read by form date — not a sample of recent forms. Never say the list is capped or that older ones may be missing.`;
 }
 
+/** Said when the reader's store list could not be fully read (`visibilityIncomplete`): never "not on file". */
+export const FORM_RECORDS_INCOMPLETE_RULE =
+  "Some of this manager's stores could not be checked just now, so this list may be missing forms. Say so plainly; never say a form is not on file or that there are none.";
+
 export const FORM_RECORDS_UNAVAILABLE_BLOCK = `${FORM_RECORDS_HEADING}
 
 The Forms Register could not be read for this question. Say you could not check the Forms Register just now and that the manager can look in ${REGISTER_PATH} directly. Never guess whether any form exists.`;
@@ -715,11 +723,19 @@ export const FORM_RECORDS_PERMISSION = "view_form_monitoring" as const;
 export async function chatFormsActor(actor: FormRecordsActor): Promise<FormsActor | null> {
   if (!actor.verified || !actor.subject || !actor.role || !actor.scope) return null;
   if (!hasPermission(activePermissionMatrix(), actor.role, FORM_RECORDS_PERMISSION)) return null;
-  const visibility = await resolveFormsVisibility({
+  /*
+   * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026; default off): the HR-approver read needs only the caller's id, so it
+   * starts beside the visibility read instead of after it. Each is awaited where it was (the visibility first), so a
+   * failed read fails as before: a visibility that cannot be resolved throws first, and the approver's rejection is held
+   * until its own await (`held-promise.ts`). Off, null: the approver is read after the visibility, as before.
+   */
+  const approver = parallelReadsEnabled() ? held(resolveHrApprover(actor.subject)) : null;
+  const checked = await resolveFormsVisibilityChecked({
     subject: actor.subject,
     role: actor.role,
     scope: actor.scope,
   });
+  const visibility = checked.scope;
   /*
    * THE STORED SCOPE TRAVELS WITH THE VISIBILITY, as it does for every forms
    * route: `visibleInstances` needs it to keep the reader's own forms at a
@@ -731,7 +747,9 @@ export async function chatFormsActor(actor: FormRecordsActor): Promise<FormsActo
     verified: true,
     scope: actor.scope,
     visibility,
-    hrApprover: await resolveHrApprover(actor.subject),
+    hrApprover: await (approver ?? resolveHrApprover(actor.subject)),
+    // A visibility lookup failed (audit, 29 Nov 2026): the forms read under it may be missing some.
+    ...(checked.incomplete ? { visibilityIncomplete: true } : {}),
   };
 }
 
@@ -820,7 +838,7 @@ export async function loadFormRecords(input: {
         const counted = all
           ? { counts: countFormsOnFile([...all.named, ...all.possible]), listed: matches.named.length + matches.possible.length + notOnFile.length, of: all.named.length + all.possible.length, complete: read.length < asked }
           : null;
-        return { block: renderFormRecordsBlock({ visibility, words, matches, recent: [], notOnFile, today, viewerId, narrowed: matchNarrowed, counted }) };
+        return { block: renderFormRecordsBlock({ incomplete: formsActor.visibilityIncomplete === true, visibility, words, matches, recent: [], notOnFile, today, viewerId, narrowed: matchNarrowed, counted }) };
       }
     }
 
@@ -838,7 +856,7 @@ export async function loadFormRecords(input: {
       const cutOff = read.length >= asked;
       const counted = counting ? { counts: countFormsOnFile(found), listed: listed.length, of: found.length, complete: !cutOff } : null;
       return {
-        block: renderFormRecordsBlock({ viewerId, visibility, words, matches: null, recent: split.onFile, notOnFile: split.notOnFile, today, narrowed: { ...narrowed, cutOff }, counted }),
+        block: renderFormRecordsBlock({ incomplete: formsActor.visibilityIncomplete === true, viewerId, visibility, words, matches: null, recent: split.onFile, notOnFile: split.notOnFile, today, narrowed: { ...narrowed, cutOff }, counted }),
       };
     }
 
@@ -854,7 +872,7 @@ export async function loadFormRecords(input: {
      */
     const named = words.length > 0 && looksLikeItNamesSomebody(nameSource);
     return {
-      block: renderFormRecordsBlock({
+      block: renderFormRecordsBlock({ incomplete: formsActor.visibilityIncomplete === true,
         viewerId,
         visibility,
         words,

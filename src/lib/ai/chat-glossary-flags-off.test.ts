@@ -261,6 +261,8 @@ const FLIPPED_AFTER_RECORDING = [
   "RELATIVE_DAY_PART_WORDS_ENABLED",
   "REOPEN_IS_OPENING_ENABLED",
   "THIS_FORM_IS_ABOUT_ENABLED",
+  // Changed on purpose (flag now on in production, 29 Nov): its general-advice rule is in the answering call's system prompt, which this recording predates; so it is compared with it off.
+  "GENERAL_ADVICE_ENABLED",
 ];
 const PRODUCTION = [...PRODUCTION_FLAGS.on, ...PRODUCTION_FLAGS.assumedOn].filter((name) => name !== FLAG && !FLIPPED_AFTER_RECORDING.includes(name));
 const TOUCHED = [...new Set([FLAG, "FORM_EDIT_SINGLE_WRITER_ENABLED", "FORM_EDIT_TOOL_IN_STREAM_ENABLED", ...PRODUCTION, ...PRODUCTION_FLAGS.off])];

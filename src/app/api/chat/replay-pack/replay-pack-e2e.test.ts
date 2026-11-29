@@ -210,7 +210,7 @@ vi.mock("@/lib/forms/form-patch-call", () => ({
  * `t.failSavesOf` (ported from the sibling app, QA, 9 Nov 2026): a save of the form's values that includes the named
  * field returns an error, as a failed database write would, so a case can make a turn throw part-way.
  */
-const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null }));
+const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, formsOnFile: false as false | "all" | "history" }));
 
 /*
  * `t.draftWriteCarries` (coding 6, 10 Nov 2026; DRAFT_WRITE_NEVER_SILENT_ENABLED): the draft route's next write through
@@ -229,6 +229,36 @@ vi.mock("@/lib/forms/form-write", async (importOriginal) => {
     }) as typeof actual.draftWrite,
   };
 });
+/*
+ * `t.formsOnFileFail` (silent-failure audit, 29 Nov 2026, finding 6): from now on, every Forms Register read BY AN
+ * EMPLOYEE'S NAME (`listInstances` with employeeNameWords: its `.or()` on employee_name) answers an error, as a database
+ * blip does; every other read of the register works. The fake's queries chain by returning themselves. "history": only
+ * the reads of a person's whole history fail (no form-date filter); a read of one day's forms (the same-incident check)
+ * still works.
+ */
+function failingByName(builder: Record<string, unknown>, which: "all" | "history"): Record<string, unknown> {
+  let byName = false;
+  let dated = false;
+  const wrapped: Record<string, unknown> = new Proxy(builder, {
+    get(inner, key) {
+      const member = Reflect.get(inner, key, inner);
+      if (key === "then") {
+        const failed = byName && (which === "all" || !dated);
+        if (!failed) return (member as (...args: unknown[]) => unknown).bind(inner);
+        return (onfulfilled?: (value: unknown) => unknown, onrejected?: (reason: unknown) => unknown) =>
+          Promise.resolve({ data: null, error: { message: "replay fault: the Forms Register is unavailable" } }).then(onfulfilled, onrejected);
+      }
+      if (typeof member !== "function") return member;
+      return (...args: unknown[]) => {
+        if (key === "or" && String(args[0]).includes("employee_name")) byName = true;
+        if ((key === "gte" || key === "lte") && args[0] === "form_date") dated = true;
+        const result = (member as (...a: unknown[]) => unknown).apply(inner, args);
+        return result === inner ? wrapped : result;
+      };
+    },
+  });
+  return wrapped;
+}
 function withFaults<T>(client: T): T {
   return new Proxy(client as object, {
     get(target, prop, receiver) {
@@ -236,6 +266,7 @@ function withFaults<T>(client: T): T {
       if (prop !== "from" || typeof value !== "function") return value;
       return (table: string) => {
         const builder = (value as (name: string) => Record<string, unknown>).call(target, table);
+        if (table === "form_instance_overview" && faults.formsOnFile) return failingByName(builder, faults.formsOnFile);
         if (table !== "form_instance_values" || !faults.field) return builder;
         const upsert = builder.upsert as ((rows: unknown, options?: unknown) => unknown) | undefined;
         if (typeof upsert !== "function") return builder;
@@ -887,6 +918,7 @@ beforeEach(async () => {
   patchScript.cardCalls = 0;
   faults.field = null;
   faults.strayDraftField = null;
+  faults.formsOnFile = false;
   state.directory = [
     { id: "e-1", firstName: "Quinn", lastName: "Marlowe", preferredFirstName: null, employmentStatus: "active", locationIds: ["loc-66"], positionName: null },
     { id: "e-2", firstName: "Dale", lastName: "Ferris", preferredFirstName: null, employmentStatus: "active", locationIds: ["loc-66"], positionName: null },
@@ -1174,6 +1206,9 @@ function context(): ReplayContext {
     },
     rosterFails: () => {
       loop.rosterFails = true;
+    },
+    formsOnFileFail: (on = true, which = "all") => {
+      faults.formsOnFile = on ? which : false;
     },
     formsAllStoreAccess: (mode = "all") => {
       store.forms_all_store_access!.push({ app_user_id: "qa-manager", visibility_mode: mode, revoked_at: null });

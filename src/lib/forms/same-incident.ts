@@ -24,17 +24,35 @@ export interface SameDayOnFile {
   readonly finalizedAt: string | null;
 }
 
+/*
+ * NULL WHEN THE FORMS ON FILE COULD NOT BE READ (silent-failure audit, 29 Nov 2026). The read used to answer "none" on an
+ * error, so the guard let a second form for the same incident through: the duplicate Pau reported. A failed read is
+ * logged (`same_incident.read_failed`) and returned as null; the caller holds the card and says it couldn't check.
+ */
 export async function formsOnFileSameDay(
   actor: FormsActor,
   input: { readonly nameWords: readonly string[]; readonly isPerson: (employeeName: string) => boolean; readonly templateKey: string; readonly formDate: string; readonly except?: readonly (string | null | undefined)[] },
-): Promise<SameDayOnFile[]> {
+): Promise<SameDayOnFile[] | null> {
   if (input.nameWords.length === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(input.formDate)) return [];
-  const rows = await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: [...input.nameWords], formDateFrom: input.formDate, formDateTo: input.formDate }).catch(() => []);
+  // The store list behind the read failed in part (forms-visibility.ts): a form may be missing, so it is not checked.
+  if (actor.visibilityIncomplete === true) return null;
+  let rows: Awaited<ReturnType<typeof listInstances>>;
+  try {
+    rows = await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: [...input.nameWords], formDateFrom: input.formDate, formDateTo: input.formDate });
+  } catch (error) {
+    console.error(JSON.stringify({ event: "same_incident.read_failed", level: "error", reason: error instanceof Error ? error.message : String(error) }));
+    return null;
+  }
   return visibleInstances(actor, rows)
     .filter((row) => row.templateKey === input.templateKey && row.formDate === input.formDate && (row.status === "draft" || row.status === "finalized") && !(input.except ?? []).includes(row.id))
     .filter((row) => input.isPerson(row.employeeName ?? ""))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .map((row) => ({ id: row.id, form: row.templateName, status: row.status as "draft" | "finalized", formDate: row.formDate!, finalizedAt: row.finalizedAt ?? null }));
+}
+
+/** What Create answers when the forms on file could not be read for the same-incident check (503: try again). */
+export function sameDayUncheckedMessage(name: string, formName: string): string {
+  return `I couldn't check whether ${name} already has a ${formName.replace(/\s+Form$/i, "")} for that date, so nothing was created. Please try again in a moment.`;
 }
 
 /** "<P> already has a Corrective Action for 11/18 (finalized 11/19). Do you want to open that one, or is this a separate incident?" */

@@ -326,7 +326,7 @@ export async function POST(request: Request) {
       const sameDayKinds = settledNames ? settledNames.sameIncidentKinds() : new Set<string>();
       const saveDate = isIsoCalendarDate(body.formDate) ? body.formDate : businessToday();
       if (settlement && sameDayKinds.has(body.templateKey) && settlement.sameIncidentChecked !== saveDate) {
-        const [{ formsOnFileSameDay, sameDayOnFileQuestion }, { candidateNameWords }, { samePerson }] = await Promise.all([
+        const [{ formsOnFileSameDay, sameDayOnFileQuestion, sameDayUncheckedMessage }, { candidateNameWords }, { samePerson }] = await Promise.all([
           import("@/lib/forms/same-incident"),
           import("@/lib/forms/chat-form-records"),
           import("@/lib/forms/proposal"),
@@ -338,6 +338,11 @@ export async function POST(request: Request) {
           templateKey: body.templateKey,
           formDate: saveDate,
         });
+        // The forms on file could not be read (audit, 29 Nov 2026): held, never created unchecked. 503: worth retrying.
+        if (onFile === null) {
+          const first = cardName.trim().split(/\s+/)[0] || cardName;
+          return NextResponse.json({ error: sameDayUncheckedMessage(first, template.name), code: "same_incident_unchecked" }, { status: 503 });
+        }
         if (onFile.length > 0) {
           const first = cardName.trim().split(/\s+/)[0] || cardName;
           return NextResponse.json({ error: sameDayOnFileQuestion(first, template.name, onFile), code: "same_incident_on_file" }, { status: 409 });
@@ -385,11 +390,13 @@ export async function POST(request: Request) {
       : null;
     const sameChat: SameChat | undefined = sameChatOnly ? { conversationKey: chatKey } : undefined;
     const cardDate = isIsoCalendarDate(body.formDate) ? body.formDate : null;
-    const reused = (instance: { formDate?: string | null }) =>
+    const reused = (instance: { formDate?: string | null }, factsNotAdded = false) =>
       NextResponse.json({
         instance,
         reused: true,
         ...(sameChatOnly && instance.formDate ? { reusedFrom: instance.formDate } : {}),
+        // What was said since the draft could not be added (audit, 29 Nov 2026): the card says so.
+        ...(factsNotAdded ? { reusedFactsNotAdded: true } : {}),
       });
 
     /*
@@ -685,16 +692,25 @@ export async function POST(request: Request) {
          * The facts said since that draft was made, then this card's own
          * stated answers where the draft is still blank — never over a value.
          */
+        /*
+         * A FAILED UPDATE IS SAID (silent-failure audit, 29 Nov 2026): the draft still opens, but the card tells the
+         * manager what they said since may be missing (`reusedFactsNotAdded`), and the failure is logged.
+         */
+        let factsNotAdded = false;
+        const notAdded = (step: string) => (error: unknown) => {
+          factsNotAdded = true;
+          console.error(JSON.stringify({ event: "forms.draft_reuse.update_failed", level: "error", step, reason: error instanceof Error ? error.message : String(error) }));
+        };
         await applyTurnsSinceDraft({
           request,
           instanceId: String(same.instance.id),
           turns: chatTurns,
           lastTurnId: same.lastTurnId,
           today: businessToday(),
-        }).catch(() => undefined);
-        await applyCardFacts(String(same.instance.id)).catch(() => undefined);
+        }).catch(notAdded("turns_since_draft"));
+        await applyCardFacts(String(same.instance.id)).catch(notAdded("card_facts"));
         const updated = await loadInstance(String(same.instance.id)).catch(() => null);
-        return reused(updated?.instance ?? same.instance);
+        return reused(updated?.instance ?? same.instance, factsNotAdded);
       }
     }
 

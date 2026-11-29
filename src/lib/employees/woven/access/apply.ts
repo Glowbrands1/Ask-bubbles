@@ -91,12 +91,17 @@ export interface ApplyTally {
   skipped: number;
 }
 
+/*
+ * NOTHING FAILS SILENTLY (owner, 29 Nov 2026). `failures` counts each failed step by its result code (codes only, never
+ * a name), and `closeFailed` says the run record could not be closed, so the next run may read `busy` for up to 30
+ * minutes. The caller (`apply-run.ts`) turns every abort, failure and unclosed run into an owner-only ops alert.
+ */
 export type ApplyOutcome =
   | { status: "off" }
   | { status: "busy" }
-  | { status: "aborted"; accessRunId: string; guardCodes: string[] }
-  | { status: "completed"; accessRunId: string; tally: ApplyTally }
-  | { status: "failed"; code: string; accessRunId: string | null };
+  | { status: "aborted"; accessRunId: string; guardCodes: string[]; closeFailed?: true }
+  | { status: "completed"; accessRunId: string; tally: ApplyTally; failures: Record<string, number>; closeFailed?: true }
+  | { status: "failed"; code: string; accessRunId: string | null; failures?: Record<string, number> };
 
 interface RecordedAction {
   external_employee_id: string | null;
@@ -172,7 +177,26 @@ export async function applyAccessLifecycle(request: ApplyRequest, deps: ApplyDep
 
   const recorded: RecordedAction[] = [];
   const tally: ApplyTally = { applied: {}, failed: {}, skipped: 0 };
+  const failures: Record<string, number> = {};
   const bump = (bucket: "applied" | "failed", key: ApplyCapability) => (tally[bucket][key] = (tally[bucket][key] ?? 0) + 1);
+  const fail = (key: ApplyCapability, code: string) => {
+    bump("failed", key);
+    const name = `${key}:${SAFE_CODE.test(code) ? code : "failed"}`;
+    failures[name] = (failures[name] ?? 0) + 1;
+  };
+  /* The run record's close. An error is reported, never ignored: an unclosed run reads `busy` to the next one. */
+  const close = async (status: "completed" | "aborted" | "failed", guardCodes: string[], counts: Record<string, unknown>) => {
+    const closed = await deps.rpc("employee_access_finish_apply_run", { p_run: runId, p_status: status, p_guard_codes: guardCodes, p_counts: counts });
+    return !closed.error;
+  };
+  /* Owner, 28 Nov 2026: the administrators hear about every sign-in turned off (`src/lib/admin/disable-notices.ts`). */
+  const disabledPeople: DisabledSignIn[] = [];
+  let disabledNotified = false;
+  const notifyDisabled = async () => {
+    if (disabledNotified || disabledPeople.length === 0) return;
+    disabledNotified = true;
+    await deps.notifyDisabled?.(disabledPeople).catch(() => undefined);
+  };
   const flush = async () => {
     if (recorded.length === 0) return;
     const batch = recorded.splice(0, recorded.length);
@@ -184,8 +208,6 @@ export async function applyAccessLifecycle(request: ApplyRequest, deps: ApplyDep
     /* 2. the plan, after the lock */
     const plan = await deps.loadPlan(now);
     const enabled = new Set<string>(config.applyActions);
-    /* Owner, 28 Nov 2026: the administrators hear about every sign-in turned off (`src/lib/admin/disable-notices.ts`). */
-    const disabledPeople: DisabledSignIn[] = [];
     const inBatch = (row: PlannedRow) => config.employeeAllowlist === null || (row.externalEmployeeId !== null && config.employeeAllowlist.includes(row.externalEmployeeId));
     const rows = [...plan.rows].sort((a, b) => a.key.localeCompare(b.key));
     const counts = { actions: plan.counts, guard: plan.guard.details, guardCodes: plan.guard.codes, mappings: plan.mappings };
@@ -198,8 +220,8 @@ export async function applyAccessLifecycle(request: ApplyRequest, deps: ApplyDep
         recorded.push(...recordRow(row, isMutating(primary) ? { result: "skipped", code: "guard_blocked" } : { result: "planned", code: null }));
       }
       await flush();
-      await deps.rpc("employee_access_finish_apply_run", { p_run: runId, p_status: "aborted", p_guard_codes: blocking, p_counts: counts });
-      return { status: "aborted", accessRunId: runId, guardCodes: blocking };
+      const closed = await close("aborted", blocking, counts);
+      return { status: "aborted", accessRunId: runId, guardCodes: blocking, ...(closed ? {} : { closeFailed: true as const }) };
     }
 
     /* 4. the disables */
@@ -227,25 +249,26 @@ export async function applyAccessLifecycle(request: ApplyRequest, deps: ApplyDep
       }
 
       const outcome = await disableTerminated(row, deps, setBy);
-      bump(outcome.result, primary);
+      if (outcome.result === "applied") bump("applied", primary);
+      else fail(primary, outcome.code);
       if (primary === "DISABLE_TERMINATED" && outcome.result === "applied") disabledPeople.push(disabledSignIn(row));
       recorded.push(...recordRow(row, { result: outcome.result, code: outcome.code }, outcome.appUserId ?? row.appUserId));
       /* Recorded at once, so a run that dies later still shows what it did. */
       await flush();
     }
 
-    if (disabledPeople.length > 0) await deps.notifyDisabled?.(disabledPeople).catch(() => undefined);
+    await notifyDisabled();
 
     /* 5. the record */
     await flush();
-    await deps.rpc("employee_access_finish_apply_run", { p_run: runId, p_status: "completed", p_guard_codes: [], p_counts: { ...counts, tally } });
-    return { status: "completed", accessRunId: runId, tally };
+    const closed = await close("completed", [], { ...counts, tally });
+    return { status: "completed", accessRunId: runId, tally, failures, ...(closed ? {} : { closeFailed: true as const }) };
   } catch {
+    /* A late failure (a record that could not be saved) must not lose the notice for sign-ins already turned off. */
+    await notifyDisabled();
     await flush().catch(() => undefined);
-    await Promise.resolve(
-      deps.rpc("employee_access_finish_apply_run", { p_run: runId, p_status: "failed", p_guard_codes: [], p_counts: { tally } }),
-    ).catch(() => undefined);
-    return { status: "failed", code: "apply_interrupted", accessRunId: runId };
+    await Promise.resolve(close("failed", [], { tally })).catch(() => undefined);
+    return { status: "failed", code: "apply_interrupted", accessRunId: runId, failures };
   }
 }
 

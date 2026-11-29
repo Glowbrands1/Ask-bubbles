@@ -72,6 +72,25 @@ export interface FakeStore {
   forms_all_store_access?: Row[];
 }
 
+/**
+ * The HR approver list (`form_hr_approvers`): a store that does not model it reads it as empty (nobody approves), as the
+ * suites that never meant to model HR approval always had it. Since the silent-failure audit (29 Nov 2026) a failed read
+ * of the list is never "nobody" (`readHrApprovers`), so a missing table here would read as an outage in every such suite.
+ * A case that wants the outage fails the read itself.
+ */
+const EMPTY_UNLESS_GIVEN = new Set([
+  "form_hr_approvers",
+  /*
+   * The forms-visibility lookups' tables (`forms-visibility.ts`), likewise (the audit's second pull request): a failed
+   * visibility lookup is now reported (`visibilityIncomplete`), so an unmodelled one reads as an account with no
+   * designation and no Woven record, as it always did.
+   */
+  "forms_all_store_access",
+  "employee_access_preview",
+  // Not employee_location_affiliations or woven_location_map: suites delete those to model a Woven outage, and they are
+  // read only for an account employee_access_preview names.
+]);
+
 /** The view is a read of the same array — see the note above. */
 const VIEW_SOURCE: Record<string, keyof FakeStore> = {
   form_instance_overview: "form_instances",
@@ -103,6 +122,7 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: null }> {
   private rows(): Row[] {
     const key = VIEW_SOURCE[this.table] ?? (this.table as keyof FakeStore);
     const rows = this.store[key];
+    if (!rows && EMPTY_UNLESS_GIVEN.has(this.table)) return [];
     if (!rows) throw new Error(`fake-supabase: no table "${this.table}"`);
     return rows;
   }
@@ -361,6 +381,15 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: null }> {
     onfulfilled?: ((value: { data: unknown; error: null }) => TResult1 | PromiseLike<TResult1>) | null,
     onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
   ): PromiseLike<TResult1 | TResult2> {
+    /*
+     * FAKE_SUPABASE_DELAY_MS (dev, opt-in; unset or 0 changes nothing): each query answers after this many ms, as a
+     * database round trip would, so a timing check (PARALLEL_READS_ENABLED, 29 Nov 2026) sees reads that wait on each
+     * other. The query runs after the wait.
+     */
+    const delayMs = Number(process.env.FAKE_SUPABASE_DELAY_MS ?? 0);
+    if (Number.isFinite(delayMs) && delayMs > 0) {
+      return new Promise<void>((resolve) => setTimeout(resolve, delayMs)).then(() => this.run()).then(onfulfilled, onrejected);
+    }
     return Promise.resolve(this.run()).then(onfulfilled, onrejected);
   }
 }

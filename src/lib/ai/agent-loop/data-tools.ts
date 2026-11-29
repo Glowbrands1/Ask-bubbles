@@ -398,6 +398,13 @@ export async function readCalendar(context: DataToolContext, input: Record<strin
     return { source: CALENDAR_SOURCE, reason_code: "read_failed", error: "The calendar could not be read just now. Say so; never say the calendar is empty." };
   }
   if (!view) return { source: CALENDAR_SOURCE, reason_code: "scope", error: "This account is not signed in with a verified identity, so its calendar cannot be read. Say so." };
+  /*
+   * OVERDUE ITEMS BEFORE THE RANGE (silent-failure audit, 29 Nov 2026; the morning's item 24). The default window starts
+   * today, so a follow-up or an HR approval that was due before it, still open, never reached the model, and the model was
+   * not told. With today in the range, the CALENDAR_OVERDUE_LOOKBACK days before it are read too and their overdue form
+   * follow-ups and HR approvals returned as `overdue_before_range`; a failed read of them is said (`not_loaded`).
+   */
+  const earlier = from <= context.today && context.today <= to ? await overdueBefore(context, from, deps) : null;
   const listed = view.events.slice(0, CALENDAR_LISTED);
   const place = appConfig().locationWord;
   return {
@@ -421,12 +428,41 @@ export async function readCalendar(context: DataToolContext, input: Record<strin
       app: e.source,
     })),
     ...(view.events.length > listed.length ? { listed: listed.length, of: view.events.length } : {}),
-    ...(view.notes.length ? { not_loaded: view.notes } : {}),
+    ...(earlier && earlier !== "failed" && earlier.length > 0
+      ? { overdue_before_range: earlier.slice(0, CALENDAR_LISTED).map((e) => ({ date: e.date, what: e.kind, title: e.title, status: "overdue", ...(e.location ? { [place]: e.location } : {}), ...(e.nameHidden ? { employee_name_hidden: true } : {}), ...(e.ownedBy ? { follow_up_owner: e.ownedBy, ...(e.yours ? { assigned_to_you: true } : {}) } : {}), app: e.source })) }
+      : {}),
+    ...(view.notes.length || earlier === "failed" ? { not_loaded: [...view.notes, ...(earlier === "failed" ? [`overdue items due before ${from}`] : [])] } : {}),
     note:
       "This is the manager's Calendar page for these dates (Central time). what: meeting = an L10 from the Leadership Hub (time_ct null means the Hub has no start time set yet: say so, never guess one; changed_for_this_date_only means that date's time was changed for that date only, and its weekly time is unchanged; a cancelled date is not listed; you_attend false means the manager does not attend that meeting: say only that it exists and when, never who attends, who leads it or what it covers); form-follow-up and hr-approval use the same overdue rule as the Overview and the forms pages; google-reviews = the weekly check of a " + place + "'s Google Reviews; reminder = a personal or team reminder. holiday = a US holiday (federal; '(observed)' is the weekday a weekend federal holiday is observed; '(observance)' is a common day such as Christmas Eve or Black Friday, not a federal holiday): it says nothing about whether a " + place + " is open or its hours, so never state opening hours or closures from it. employee_name_hidden means only admins, HR, the person who created that form and the person its follow-up was handed to may see who it is for: never guess or look up the name, and say exactly that if asked. follow_up_owner: the creator handed that follow-up to this person (assigned_to_you: to this manager). " +
       (view.notes.length ? "not_loaded lists sources that did not answer: say which, and never say there is nothing from them. " : "") +
+      (earlier && earlier !== "failed" && earlier.length > 0 ? `overdue_before_range lists form follow-ups and HR approvals due in the ${CALENDAR_OVERDUE_LOOKBACK} days before ${from} that are still open: they are overdue now, so say them too. ` : "") +
       "Time off is never on the calendar. To ADD a reminder use propose_reminder.",
   };
+}
+
+/** How many days before the range read_calendar reads for overdue items (the Calendar's own 62-day limit). */
+export const CALENDAR_OVERDUE_LOOKBACK = 62;
+
+/** The overdue form follow-ups and HR approvals due in the lookback before `from`; "failed" when they could not be read. */
+async function overdueBefore(context: DataToolContext, from: string, deps: DataToolDeps): Promise<CalendarView["events"] | "failed"> {
+  const { addDays } = await import("@/lib/calendar/range");
+  try {
+    const view = await (deps.loadCalendar ?? DEFAULT_DATA_TOOL_DEPS.loadCalendar!)({
+      subject: context.actor.subject ?? "",
+      email: context.actor.email ?? "",
+      displayName: "",
+      verified: context.actor.verified === true,
+      role: context.actor.role,
+      scope: context.actor.scope,
+      from: addDays(from, -CALENDAR_OVERDUE_LOOKBACK),
+      to: addDays(from, -1),
+    });
+    if (!view) return [];
+    return view.events.filter((e) => (e.kind === "form-follow-up" || e.kind === "hr-approval") && e.status === "overdue");
+  } catch (error) {
+    console.error(JSON.stringify({ event: "read_calendar.overdue_read_failed", level: "error", reason: error instanceof Error ? error.message : String(error) }));
+    return "failed";
+  }
 }
 
 /**
@@ -1068,7 +1104,7 @@ export function dataToolSpecs(config: AppConfig) {
     {
       name: "read_calendar",
       description:
-        "The manager's Calendar: their form follow-ups and HR approvals by due date, the weekly Google Reviews check for each of their " + places + ", their reminders and their team's, their L10 meetings (day and Central time) from the Leadership Hub, and US holidays (federal, observed days and common observances such as Christmas Eve and Black Friday). from/to are YYYY-MM-DD (default today and the next 13 days, at most 62 days). Use it for \"what's on my calendar this week?\", \"when is my next L10?\", \"what do I have on Friday?\", \"what holidays are in December?\", \"when is Thanksgiving?\". Time off is never on it." + pagesToolLine(config.readablePages, "read_calendar"),
+        "The manager's Calendar: their form follow-ups and HR approvals by due date, the weekly Google Reviews check for each of their " + places + ", their reminders and their team's, their L10 meetings (day and Central time) from the Leadership Hub, and US holidays (federal, observed days and common observances such as Christmas Eve and Black Friday). from/to are YYYY-MM-DD (default today and the next 13 days, at most 62 days). Use it for \"what's on my calendar this week?\", \"when is my next L10?\", \"what do I have on Friday?\", \"what holidays are in December?\", \"when is Thanksgiving?\". A follow-up or HR approval still open from before the dates asked comes back as overdue_before_range (\"what's overdue?\"). Time off is never on it." + pagesToolLine(config.readablePages, "read_calendar"),
       input_schema: {
         type: "object",
         properties: {
