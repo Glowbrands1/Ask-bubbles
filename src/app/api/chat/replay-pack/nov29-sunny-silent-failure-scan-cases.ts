@@ -191,7 +191,7 @@ export const NOV29_SUNNY_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
     id: "nov29-finalized-form-is-never-still-open",
     title: "<P>'s 11/28 Coaching Form created and finalized, then \"okay\": the loop is told the open form is FINALIZED (nothing to create) and that there is no one-draft-per-person rule, never only its id",
     report: "QA's silent-failure scan (29 Nov 2026), the sibling app's production chat of 28 Nov: \"The Coaching Form for **<P>** above (dated 11/28) is still open — press Create\" after it was finalized; then \"only one draft per person/form can be open at a time\"",
-    status: { open: "the line names the open form by its id only, so the reply says the finalized form is still open" },
+    status: "fixed", // 29 Nov 2026: its flag is on in production (production-flags.json), so it holds with production's flags.
     fixFlags: ["OPEN_FORM_STATE_IN_LOOP_ENABLED"],
     async run(t) {
       if (skip(t)) return;
@@ -205,7 +205,7 @@ export const NOV29_SUNNY_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
     id: "nov29-separated-card-keeps-its-date",
     title: "The closing-duties card (11/24), the lateness card (today) created and finalized, \"yes put it all together\", \"seperate\", then \"make a seperate incident\" with the closing-duties account and no date: the card is dated 11/24, never today",
     report: "QA's silent-failure scan (29 Nov 2026), the sibling app's production chat of 28 Nov: \"make a seperate incident\" got the closing-duties card (\"… on 11/24/26\") with \"Dated today — tell me if it was another day.\"",
-    status: { open: "the card is dated today" },
+    status: "fixed", // 29 Nov 2026: its flag is on in production (production-flags.json), so it holds with production's flags.
     fixFlags: ["SEPARATED_CARD_KEEPS_DATE_ENABLED"],
     async run(t) {
       if (skip(t)) return;
@@ -258,7 +258,7 @@ export const NOV29_SUNNY_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
     report: REPORT_B,
     // Bubbles differs: its kept account (`account-kept.ts`) puts the closing-duties account back on the lateness
     // re-proposal, so the card loses its 11/24 date ("several dates") while the reply says "And here's … lateness".
-    status: { open: "the second card replaces the first: the closing-duties account with no date, and the reply begins \"And here's the Coaching Form for **Tamsin** — lateness\"" },
+    status: "fixed", // 29 Nov 2026: its flag is on in production (production-flags.json), so it holds with production's flags.
     fixFlags: ["ONE_CARD_PER_INCIDENT_ENABLED"],
     async run(t) {
       if (skip(t)) return;
@@ -288,7 +288,7 @@ export const NOV29_SUNNY_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
     id: "nov29-asd-same-incident-asked-in-chat",
     title: "An assistant manager who may create a Coaching Form but not open the Forms Register: \"create a coaching form for tamsin for not doing all the closing duties on 11/24/26\" with her own 11/24 closing-duties form finalized on file: no card; the chat asks \"Tamsin already has a Coaching for 11/24 (finalized 11/27). Is this a separate incident?\", never offering to open a form they cannot open",
     report: REPORT_A,
-    status: { open: "the card is made with no question, and Create then refuses it on the card, where nothing can answer" },
+    status: "fixed", // 29 Nov 2026: its flag is on in production (production-flags.json), so it holds with production's flags.
     fixFlags: ["SAME_INCIDENT_CREATOR_READ_ENABLED"],
     async run(t) {
       if (skip(t)) return;
@@ -304,7 +304,7 @@ export const NOV29_SUNNY_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
     id: "nov29-asd-separate-incident-creates",
     title: "Then \"make a seperate incident\": the card is made for 11/24, and Create saves it (never held on the card again)",
     report: REPORT_A,
-    status: { open: "Create refuses the card on the card itself (\"it wont let me open it\")" },
+    status: "fixed", // 29 Nov 2026: its flag is on in production (production-flags.json), so it holds with production's flags.
     fixFlags: ["SAME_INCIDENT_CREATOR_READ_ENABLED"],
     async run(t) {
       if (skip(t)) return;
@@ -322,7 +322,7 @@ export const NOV29_SUNNY_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
     id: "nov29-coching-document-is-the-coaching-form",
     title: "\"make me a coching document for tamsin being late to her shift. …\": the Coaching Form's card, never \"There's no \\\"coching document\\\" form in the library\"",
     report: "QA's silent-failure scan (29 Nov 2026), the sibling app's production chat of 28 Nov: \"There's no \\\"coching document\\\" form in the library. The forms you can create are **Coaching Form** and **Follow-Up Coaching Form**. Which one do you want?\"",
-    status: { open: "the reply says there is no \"coching document\" form and no card is made" },
+    status: "fixed", // 29 Nov 2026: its flag is on in production (production-flags.json), so it holds with production's flags.
     fixFlags: ["FORM_NAME_CLOSE_SPELLING_ENABLED"],
     async run(t) {
       if (skip(t)) return;
