@@ -404,6 +404,15 @@ export function promptCacheEnabled(): boolean {
 }
 
 /**
+ * Two retries, and a plain message when the model is overloaded, in
+ * call-claude's path and the agent loop (port from the sibling app, 29 Nov
+ * 2026). Off, the time limit's retry count and the existing failure text.
+ */
+export function modelRetryEnabled(): boolean {
+  return envFlag("MODEL_RETRY_ENABLED");
+}
+
+/**
  * One extraction over the whole conversation fills the form. A field is
  * written only from the manager's words, a later edit replaces it, and a
  * blank required field is asked once. Off, the existing form path is used.
@@ -1197,6 +1206,7 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "GLOBAL_STORE_ASK_ENABLED",
   "EDITION_SUPERSESSION_ENABLED",
   "PROMPT_CACHE_ENABLED",
+  "MODEL_RETRY_ENABLED",
   "FORM_FULL_REMAP_ENABLED",
   "FULL_MANUAL_CONTEXT_ENABLED",
   "PLACE_SPAN_GUARD_ENABLED",

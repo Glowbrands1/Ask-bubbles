@@ -97,7 +97,9 @@ export const NOV5_PAU_SF_S26_S28_TWIN_CASES: ReplayCase[] = [
     id: "nov5-twin-sf-s27-coaching-name-only-asks-what-happened",
     title: "sf-s27: \"Create a coaching form.\" → \"Thessaly Brandt\": asks what happened; never \"Everything I need is here\"",
     report: "Pau via QA, 5 Nov 2026, sf-s27: \"Create a coaching form.\" → \"Employee R\" → \"Everything I need is here … I have the employee and the store.\" with no incident",
-    status: { open: "says \"Everything I need is here … I have the employee and the store.\" with no incident" },
+    // Changed on purpose (flag now on in production, 29 Nov): COACHING_ASKS_WHAT_HAPPENED_ENABLED is on in Vercel production, so
+    // this holds there; it was open (said "Everything I need is here … I have the employee and the store." with no incident).
+    status: "fixed",
     fixFlags: ["COACHING_ASKS_WHAT_HAPPENED_ENABLED"],
     async run(t: T) {
       start(t);

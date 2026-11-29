@@ -22,7 +22,9 @@ export const NOV12_PAYROLL_AMOUNT_AFTER_PAYROLL_CASES: ReplayCase[] = [
     id: "nov12-payroll-amount-after-payroll",
     title: `"…showed up late on november 1, 2026. payroll $25.": the $25 is the card's amount, not asked again`,
     report: "QA, 12 Nov 2026 (Gate-Bubbles-2 NO-GO on INTENT_PAYROLL_MANAGER_ONLY): \"payroll $25.\" gave payrollAmount null",
-    status: { open: "\"payroll $25.\" is not read as the deduction amount; the card asks for it" },
+    // Changed on purpose (flag now on in production, 29 Nov): PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED is on in Vercel production, so this holds
+    // there; it was open (""payroll $25." is not read as the deduction amount; the card asks for it").
+    status: "fixed",
     fixFlags: ["PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED"],
     async run(t) {
       vi.setSystemTime(new Date("2026-11-03T15:00:00Z"));
@@ -43,7 +45,9 @@ export const NOV12_PAYROLL_AMOUNT_AFTER_PAYROLL_CASES: ReplayCase[] = [
     id: "nov12-payroll-amount-after-payroll-manager-only",
     title: `with INTENT_PAYROLL_MANAGER_ONLY on, "payroll $25." still reaches the card and the draft`,
     report: "QA, 12 Nov 2026: the gate's NO-GO arm (intent-extraction.test.ts:136)",
-    status: { open: "with INTENT_PAYROLL_MANAGER_ONLY on, \"payroll $25.\" is dropped" },
+    // Changed on purpose (flag now on in production, 29 Nov): PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED is on in Vercel production, so this holds
+    // there; it was open ("with INTENT_PAYROLL_MANAGER_ONLY on, "payroll $25." is dropped").
+    status: "fixed",
     fixFlags: ["PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED"],
     async run(t) {
       vi.stubEnv("INTENT_PAYROLL_MANAGER_ONLY_ENABLED", "true");
