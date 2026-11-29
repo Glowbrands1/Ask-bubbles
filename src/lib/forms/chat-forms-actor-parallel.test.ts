@@ -14,13 +14,21 @@ const reads = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("./forms-visibility", () => ({
-  resolveFormsVisibility: () =>
+vi.mock("./forms-visibility", () => {
+  const resolveFormsVisibility = () =>
     new Promise((resolve, reject) => {
       reads.events.push("start visibility");
       reads.visibility = { resolve, reject };
-    }),
-}));
+    });
+  /*
+   * Changed on purpose (29 Nov 2026, merging the read-errors fail-safe): chatFormsActor reads the visibility through
+   * resolveFormsVisibilityChecked, which reports an incomplete read. The stand-in is the same deferred read, complete.
+   */
+  return {
+    resolveFormsVisibility,
+    resolveFormsVisibilityChecked: async () => ({ scope: await resolveFormsVisibility(), incomplete: false }),
+  };
+});
 vi.mock("./hr-approval-approvers", () => ({
   resolveHrApprover: () =>
     new Promise<boolean>((resolve, reject) => {
