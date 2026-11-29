@@ -27,7 +27,9 @@ export const NOV11_ACCOUNT_TYPOS_CASES: ReplayCase[] = [
     id: "nov11-account-typos-issue-mended",
     title: `"${SAID}": the card's Issue reads "not doing the 10-minute sanitation" (the manager's words, slips mended)`,
     report: "Sibling-app production (10 Nov 2026 18:49Z, 1 star), via QA (C: typos on the card); same wording checked here",
-    status: { open: "the card's Issue is \"not doing th e10 minute sanitaion\"" },
+    // Changed on purpose (flag now on in production, 29 Nov): ACCOUNT_TYPOS_FIXED_ENABLED is on in Vercel production, so this holds
+    // there; it was open ("the card's Issue is "not doing th e10 minute sanitaion"").
+    status: "fixed",
     fixFlags: ["ACCOUNT_TYPOS_FIXED_ENABLED"],
     async run(t) {
       vi.setSystemTime(new Date("2026-11-10T18:49:00Z"));
