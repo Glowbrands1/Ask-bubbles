@@ -4,7 +4,8 @@ import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { EmptyState, Notice } from "@/components/ui/feedback";
 import { ScrollTable, SectionHeader } from "@/components/ui/layout";
-import { GUARD_DESCRIPTIONS, type AccessGuardCode } from "@/lib/employees/woven/access/guards";
+import { GUARD_DESCRIPTIONS, NOT_APPLIED_ACTION_GUARDS, type AccessGuardCode } from "@/lib/employees/woven/access/guards";
+import { lastApplyRunSummary, type LastApplyRunState } from "@/lib/employees/woven/access/last-apply-run";
 import { allowedManagedFlags, pendingLinkReviews } from "@/lib/employees/woven/access/link-review";
 import { ACCESS_ACTIONS, isMutating, type AccessAction, type PlannedRow } from "@/lib/employees/woven/access/types";
 import type { AccessPreviewRow } from "@/lib/employees/woven/view-types";
@@ -166,9 +167,41 @@ export function linkReviewItems(rows: readonly PlannedRow[]): LinkReviewItem[] {
 const hrefFor = (action: string | null) => (action ? `?action=${encodeURIComponent(action)}` : "?");
 const chip = "rounded-full border border-border px-2.5 py-1 aria-[current=page]:bg-surface-muted aria-[current=page]:font-semibold";
 
+/*
+ * THE LAST APPLY RUN AND A REFUSED SETTING ARE SAID HERE (owner, 29 Nov 2026; audit of 28 Nov: a failed or aborted
+ * apply run "is visible nowhere", and a typo in WOVEN_ACCESS_APPLY_ACTIONS turned the mode off with the page saying
+ * only "off (preview only)"). Codes and counts only.
+ */
+function ApplyStatus({ accessMode, problem, lastApplyRun }: { accessMode: "off" | "shadow" | "apply"; problem: string | null; lastApplyRun: LastApplyRunState | null }) {
+  const summary = lastApplyRun ? lastApplyRunSummary(lastApplyRun) : null;
+  const show = summary && (accessMode === "apply" || (lastApplyRun?.state === "ready" && lastApplyRun.run !== null) || lastApplyRun?.state === "unavailable");
+  return (
+    <>
+      {problem ? (
+        <Notice tone="attention" icon={<ShieldAlert />} title="The access mode is off because its settings were refused">
+          {problem}
+        </Notice>
+      ) : null}
+      {show && summary ? (
+        <Notice tone={summary.tone} icon={summary.tone === "attention" ? <ShieldAlert /> : <ShieldCheck />} title={summary.title}>
+          {summary.lines.length > 0 ? (
+            <ul className="list-disc pl-4 font-mono text-[11.5px]">
+              {summary.lines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          ) : null}
+        </Notice>
+      ) : null}
+    </>
+  );
+}
+
 export function AccessPreview({
   planState,
   accessMode,
+  accessModeProblem = null,
+  lastApplyRun = null,
   actionFilter,
   loginEmailDomains,
   sampleRows,
@@ -176,6 +209,8 @@ export function AccessPreview({
 }: {
   planState: AccessPlanState;
   accessMode: "off" | "shadow" | "apply";
+  accessModeProblem?: string | null;
+  lastApplyRun?: LastApplyRunState | null;
   actionFilter: string | null;
   loginEmailDomains: string[];
   sampleRows: AccessPreviewRow[] | null;
@@ -194,6 +229,7 @@ export function AccessPreview({
         </strong>
         .
       </Notice>
+      <ApplyStatus accessMode={accessMode} problem={accessModeProblem} lastApplyRun={lastApplyRun} />
 
       {planState.state === "not_applied" ? (
         <EmptyState
@@ -205,7 +241,7 @@ export function AccessPreview({
       ) : (
         <>
           <LinkReviewPanel items={linkReviewItems(planState.plan.rows)} disabled={actionsDisabled} />
-          <Plan plan={planState.plan} actionFilter={actionFilter} />
+          <Plan plan={planState.plan} actionFilter={actionFilter} accessMode={accessMode} />
         </>
       )}
 
@@ -220,7 +256,46 @@ export function AccessPreview({
   );
 }
 
-function Plan({ plan, actionFilter }: { plan: AccessPlanView; actionFilter: string | null }) {
+/*
+ * THE GUARD VERDICT, AS THE APPLY STEP READS IT (owner, 29 Nov 2026; audit of 28 Nov: "In production
+ * creates_exceed_batch_limit is tripped (48 > 25), so it says 'a run on today's data would apply nothing', while
+ * disables do apply"). The guards that count only actions this app never applies (creates, location moves, role
+ * changes) do not stop a disable (`NOT_APPLIED_ACTION_GUARDS`, apply.ts), so they are listed apart and the title says
+ * disables still apply.
+ */
+function GuardVerdict({ plan, accessMode }: { plan: AccessPlanView; accessMode: "off" | "shadow" | "apply" }) {
+  const notApplied = NOT_APPLIED_ACTION_GUARDS as readonly string[];
+  const blocking = plan.guard.codes.filter((code) => !notApplied.includes(code));
+  const recordedOnly = plan.guard.codes.filter((code) => notApplied.includes(code));
+  const list = (codes: readonly AccessGuardCode[]) => (
+    <ul className="list-disc pl-4">
+      {codes.map((code) => (
+        <li key={code}>{GUARD_DESCRIPTIONS[code] ?? label(code)}</li>
+      ))}
+    </ul>
+  );
+  if (blocking.length > 0) {
+    return (
+      <Notice tone="attention" icon={<ShieldAlert />} title="Safety guards: a run on today's data would apply nothing">
+        {list(blocking)}
+      </Notice>
+    );
+  }
+  const disables = accessMode === "apply" ? "A run on today's data would turn off the sign-in of accounts Woven marks Terminated." : "A run on today's data would be allowed to apply its disables once the access mode is apply.";
+  return (
+    <Notice tone="neutral" icon={<ShieldCheck />} title={recordedOnly.length > 0 ? "Safety guards: disables can apply" : "Safety guards: clear"}>
+      {disables} Policy {plan.policyVersion}.
+      {recordedOnly.length > 0 ? (
+        <>
+          {" "}These guards count only actions this app never applies, so they are recorded and do not stop a disable:
+          {list(recordedOnly)}
+        </>
+      ) : null}
+    </Notice>
+  );
+}
+
+function Plan({ plan, actionFilter, accessMode = "off" }: { plan: AccessPlanView; actionFilter: string | null; accessMode?: "off" | "shadow" | "apply" }) {
   const filter: AccessAction | "changes" | null = (ACCESS_ACTIONS as readonly string[]).includes(actionFilter ?? "")
     ? (actionFilter as AccessAction)
     : actionFilter === "changes"
@@ -232,19 +307,7 @@ function Plan({ plan, actionFilter }: { plan: AccessPlanView; actionFilter: stri
 
   return (
     <>
-      {plan.guard.mutationsAllowed ? (
-        <Notice tone="neutral" icon={<ShieldCheck />} title="Safety guards: clear">
-          A run on today&apos;s data would be allowed to apply its changes — once applying is approved and built. Policy {plan.policyVersion}.
-        </Notice>
-      ) : (
-        <Notice tone="attention" icon={<ShieldAlert />} title="Safety guards: a run on today's data would apply nothing">
-          <ul className="list-disc pl-4">
-            {plan.guard.codes.map((code) => (
-              <li key={code}>{GUARD_DESCRIPTIONS[code] ?? label(code)}</li>
-            ))}
-          </ul>
-        </Notice>
-      )}
+      <GuardVerdict plan={plan} accessMode={accessMode} />
 
       <nav aria-label="Filter by proposed action" className="flex flex-wrap gap-2 text-[12px]">
         <Link href={hrefFor(null)} aria-current={filter === null ? "page" : undefined} className={chip}>
