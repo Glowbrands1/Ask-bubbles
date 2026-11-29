@@ -1055,6 +1055,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "PRIOR_FORMS_UP_TO_TODAY_ENABLED",
   // FORM_DATE_IS_TODAY (Pau, 24 Nov 2026; default off; same flag in both apps).
   "FORM_DATE_IS_TODAY_ENABLED",
+  // LATEST_INCIDENT_DATE (owner, 29 Nov 2026; default off; same flag in both apps).
+  "LATEST_INCIDENT_DATE_ENABLED",
   // Loop port, Phase 2 (ported from the sibling app at QA's direction, 21 Nov 2026; all default off, nothing reads them yet but switch.ts).
   "AGENT_LOOP_ENABLED",
   // THINKING_HEADROOM (the owner, 29 Nov 2026, the chat latency report; default off; same flag in both apps).
@@ -6298,6 +6300,17 @@ export function cardPersonThisRequestEnabled(): boolean {
  */
 export function formDateIsTodayEnabled(): boolean {
   return envFlag("FORM_DATE_IS_TODAY_ENABLED");
+}
+
+/**
+ * LATEST_INCIDENT_DATE (owner, 29 Nov 2026; port from the sibling app; default off; same flag in both apps): two or more
+ * incident dates are never a question. The card is dated with the latest of them ("today", "yesterday" and "last
+ * night" count), the reply says so in one line, and every date stays in the account. The incident's date still dates
+ * the form, so the same-incident and forms-with-HR checks are unchanged. With FORM_DATE_IS_TODAY on, that rule wins.
+ * See `forms/incident-dates.ts` latestIncidentDate and propose_form (`ai/agent-loop/tools.ts`). Off, as before.
+ */
+export function latestIncidentDateEnabled(): boolean {
+  return envFlag("LATEST_INCIDENT_DATE_ENABLED");
 }
 
 /**
