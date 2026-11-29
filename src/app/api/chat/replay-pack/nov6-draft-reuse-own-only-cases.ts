@@ -77,7 +77,8 @@ export const NOV6_DRAFT_REUSE_OWN_ONLY_CASES: ReplayCase[] = TURNS.flatMap(([reg
     id: `nov6-own-only-one-flag-away-${register}`,
     title: `two managers, cross-chat dedupe on and same-chat-only off ("${said.slice(0, 40)}…"): B gets a new draft`,
     report: `${REPORT}; production is one flag away (DRAFT_REUSE_SAME_CHAT_ONLY off with CROSS_CHAT_DRAFT_DEDUPE on)`,
-    status: { open: "with CROSS_CHAT_DRAFT_DEDUPE on and DRAFT_REUSE_SAME_CHAT_ONLY off, B is handed A's draft; DRAFT_REUSE_OWN_ONLY_ENABLED fixes it" },
+    // Changed on purpose (owner, 29 Nov 2026): DRAFT_REUSE_OWN_ONLY_ENABLED is on in production, so this holds there now.
+    status: "fixed",
     fixFlags: [FIX],
     run: async (t) => {
       // Restored after the case with every other chat flag (CHAT_QUALITY_FLAG_NAMES).
