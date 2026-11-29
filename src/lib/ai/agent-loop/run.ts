@@ -15,7 +15,7 @@ import { cardTurns, personKey, readLoopRecords, shownTextKey, replyTurns, type C
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
+import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
 import { held } from "../held-promise";
 import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
 import { countModelCalls } from "../model-call-scope";
@@ -1089,7 +1089,21 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    */
   const generalAdvice = generalAdviceEnabled();
   const adviceWords = [[...input.history].reverse().find((turn) => turn.role === "user")?.content ?? "", input.question].map((part) => String(part)).join("\n");
+  /* OPEN_FORM_STATE_IN_LOOP_ENABLED (QA's silent-failure scan, 29 Nov 2026): the open form as saved, for its line (`prompt.ts`). */
+  const openFormState = input.openFormId && openFormStateInLoopEnabled()
+    ? await (async () => {
+        try {
+          const { authorizeInstance } = await import("@/lib/forms/instance-scope");
+          const { loaded } = await authorizeInstance(input.request, input.openFormId!, "view");
+          const row = loaded.instance;
+          return { form: row.templateName, employee: row.employeeName?.trim() || null, formDate: row.formDate ?? null, status: String(row.status), finalizedAt: row.finalizedAt ?? null };
+        } catch {
+          return null;
+        }
+      })()
+    : null;
   const dynamic = agentLoopSystem({
+    openFormState,
     cardOpen: cardOpenAtStart,
     cardOpenForm: cardOnScreen?.templateName ?? null,
     managerName: input.actor.displayName,

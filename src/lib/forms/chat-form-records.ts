@@ -8,7 +8,7 @@ import { held } from "@/lib/ai/held-promise";
 import { countFormsOnFile, type FormCounts } from "./forms-on-file-counts";
 import { locationById } from "@/lib/locations";
 import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
-import type { AccessScope, Role } from "@/types";
+import type { AccessScope, Permission, Role } from "@/types";
 
 import type { FormsActor } from "./access";
 import { foldName } from "./fold-name";
@@ -751,6 +751,37 @@ export async function chatFormsActor(actor: FormRecordsActor): Promise<FormsActo
     // A visibility lookup failed (audit, 29 Nov 2026): the forms read under it may be missing some.
     ...(checked.incomplete ? { visibilityIncomplete: true } : {}),
   };
+}
+
+/**
+ * SAME_INCIDENT_CREATOR_READ_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): the chat caller as
+ * Create's own gate reads the forms on file under them (`authorizeForms` with the form's create permission, the same
+ * visibility), or null when they may not create that form. Only the same-incident check reads with it: a manager who
+ * may create a Coaching Form but not open the Forms Register is asked in the chat what Create would otherwise ask on the
+ * card. Fails closed as `chatFormsActor` does.
+ */
+export async function chatFormCreatorActor(actor: FormRecordsActor, createPermission: string): Promise<FormsActor | null> {
+  if (!actor.verified || !actor.subject || !actor.role || !actor.scope) return null;
+  if (!hasPermission(activePermissionMatrix(), actor.role, createPermission as Permission)) return null;
+  const checked = await resolveFormsVisibilityChecked({
+    subject: actor.subject,
+    role: actor.role,
+    scope: actor.scope,
+  });
+  return {
+    id: actor.subject,
+    role: actor.role,
+    verified: true,
+    scope: actor.scope,
+    visibility: checked.scope,
+    hrApprover: await resolveHrApprover(actor.subject),
+    ...(checked.incomplete ? { visibilityIncomplete: true } : {}),
+  };
+}
+
+/** Whether this role may open the Forms Register, so a form on file can be offered to open (`sameDayOnFileQuestion`). */
+export function mayOpenFormsOnFile(role: Role | null | undefined): boolean {
+  return Boolean(role) && hasPermission(activePermissionMatrix(), role as Role, FORM_RECORDS_PERMISSION);
 }
 
 const MATCH_LIMIT = 50;
