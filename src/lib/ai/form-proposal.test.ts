@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { businessZone } from "@/lib/business-date";
 import type { AccessScope, ChatMessage } from "@/types";
+import { businessZone } from "@/lib/business-date";
 import { correctiveActionDocument } from "@/lib/forms/library";
 
 vi.mock("@/config/company/locations", async () =>
@@ -1121,8 +1121,9 @@ describe("CA-INTAKE. the opening depends on whether the manager has described an
     const { proposals } = await load([template(), dpoa()]);
     const response = await proposals.proposeFormForTurn(turn(CARD));
 
-    // Changed on purpose (29 Nov 2026): the reply names today in the business time zone (todayInWords), so the
-    // test must too. On the runner's UTC clock this failed every night from midnight UTC on.
+    // Today in the business zone, as the intake writes it (Central), never the runner's clock:
+    // CI runs in UTC, which is already tomorrow from 6 PM Central, so this line failed every run
+    // between 00:00 and 06:00 UTC (29 Nov 2026).
     const today = new Date().toLocaleDateString("en-US", {
       month: "long",
       day: "numeric",
