@@ -1053,6 +1053,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "CURRENT_MANUAL_SCOPE_ENABLED",
   "MANUAL_SECTION_DEDUPE_ENABLED",
   "NEAR_MISS_NEVER_SEATED_ENABLED",
+  // PARALLEL_READS (the owner, 29 Nov 2026, the chat latency report; default off; same flag in both apps).
+  "PARALLEL_READS_ENABLED",
   // coding 2: OTHER_POLICY_AGREES and OTHER_NOT_A_POLICY_NAME (ported from the sibling app at QA's direction, 14 Nov 2026; default off).
   "OTHER_POLICY_AGREES_ENABLED",
   "OTHER_NOT_A_POLICY_NAME_ENABLED",
@@ -6172,6 +6174,20 @@ export function currentManualScopeEnabled(): boolean {
  */
 export function manualSectionDedupeEnabled(): boolean {
   return envFlag("MANUAL_SECTION_DEDUPE_ENABLED");
+}
+
+/**
+ * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * Independent reads on the agent-loop path run side by side instead of one after another: the turn's setup reads before
+ * the first model call (the chat's loop records, the open form as saved, the form library, the attached files; the
+ * policy manual already ran beside them), and the forms-on-file reader's two independent reads of the caller (forms
+ * visibility, HR approver). The card's on-file reads (prior actions, forms with HR, same-day forms, …) read that caller
+ * once per turn instead of once each (a failed read is never kept). The same reads with the same inputs, awaited where
+ * they were, so a failed read fails as before and the results are the same. Off, as before (`agent-loop/run.ts`,
+ * `agent-loop/tools.ts`, `forms/chat-form-records.ts`).
+ */
+export function parallelReadsEnabled(): boolean {
+  return envFlag("PARALLEL_READS_ENABLED");
 }
 
 /**
