@@ -87,8 +87,8 @@ const EMPTY_UNLESS_GIVEN = new Set([
    */
   "forms_all_store_access",
   "employee_access_preview",
-  "employee_location_affiliations",
-  "woven_location_map",
+  // Not employee_location_affiliations or woven_location_map: suites delete those to model a Woven outage, and they are
+  // read only for an account employee_access_preview names.
 ]);
 
 /** The view is a read of the same array — see the note above. */
