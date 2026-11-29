@@ -1057,9 +1057,13 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "FORM_DATE_IS_TODAY_ENABLED",
   // Loop port, Phase 2 (ported from the sibling app at QA's direction, 21 Nov 2026; all default off, nothing reads them yet but switch.ts).
   "AGENT_LOOP_ENABLED",
+  // THINKING_HEADROOM (the owner, 29 Nov 2026, the chat latency report; default off; same flag in both apps).
+  "THINKING_HEADROOM_ENABLED",
   "CURRENT_MANUAL_SCOPE_ENABLED",
   "MANUAL_SECTION_DEDUPE_ENABLED",
   "NEAR_MISS_NEVER_SEATED_ENABLED",
+  // PARALLEL_READS (the owner, 29 Nov 2026, the chat latency report; default off; same flag in both apps).
+  "PARALLEL_READS_ENABLED",
   // coding 2: OTHER_POLICY_AGREES and OTHER_NOT_A_POLICY_NAME (ported from the sibling app at QA's direction, 14 Nov 2026; default off).
   "OTHER_POLICY_AGREES_ENABLED",
   "OTHER_NOT_A_POLICY_NAME_ENABLED",
@@ -1333,6 +1337,7 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "LAST_FIRST_NAME_READ_ENABLED",
   "POLICY_CITATION_CHECK_ENABLED",
   "NEGATED_LATENESS_TOPIC_ENABLED",
+  "FULL_POSITION_TITLE_ENABLED",
   "PRIOR_ACTIONS_NO_SIGNED_ENABLED",
   "REQUEST_LEVEL_NOT_HISTORY_ENABLED",
   // The sibling app's gate fix flags (6 Nov 2026): forced off with the others by flags-off-parity's child run.
@@ -1456,6 +1461,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "MADE_ABOUT_UNDATED_TOGETHER_ENABLED",
   // coding 4: MADE_ABOUT_READER_ACCOUNT (QA's live round-9 test, 9 Nov 2026; default off).
   "MADE_ABOUT_READER_ACCOUNT_ENABLED",
+  // MAKE_THAT_UPDATE_ACCOUNT (QA's audit, 10 Nov 2026; default off): in the list, as every chat flag.
+  "MAKE_THAT_UPDATE_ACCOUNT_ENABLED",
   // coding 5: POLICY_TOPIC_INTO_FIELD (QA, a manager's 1★ rating, 10 Nov 2026; default off).
   "POLICY_TOPIC_INTO_FIELD_ENABLED",
   // coding 4: MADE_ABOUT_REWRITE_FINISHES (the sibling app's live round-13 test, 9 Nov 2026; default off).
@@ -1477,6 +1484,9 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "ADD_NOT_REPEATED_SENTENCES_ENABLED",
   // coding 4: CHAT_STAGE_TIMINGS (QA, 9 Nov 2026; default off).
   "CHAT_STAGE_TIMINGS_ENABLED",
+  // coding 5: WOVEN_DOCUMENT_KEEP_OUT, WOVEN_DUPLICATE_CONTENT_HOLD (ported from the sibling app's duplicates, QA, 10 Nov 2026; default off).
+  "WOVEN_DOCUMENT_KEEP_OUT_ENABLED",
+  "WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED",
   // coding 5: WRITE_UP_LEAD_NOT_ACCOUNT (ported from the sibling app's #167, QA's October triage, 10 Nov 2026; default off).
   "WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED",
   "RELATIVE_DAY_NOT_HISTORY_ENABLED",
@@ -3324,6 +3334,28 @@ export function policyTopicIntoFieldEnabled(): boolean {
 }
 
 /**
+ * WOVEN_DOCUMENT_KEEP_OUT_ENABLED (ported from the sibling app: QA, 10 Nov 2026, duplicate titles there that Pau
+ * wanted hidden; coding 5; same flag in both apps; default off). An administrator could keep out only a whole Woven
+ * audience, not one document. On: the Content view offers "Keep out" per document, stored beside the audience
+ * decisions (`document:<ref>`); every sync retires it if live and never ingests it while the choice stands; "Undo"
+ * removes the choice (`knowledge-sync/reconcile.ts`, `/api/admin/knowledge-sync/woven/documents`). Off, as before.
+ */
+export function wovenDocumentKeepOutEnabled(): boolean {
+  return envFlag("WOVEN_DOCUMENT_KEEP_OUT_ENABLED");
+}
+
+/**
+ * WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED (ported from the sibling app: QA, 10 Nov 2026, different Woven titles with
+ * identical text all indexed there; coding 5; same flag in both apps; default off). On: a Woven file whose extracted
+ * text matches another live document with a different title is not indexed; it fails with "Same file as <title>" and
+ * the sync lists it under Needs attention, not retried (`ingestion/pipeline.ts`, `knowledge-sync/sink.ts`,
+ * `engine.ts`). The first one indexed stays. Off, as before.
+ */
+export function wovenDuplicateContentHoldEnabled(): boolean {
+  return envFlag("WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED");
+}
+
+/**
  * WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED (ported from the sibling app: QA's October triage of its #167, 10 Nov 2026; coding 5;
  * same flag in both apps; default off). "write up <employee> for cell phone use" gave the Corrective Action card the
  * Issue "write up <employee> for cell phone use", the raw message: the request's verb and the employee's name stayed in.
@@ -4114,6 +4146,20 @@ export function titleEndsAtLineEnabled(): boolean {
 }
 
 /**
+ * FULL_POSITION_TITLE_ENABLED (QA task A, 6 Nov 2026; default off). An exit
+ * form typed as lines with the position "Team Member Part Time" got the
+ * Position "Team Member": the title reader (`config/company/job-titles.ts`)
+ * reads the shorter title inside it. With this flag on, when the whole typed
+ * title (a line of its own, or a "Position: …" line) is one of the company's
+ * position names (`forms/staff-picker.ts`, `isCompanyPositionTitle`) and holds
+ * the title the card read, the card keeps the whole position
+ * (`ai/full-position-title.ts`). Off, as before.
+ */
+export function fullPositionTitleEnabled(): boolean {
+  return envFlag("FULL_POSITION_TITLE_ENABLED");
+}
+
+/**
  * POLICY_CHANGE_RELEVANT_ENABLED (QA, 5 Nov 2026, severe; default off). A location manager's revision of a
  * Corrective Action ("in the previously recieved coaching include that <name> signed the jba policy manual on
  * 10-15-26") cited the manual's 401k sheet headed "Warning": the bare "that" read as a reference back, and the
@@ -4894,6 +4940,18 @@ export function madeAboutUndatedTogetherEnabled(): boolean {
  */
 export function madeAboutReaderAccountEnabled(): boolean {
   return envFlag("MADE_ABOUT_READER_ACCOUNT_ENABLED");
+}
+
+/**
+ * MAKE_THAT_UPDATE_ACCOUNT_ENABLED (coding 6, 10 Nov 2026; default off; a manager's production wording relayed 5 Nov
+ * 2026, no fix flag until QA's audit of 10 Nov): on the open coaching draft, after her account, "i don't see the
+ * details updated in the draft card. Do i need to copy and paste it? or should it be automatically updating?" and
+ * then "make that update" wrote nothing: the reply before it printed nothing to add. On, that "make that update" is
+ * read by every reader of the open draft (Step B's patch reading included) as "make that update: <her latest account
+ * of the employee>" (`forms/form-content-turn.ts`). Off, as before.
+ */
+export function makeThatUpdateAccountEnabled(): boolean {
+  return envFlag("MAKE_THAT_UPDATE_ACCOUNT_ENABLED");
 }
 
 /**
@@ -6153,6 +6211,19 @@ export function agentLoopEnabled(): boolean {
 }
 
 /**
+ * THINKING_HEADROOM_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * The agent loop thinks (adaptive) inside each step's output allowance: 2,048 tokens on a standard turn. A step that
+ * spent all of it thinking ended "length" with nothing written and was asked again (about 25 s lost, most of the 50 s+
+ * tail). On, every loop call (a step, a step asked again, a hand-back) asks for its answer allowance plus
+ * LOOP_THINKING_HEADROOM_TOKENS, so thinking never uses up the room for the answer. How much the model may think is not
+ * changed (no budget, the same effort); only the ceiling is raised. The trace records each step's thinking tokens.
+ * Off, as before (the agent loop's `run.ts`).
+ */
+export function thinkingHeadroomEnabled(): boolean {
+  return envFlag("THINKING_HEADROOM_ENABLED");
+}
+
+/**
  * CURRENT_MANUAL_SCOPE_ENABLED (same name as the sibling app): after a match, keep the current JBA Policy Manual edition
  * and collapse identical sections (`knowledge/current-manual-scope.ts`). Off, the rows the database returned are used as
  * they are.
@@ -6167,6 +6238,20 @@ export function currentManualScopeEnabled(): boolean {
  */
 export function manualSectionDedupeEnabled(): boolean {
   return envFlag("MANUAL_SECTION_DEDUPE_ENABLED");
+}
+
+/**
+ * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * Independent reads on the agent-loop path run side by side instead of one after another: the turn's setup reads before
+ * the first model call (the chat's loop records, the open form as saved, the form library, the attached files; the
+ * policy manual already ran beside them), and the forms-on-file reader's two independent reads of the caller (forms
+ * visibility, HR approver). The card's on-file reads (prior actions, forms with HR, same-day forms, …) read that caller
+ * once per turn instead of once each (a failed read is never kept). The same reads with the same inputs, awaited where
+ * they were, so a failed read fails as before and the results are the same. Off, as before (the agent loop's `run.ts`
+ * and `tools.ts`, `forms/chat-form-records.ts`).
+ */
+export function parallelReadsEnabled(): boolean {
+  return envFlag("PARALLEL_READS_ENABLED");
 }
 
 /**

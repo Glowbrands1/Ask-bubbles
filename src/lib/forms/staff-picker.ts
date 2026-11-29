@@ -6,6 +6,7 @@ import {
   wholeTeamCoachingEnabled,
 } from "@/lib/config/chat-quality-flags";
 import type { RosterEmployee } from "@/lib/forms/employee-match";
+import { staffListUnavailable } from "@/lib/forms/staff-list-read";
 import type { AccessScope, ChatMessage, Permission, Role } from "@/types";
 
 /**
@@ -133,9 +134,11 @@ export function storeStaffRows(location: StaffLocation, roster: readonly RosterE
     .sort((a, b) => a.position.localeCompare(b.position) || a.name.localeCompare(b.name));
 }
 
-function listStaff(location: StaffLocation, roster: readonly RosterEmployee[], form: string): string {
-  const people = storeStaffRows(location, roster);
+function listStaff(location: StaffLocation, roster: readonly RosterEmployee[], form: string, rosterFailed = false): string {
   const one = form === "form" ? "A form" : `A ${form}`;
+  /* E1, for the picker (audit of 29 Nov 2026, item 5): a staff list that could not be read is never "couldn't find anyone". */
+  if (rosterFailed) return `${one} is for one person at a time. ${staffListUnavailable(location.name)} Or tell me the name of the person it is for.`;
+  const people = storeStaffRows(location, roster);
   if (people.length === 0) {
     return `${one} is for one person at a time. I couldn't find anyone on the directory for **${location.name}**. Tell me the name of the person it is for.`;
   }
@@ -170,6 +173,8 @@ export function staffPickerReply(input: {
   /** Location ids the question names (any; intersected with `locations` here). */
   namedLocationIds: readonly string[];
   roster: readonly RosterEmployee[];
+  /** The roster read failed (an outage or a timeout): the staff list could not be checked, which is not an empty store. */
+  rosterFailed?: boolean;
 }): string | null {
   const previous = lastAssistant(input.history);
   const answeringWhich = previous.includes(ASKED_LOCATION);
@@ -188,7 +193,7 @@ export function staffPickerReply(input: {
     const onward = alreadyListed(input.history, chosen, form);
     if (onward) return onward;
   }
-  if (chosen) return listStaff(chosen, input.roster, form);
+  if (chosen) return listStaff(chosen, input.roster, form, input.rosterFailed === true);
   if (inScope.size === 0) {
     return `${one} is for one person at a time, and I can't list a staff for your account. Tell me the name of the person it is for.`;
   }
@@ -303,11 +308,11 @@ export async function staffPickerTurn(input: {
   if (wholeTeamCoachingEnabled() && (form === "Coaching Form" || input.templateKey === "coaching")) return null;
   // A form not named, for the whole staff: the intake asks which form, and the Coaching Form is the team card.
   if (wholeTeamCoachingEnabled() && form === "form" && !input.templateKey) return null;
-  const [{ authorizedLocationIds }, { locationById }, { readLocationMentions }, { loadScopedRoster }] = await Promise.all([
+  const [{ authorizedLocationIds }, { locationById }, { readLocationMentions }, { readStaffList }] = await Promise.all([
     import("@/lib/forms/location-scope"),
     import("@/lib/locations"),
     import("@/lib/forms/location-mention"),
-    import("@/lib/forms/employee-roster"),
+    import("@/lib/forms/staff-list-read"),
   ]);
   const locations = input.scope
     ? authorizedLocationIds(input.scope)
@@ -340,10 +345,15 @@ export async function staffPickerTurn(input: {
   const draft = staffPickerReply({ ...input, locations, namedLocationIds, roster: [] });
   if (draft === null) return null;
   const needsRoster = draft.includes(LISTED) || draft.includes("couldn't find anyone");
-  const content = needsRoster
-    ? staffPickerReply({ ...input, locations, namedLocationIds, roster: await loadScopedRoster(input.scope) })!
-    : draft;
-  return staffPickerAnswer(content);
+  if (!needsRoster) return staffPickerAnswer(draft);
+  /*
+   * E1 (owner's review, 28 Nov 2026), for the picker (audit of 29 Nov 2026, item 5): the read's own outcome, so an
+   * outage says the staff list couldn't be checked, never "I couldn't find anyone on the directory for <store>".
+   */
+  const read = await readStaffList(input.scope);
+  return staffPickerAnswer(
+    staffPickerReply({ ...input, locations, namedLocationIds, roster: read.kind === "read" ? read.roster : [], rosterFailed: read.kind === "failed" })!,
+  );
 }
 
 /** One of the company's own position names, as the directory writes them (TITLE_ENDS_AT_LINE_ENABLED reads it). */
