@@ -162,9 +162,10 @@ export interface ReplayContext {
   rosterFails?(): void;
   /**
    * Fault injection (audit, 29 Nov 2026): from now on, every Forms Register read by an employee's name (the forms on
-   * file) answers an error; `false` ends it (the blip is over).
+   * file) answers an error; `false` ends it (the blip is over). `which` "history": only the reads of a person's whole
+   * history (no form-date filter) fail, so the same-incident check for one day still reads.
    */
-  formsOnFileFail?(on?: boolean): void;
+  formsOnFileFail?(on?: boolean, which?: "all" | "history"): void;
   /**
    * The signed-in manager's forms visibility designation (`forms_all_store_access`), this case only: mode `all` reads
    * every store's forms on file, as production's district managers have it (the round-2 tester's harness patch, QA 22 Nov).

@@ -59,7 +59,20 @@ export interface VisibilityIdentity {
  */
 type Designation = "all" | "woven_affiliations" | null;
 
-async function designationOf(subject: string): Promise<Designation> {
+/**
+ * A LOOKUP THAT FAILED, SAID (silent-failure audit, 29 Nov 2026). Each failure still resolves to less access, as above,
+ * but is logged (`forms_visibility.read_failed`) and reported, so a page can say it couldn't load every store just now
+ * rather than look like a store with no forms (`resolveFormsVisibilityChecked`).
+ */
+type Failed = (step: string, error: unknown) => void;
+const ignoreFailure: Failed = () => {};
+
+function visibilityReadFailed(step: string, error: unknown): void {
+  const reason = error instanceof Error ? error.message : typeof (error as { message?: unknown } | null)?.message === "string" ? (error as { message: string }).message : String(error);
+  console.error(JSON.stringify({ event: "forms_visibility.read_failed", level: "error", step, reason }));
+}
+
+async function designationOf(subject: string, failed: Failed = ignoreFailure): Promise<Designation> {
   try {
     const { data, error } = await getSupabaseAdmin()
       .from("forms_all_store_access")
@@ -67,10 +80,12 @@ async function designationOf(subject: string): Promise<Designation> {
       .eq("app_user_id", subject)
       .is("revoked_at", null)
       .maybeSingle();
+    if (error) failed("designation", error);
     if (error || !data) return null;
     const mode = (data as { visibility_mode: unknown }).visibility_mode;
     return mode === "all" || mode === "woven_affiliations" ? mode : null;
-  } catch {
+  } catch (error) {
+    failed("designation", error);
     return null;
   }
 }
@@ -82,13 +97,14 @@ interface WovenPerson {
 }
 
 /** The Woven employee behind this account, and the primary store it maps to. */
-async function wovenPerson(subject: string): Promise<WovenPerson | null> {
+async function wovenPerson(subject: string, failed: Failed = ignoreFailure): Promise<WovenPerson | null> {
   try {
     const { data, error } = await getSupabaseAdmin()
       .from("employee_access_preview")
       .select("employee_id, mapped_primary_location_id")
       .eq("app_user_id", subject)
       .limit(2);
+    if (error) failed("woven_person", error);
     if (error || !data || data.length !== 1) return null;
     const row = data[0] as { employee_id: unknown; mapped_primary_location_id: unknown };
     return {
@@ -98,7 +114,8 @@ async function wovenPerson(subject: string): Promise<WovenPerson | null> {
           ? row.mapped_primary_location_id
           : null,
     };
-  } catch {
+  } catch (error) {
+    failed("woven_person", error);
     return null;
   }
 }
@@ -111,7 +128,7 @@ async function wovenPerson(subject: string): Promise<WovenPerson | null> {
  * the reader keeps their home store. Reads Woven data already synced; writes
  * nothing.
  */
-async function wovenAffiliatedStores(employeeId: string): Promise<string[]> {
+async function wovenAffiliatedStores(employeeId: string, failed: Failed = ignoreFailure): Promise<string[]> {
   try {
     const db = getSupabaseAdmin();
     const { data: affiliations, error: affiliationError } = await db
@@ -119,6 +136,7 @@ async function wovenAffiliatedStores(employeeId: string): Promise<string[]> {
       .select("woven_location_id, expires_on")
       .eq("employee_id", employeeId)
       .eq("active", true);
+    if (affiliationError) failed("woven_affiliations", affiliationError);
     if (affiliationError || !affiliations) return [];
     const today = businessToday();
     const wovenIds = affiliations
@@ -134,6 +152,7 @@ async function wovenAffiliatedStores(employeeId: string): Promise<string[]> {
       .select("location_id")
       .eq("status", "mapped")
       .in("woven_location_id", wovenIds);
+    if (mapError) failed("woven_location_map", mapError);
     if (mapError || !mapped) return [];
     return [
       ...new Set(
@@ -142,15 +161,34 @@ async function wovenAffiliatedStores(employeeId: string): Promise<string[]> {
           .filter((id): id is string => typeof id === "string" && id.length > 0),
       ),
     ];
-  } catch {
+  } catch (error) {
+    failed("woven_affiliations", error);
     return [];
   }
 }
 
 /** The scope this verified identity may READ forms under. */
 export async function resolveFormsVisibility(identity: VisibilityIdentity): Promise<AccessScope> {
+  return (await resolveFormsVisibilityChecked(identity)).scope;
+}
+
+/**
+ * The same scope, and whether a lookup failed (`incomplete`): the scope is then narrower than it should be, and the
+ * reader is told the list may be missing forms. Successful lookups give exactly the scope they always did.
+ */
+export async function resolveFormsVisibilityChecked(identity: VisibilityIdentity): Promise<{ scope: AccessScope; incomplete: boolean }> {
+  let incomplete = false;
+  const failed: Failed = (step, error) => {
+    incomplete = true;
+    visibilityReadFailed(step, error);
+  };
+  const scope = await resolveScope(identity, failed);
+  return { scope, incomplete };
+}
+
+async function resolveScope(identity: VisibilityIdentity, failed: Failed): Promise<AccessScope> {
   if (canAccessAdminConsole(identity.role)) return ALL_STORES;
-  if ((await designationOf(identity.subject)) === "all") return ALL_STORES;
+  if ((await designationOf(identity.subject, failed)) === "all") return ALL_STORES;
 
   /*
    * A `location` scope IS a store assignment, so its stores are honoured as
@@ -160,8 +198,8 @@ export async function resolveFormsVisibility(identity: VisibilityIdentity): Prom
    */
   const { scope } = identity;
   const assigned = scope?.level === "location" ? authorizedLocationIds(scope) : [];
-  const woven = await wovenPerson(identity.subject);
-  const affiliated = woven?.employeeId ? await wovenAffiliatedStores(woven.employeeId) : [];
+  const woven = await wovenPerson(identity.subject, failed);
+  const affiliated = woven?.employeeId ? await wovenAffiliatedStores(woven.employeeId, failed) : [];
   const stores = [...new Set([...assigned, ...(woven?.homeStore ? [woven.homeStore] : []), ...affiliated])];
   if (stores.length === 0) return NO_STORES;
   return { level: "location", primaryAreaId: stores[0]!, alsoCoversAreaIds: stores.slice(1) };

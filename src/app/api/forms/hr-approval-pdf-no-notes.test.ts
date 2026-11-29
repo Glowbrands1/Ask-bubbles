@@ -42,7 +42,11 @@ vi.mock("@/lib/auth/server", () => ({
     provider: "supabase",
   }),
 }));
-vi.mock("@/lib/forms/forms-visibility", () => ({ resolveFormsVisibility: async () => STORE_A }));
+vi.mock("@/lib/forms/forms-visibility", () => ({
+  resolveFormsVisibility: async () => STORE_A,
+  // The read with its outcome (audit, 29 Nov 2026): every lookup succeeded.
+  resolveFormsVisibilityChecked: async () => ({ scope: STORE_A, incomplete: false }),
+}));
 
 const { ensureTemplateLibrary } = await import("@/lib/forms/repository");
 const { createInstance, saveInstanceValues } = await import("@/lib/forms/instances");

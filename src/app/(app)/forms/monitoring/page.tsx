@@ -36,6 +36,9 @@ import { privateAwareLimit, privateCreatorsActive } from "@/lib/forms/private-cr
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
 import { EmployeeFormSearchBox, EmployeeFormSearchResults } from "@/form-revisions/employee-form-search";
 
+/** The Forms Register's line when a store lookup failed (`visibilityIncomplete`): never "no forms". */
+const VISIBILITY_INCOMPLETE_LINE = "This list may be missing forms because your store access couldn't be checked just now. Reload the page in a moment.";
+
 export const metadata: Metadata = { title: "Forms Register" };
 export const dynamic = "force-dynamic";
 
@@ -92,6 +95,8 @@ export default async function FormMonitoringPage({
   const connected = supabaseSecretKeyConfigured();
   const access = connected ? await pageFormsAccess(identity) : null;
   const noStore = access?.noStore === true;
+  /* A store lookup failed (silent-failure audit, 29 Nov 2026): the list is narrower than it should be, and says so. */
+  const visibilityIncomplete = access?.visibilityIncomplete === true;
 
   /*
    * HR APPROVAL (FORMS_HR_APPROVAL_ENABLED). HR gets a "Pending HR approval" tab (`?view=hr`) listing every form
@@ -258,6 +263,11 @@ export default async function FormMonitoringPage({
             }
           />
         ) : null}
+        {connected && visibilityIncomplete && !noStore ? (
+          <Notice tone="attention" title="Some of your stores couldn't be loaded just now">
+            {VISIBILITY_INCOMPLETE_LINE}
+          </Notice>
+        ) : null}
         {!hrView ? <MyFormsWithHr rows={myWithHr} /> : null}
 
         {approvedView ? (
@@ -273,6 +283,10 @@ export default async function FormMonitoringPage({
         ) : !connected ? (
           <Notice tone="neutral" title="Forms are not connected in this deployment">
             Forms are stored in the live database, and this deployment has none connected. Nothing here is sample data.
+          </Notice>
+        ) : noStore && visibilityIncomplete ? (
+          <Notice tone="attention" title="Your stores couldn't be loaded just now">
+            {VISIBILITY_INCOMPLETE_LINE}
           </Notice>
         ) : noStore ? (
           <Notice tone="attention" title="No home store is assigned to your account">

@@ -31,5 +31,8 @@ export async function GET(request: Request) {
       { status: 503 },
     );
   }
-  return NextResponse.json({ status: "sent", ...(await runFollowUpNotices()) });
+  const outcome = await runFollowUpNotices();
+  // A recipient could not be read (audit, 29 Nov 2026): those forms wait for the next run, and this run shows as failed.
+  if (outcome.recipientUnread > 0) return NextResponse.json({ status: "partial", code: "recipient_unread", ...outcome }, { status: 503 });
+  return NextResponse.json({ status: "sent", ...outcome });
 }

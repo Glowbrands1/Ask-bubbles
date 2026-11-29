@@ -2,7 +2,7 @@ import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
-import { PINNED_REQUEST_KIND, pinnedIds } from "./pinned";
+import { PINNED_REQUEST_KIND, PinnedUnreadableError, pinnedIds } from "./pinned";
 import { safeNotificationHref, type AppNotification, type BellData, type NewNotification } from "./types";
 
 /**
@@ -68,7 +68,14 @@ export async function listNotifications(email: string, limit = 20): Promise<Bell
   if (count.error) throw new Error(`Could not count notifications: ${count.error.message}`);
   if (requests.error) throw new Error(`Could not read notifications: ${requests.error.message}`);
   const requestRows = (requests.data ?? []) as { id: string; kind: string; href: string | null; read_at: string | null }[];
-  const pinned = await pinnedIds(requestRows);
+  /*
+   * Which are pinned could not be read (audit, 29 Nov 2026; logged by pinnedIds): the list shows each request as it is
+   * stored. Nothing is changed by reading; every change below refuses instead (`unpinned`).
+   */
+  const pinned = await pinnedIds(requestRows).catch((error: unknown) => {
+    if (error instanceof PinnedUnreadableError) return new Set<string>();
+    throw error;
+  });
   const pinnedButRead = requestRows.filter((r) => pinned.has(r.id) && r.read_at !== null).length;
   return {
     items: (list.data as NotificationDb[]).map((r) => row(r, pinned.has(r.id))),

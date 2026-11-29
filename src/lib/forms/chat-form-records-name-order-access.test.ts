@@ -39,13 +39,18 @@ vi.mock("@/lib/supabase/server", () => ({
   getSupabaseAdmin: () => fakeSupabase(store),
 }));
 
-vi.mock("./forms-visibility", () => ({
-  resolveFormsVisibility: async (identity: unknown) => {
+vi.mock("./forms-visibility", () => {
+  const resolveFormsVisibility = async (identity: unknown) => {
     state.visibilityCalls.push(identity);
     if (state.fail) throw new Error("db down");
     return state.visibility;
-  },
-}));
+  };
+  return {
+    resolveFormsVisibility,
+    // The read with its outcome (audit, 29 Nov 2026): every lookup succeeded.
+    resolveFormsVisibilityChecked: async (identity: unknown) => ({ scope: await resolveFormsVisibility(identity), incomplete: false }),
+  };
+});
 
 const { loadFormRecords } = await import("./chat-form-records");
 

@@ -77,6 +77,10 @@ export interface CreateInlineFormResult {
 export const DRAFT_FAILED_WARNING =
   "Your draft was created, but Bubbles couldn't prefill the details. You can complete them below.";
 
+/** The card's line when an earlier draft was reopened but what was said since could not be added to it. */
+export const REUSED_FACTS_NOT_ADDED =
+  "I opened your earlier draft, but I couldn't add what you've said since just now. Check the form and add anything that's missing.";
+
 export const NO_NOTES_WARNING =
   "Your draft was created, but there wasn't enough in the conversation for Bubbles to prefill it. You can complete it below.";
 
@@ -201,7 +205,7 @@ export async function createInlineForm({
   if (!proposal.locationId && !proposal.noStoreStated) {
     throw new Error(STORE_NEEDED_MESSAGE);
   }
-  const created = await call<{ instance: { id: string }; reused?: boolean; reusedFrom?: string; followUpNotice?: unknown }>("/api/forms/instances", {
+  const created = await call<{ instance: { id: string }; reused?: boolean; reusedFrom?: string; reusedFactsNotAdded?: boolean; followUpNotice?: unknown }>("/api/forms/instances", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -305,7 +309,8 @@ export async function createInlineForm({
   if (created.reused) {
     return {
       reference,
-      draftWarning: null,
+      // What was said since that draft could not be added (audit, 29 Nov 2026): said on the card, never silently missing.
+      draftWarning: created.reusedFactsNotAdded === true ? REUSED_FACTS_NOT_ADDED : null,
       reused: true,
       ...(typeof created.reusedFrom === "string" && created.reusedFrom ? { reusedFrom: created.reusedFrom } : {}),
     };
