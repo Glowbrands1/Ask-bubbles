@@ -54,10 +54,17 @@ async function oneTurn(t: ReplayContext, said: string, input: (view: LoopView) =
   return { model, thread, reply };
 }
 
-function expectDatedLatest(model: { views: readonly LoopView[] }, proposal: unknown, iso: string) {
+function expectDatedLatest(model: { views: readonly LoopView[] }, proposal: unknown, iso: string, reply?: string) {
   expect(proposal, "no card").toBeTruthy();
   expect((proposal as { formDate?: string | null }).formDate ?? null, `the card is not dated ${iso}, the latest date the manager gave`).toBe(iso);
-  expect(proposeResults(model.views).at(-1)?.facts?.dated_latest?.say_exactly, "propose_form does not give the line that says which date the card took").toMatch(/the latest date you gave/);
+  /*
+   * Live check (29 Nov 2026): a real model may read one of the dates as the named incident and pass it itself
+   * ("Dated 11/24/2026 (when it happened)"), so no dated_latest is sent; the date and the stated line are what count.
+   */
+  const latest = proposeResults(model.views).at(-1)?.facts?.dated_latest;
+  if (process.env.AGENT_LOOP_LIVE === "1" && !latest) expect(reply ?? "", "the reply does not say the card's date").toMatch(/Dated /);
+  else expect(latest?.say_exactly, "propose_form does not give the line that says which date the card took").toMatch(/the latest date you gave/);
+  expect(reply ?? "", "the reply asks which date").not.toMatch(/which (?:date|one|day)\b/i);
   expect(model.views[0]!.system, "the rules book still tells the model to ask which date goes on the form").not.toMatch(/Which date goes on the form\?\" \(each date/);
 }
 
@@ -70,12 +77,12 @@ export const NOV29_LATEST_INCIDENT_DATE_CASES: ReplayCase[] = [
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
-      const { model, thread } = await oneTurn(t, "coaching for odessa pellham for closing duties on 11/24 and being late on 11/7 11/12", () => ({
+      const { model, thread, reply } = await oneTurn(t, "coaching for odessa pellham for closing duties on 11/24 and being late on 11/7 11/12", () => ({
         template_key: "coaching",
         topic: "closing duties and lateness",
         what_happened: "Odessa did not complete closing duties on 11/24 and was late on 11/7 and 11/12.",
       }));
-      expectDatedLatest(model, thread.proposal, "2026-11-24");
+      expectDatedLatest(model, thread.proposal, "2026-11-24", reply.content);
     },
   },
   {
@@ -86,12 +93,12 @@ export const NOV29_LATEST_INCIDENT_DATE_CASES: ReplayCase[] = [
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
-      const { model, thread } = await oneTurn(t, "create a coaching form for odessa pellham being late to her shift on 11/7 and 11/12, today she arrived at 10:06", () => ({
+      const { model, thread, reply } = await oneTurn(t, "create a coaching form for odessa pellham being late to her shift on 11/7 and 11/12, today she arrived at 10:06", () => ({
         template_key: "coaching",
         topic: "lateness",
         what_happened: "Odessa was late to her shift on 11/7 and 11/12. Today she arrived at 10:06.",
       }));
-      expectDatedLatest(model, thread.proposal, "2026-11-29");
+      expectDatedLatest(model, thread.proposal, "2026-11-29", reply.content);
     },
   },
   {
@@ -102,7 +109,7 @@ export const NOV29_LATEST_INCIDENT_DATE_CASES: ReplayCase[] = [
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
-      const { model, thread } = await oneTurn(t, "written CA for odessa pellham, late on 11/7, 11/12, 11/20 and today. no payroll deduct", (view) => ({
+      const { model, thread, reply } = await oneTurn(t, "written CA for odessa pellham, late on 11/7, 11/12, 11/20 and today. no payroll deduct", (view) => ({
         template_key: "dpoa",
         warning_level: "written",
         level_evidence: evidenceFrom(view, "written"),
@@ -110,7 +117,7 @@ export const NOV29_LATEST_INCIDENT_DATE_CASES: ReplayCase[] = [
         payroll_deduct: "no",
         payroll_evidence: evidenceFrom(view, "no payroll deduct"),
       }));
-      expectDatedLatest(model, thread.proposal, "2026-11-29");
+      expectDatedLatest(model, thread.proposal, "2026-11-29", reply.content);
     },
   },
   {
