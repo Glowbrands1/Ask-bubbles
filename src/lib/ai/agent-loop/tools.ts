@@ -57,6 +57,7 @@ import {
   typedEmployeeEveryCardEnabled,
   adminCardAsksSalonEnabled,
   loopCardCitesConductLineEnabled,
+  parallelReadsEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
 import { isTerminationLetter } from "@/lib/forms/termination-letter";
@@ -184,6 +185,29 @@ export interface TurnReads {
   manual?: Promise<ManualRead>;
   /** The manual read's time and whether its sections were reused (same document and version), for the trace: numbers only. */
   manualRead?: { ms: number; cached: boolean };
+  /** PARALLEL_READS_ENABLED: the caller as the forms on file are read under them, once for the turn (`turnFormsActor`). */
+  formsActor?: Promise<FormsActor | null>;
+}
+
+/**
+ * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026; the chat latency report: propose_form's reads one after another): the
+ * caller as the Forms Register reads under them (`chatFormsActor`: their forms visibility and HR-approver status), read
+ * once for the turn and shared by every read of the forms on file (a card's prior actions, its forms with HR, its
+ * same-day forms, find_past_forms, …), instead of the same reads again before each. The same call with the same input
+ * (the signed-in caller), so the same result. A failed read is never kept: the next reader reads again, as it would
+ * have. Off, or outside a turn, each reader reads it itself, as before.
+ */
+export function turnFormsActor(context: Pick<ToolContext, "actor" | "turn">): Promise<FormsActor | null> {
+  const turn = context.turn;
+  if (!turn || !parallelReadsEnabled()) return chatFormsActor(context.actor);
+  if (!turn.formsActor) {
+    const read = chatFormsActor(context.actor);
+    turn.formsActor = read;
+    read.catch(() => {
+      if (turn.formsActor === read) turn.formsActor = undefined;
+    });
+  }
+  return turn.formsActor;
 }
 
 /** The recorded name questions and the roster, for `confirmed-spelling.ts`. */
@@ -2203,7 +2227,7 @@ async function findFormsInPeriod(context: ToolContext, input: { form?: unknown; 
   const range = formDateRangeFromInput(input.date_from, input.date_to, today);
   const kind = typeof input.form === "string" ? formKindFromText(input.form) : null;
   if (!range && !kind) return { reason_code: "missing_input", error: "Give the employee's name, or the period (date_from, date_to) or kind of form asked about." };
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be listed.` };
   try {
@@ -2268,7 +2292,7 @@ async function findFormsByTopic(context: ToolContext, input: { form?: unknown; d
   const today = context.today || businessToday();
   const range = formDateRangeFromInput(input.date_from, input.date_to, today);
   const kind = typeof input.form === "string" ? formKindFromText(input.form) : null;
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be searched.` };
   try {
@@ -2351,7 +2375,7 @@ export async function findPastForms(context: ToolContext, input: { employee_name
     const typedClose = cardIsClose ? await closeSpellingOfRoster(context, effects, typed) : null;
     if (typedClose) return typedClose;
   }
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be listed.` };
   /*
@@ -3451,7 +3475,7 @@ export interface PriorOnFile {
 async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], today: string, before: string | null = null): Promise<PriorsOnFileRead> {
   let actor: FormsActor | null | undefined;
   try {
-    actor = await chatFormsActor(context.actor);
+    actor = await turnFormsActor(context);
   } catch (error) {
     formsOnFileReadFailed("prior_actions", error);
     return { forms: [], unread: true };
@@ -3501,7 +3525,7 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
 
 /* Pau's review (24 Nov 2026 PHT, via QA): this person's form of this kind on file for one date (`same-incident.ts`), by roster id as find_past_forms reads them. The open form being edited is not another one. */
 async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string): Promise<SameDayOnFile[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (!actor) return [];
   const names = fullNamesOf(person);
   return formsOnFileSameDay(actor, {
@@ -3536,7 +3560,7 @@ export interface FormWithHr {
 }
 
 async function ownFormsWithHr(context: ToolContext, names: readonly string[]): Promise<FormWithHr[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (!actor || names.length === 0) return [];
   const { isCreatorOrSender } = await import("@/lib/forms/hr-approval-rules");
   const nameWords = [...new Set(names.flatMap(candidateNameWords))];
@@ -3659,7 +3683,7 @@ async function editAskedFormsOnFile(context: ToolContext, effects: ToolEffects, 
   const answersNameQuestion = answeredNameQuestions(nameQuestionView(context, roster)).some((asked) => asked.latest);
   const asked = [context.question, ...(answersNameQuestion && managerSaid.length > 0 ? [managerSaid.at(-1)!] : [])];
   if (!asked.some((said) => mayAskToReopen(said, true))) return null;
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (!actor) return null;
   const names = fullNamesOf(person);
   const nameWords = [...new Set(names.flatMap(candidateNameWords))];
@@ -3789,7 +3813,7 @@ export const exitOnFileMark = (formName: string): string => `already has a ${for
  * cannot be read for this manager.
  */
 async function exitFormsOnFile(context: ToolContext, name: string, exitKey: string): Promise<{ status: string; date: string; store: string | null }[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => null);
+  const actor = await turnFormsActor(context).catch(() => null);
   if (!actor) return [];
   const nameWords = candidateNameWords(name);
   if (nameWords.length === 0) return [];
@@ -3806,7 +3830,7 @@ async function exitFormsOnFile(context: ToolContext, name: string, exitKey: stri
  * at, as the Forms Register lists them for this login (any form, not a revised one), each once.
  */
 async function formsOnFileStores(context: ToolContext, name: string): Promise<{ id: string; name: string }[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => null);
+  const actor = await turnFormsActor(context).catch(() => null);
   if (!actor) return [];
   const nameWords = candidateNameWords(name);
   if (nameWords.length === 0) return [];

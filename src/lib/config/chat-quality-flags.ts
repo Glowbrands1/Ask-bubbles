@@ -1057,9 +1057,13 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "FORM_DATE_IS_TODAY_ENABLED",
   // Loop port, Phase 2 (ported from the sibling app at QA's direction, 21 Nov 2026; all default off, nothing reads them yet but switch.ts).
   "AGENT_LOOP_ENABLED",
+  // THINKING_HEADROOM (the owner, 29 Nov 2026, the chat latency report; default off; same flag in both apps).
+  "THINKING_HEADROOM_ENABLED",
   "CURRENT_MANUAL_SCOPE_ENABLED",
   "MANUAL_SECTION_DEDUPE_ENABLED",
   "NEAR_MISS_NEVER_SEATED_ENABLED",
+  // PARALLEL_READS (the owner, 29 Nov 2026, the chat latency report; default off; same flag in both apps).
+  "PARALLEL_READS_ENABLED",
   // coding 2: OTHER_POLICY_AGREES and OTHER_NOT_A_POLICY_NAME (ported from the sibling app at QA's direction, 14 Nov 2026; default off).
   "OTHER_POLICY_AGREES_ENABLED",
   "OTHER_NOT_A_POLICY_NAME_ENABLED",
@@ -6207,6 +6211,19 @@ export function agentLoopEnabled(): boolean {
 }
 
 /**
+ * THINKING_HEADROOM_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * The agent loop thinks (adaptive) inside each step's output allowance: 2,048 tokens on a standard turn. A step that
+ * spent all of it thinking ended "length" with nothing written and was asked again (about 25 s lost, most of the 50 s+
+ * tail). On, every loop call (a step, a step asked again, a hand-back) asks for its answer allowance plus
+ * LOOP_THINKING_HEADROOM_TOKENS, so thinking never uses up the room for the answer. How much the model may think is not
+ * changed (no budget, the same effort); only the ceiling is raised. The trace records each step's thinking tokens.
+ * Off, as before (the agent loop's `run.ts`).
+ */
+export function thinkingHeadroomEnabled(): boolean {
+  return envFlag("THINKING_HEADROOM_ENABLED");
+}
+
+/**
  * CURRENT_MANUAL_SCOPE_ENABLED (same name as the sibling app): after a match, keep the current JBA Policy Manual edition
  * and collapse identical sections (`knowledge/current-manual-scope.ts`). Off, the rows the database returned are used as
  * they are.
@@ -6221,6 +6238,20 @@ export function currentManualScopeEnabled(): boolean {
  */
 export function manualSectionDedupeEnabled(): boolean {
   return envFlag("MANUAL_SECTION_DEDUPE_ENABLED");
+}
+
+/**
+ * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * Independent reads on the agent-loop path run side by side instead of one after another: the turn's setup reads before
+ * the first model call (the chat's loop records, the open form as saved, the form library, the attached files; the
+ * policy manual already ran beside them), and the forms-on-file reader's two independent reads of the caller (forms
+ * visibility, HR approver). The card's on-file reads (prior actions, forms with HR, same-day forms, …) read that caller
+ * once per turn instead of once each (a failed read is never kept). The same reads with the same inputs, awaited where
+ * they were, so a failed read fails as before and the results are the same. Off, as before (the agent loop's `run.ts`
+ * and `tools.ts`, `forms/chat-form-records.ts`).
+ */
+export function parallelReadsEnabled(): boolean {
+  return envFlag("PARALLEL_READS_ENABLED");
 }
 
 /**
