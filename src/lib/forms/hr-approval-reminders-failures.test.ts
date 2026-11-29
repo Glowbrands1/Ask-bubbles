@@ -23,11 +23,13 @@ vi.mock("./hr-approval-rules", async (original) => ({
   ...(await original<typeof import("./hr-approval-rules")>()),
   hrApprovalEnabled: () => true,
 }));
+/*
+ * The real `readHrApprovers` never throws: a failed read is `{ status: "failed" }` (and `listHrApprovers` turns that into
+ * no approvers at all, which would read as "sent"). The stand-in answers the same way, so the run is tested against what
+ * the reader really returns.
+ */
 vi.mock("./hr-approval-approvers", () => ({
-  listHrApprovers: async () => {
-    if (state.approvers instanceof Error) throw state.approvers;
-    return state.approvers;
-  },
+  readHrApprovers: async () => (state.approvers instanceof Error ? { status: "failed" } : { status: "ok", approvers: state.approvers }),
 }));
 vi.mock("./hr-approval", () => ({
   readHrQueueSummary: async (actor: { id: string }) => {

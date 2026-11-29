@@ -161,6 +161,11 @@ export interface ReplayContext {
   /** Fault injection: from now on, the loop's roster read (find_staff) fails, as a directory outage would. */
   rosterFails?(): void;
   /**
+   * Fault injection (audit, 29 Nov 2026): from now on, every Forms Register read by an employee's name (the forms on
+   * file) answers an error; `false` ends it (the blip is over).
+   */
+  formsOnFileFail?(on?: boolean): void;
+  /**
    * The signed-in manager's forms visibility designation (`forms_all_store_access`), this case only: mode `all` reads
    * every store's forms on file, as production's district managers have it (the round-2 tester's harness patch, QA 22 Nov).
    */

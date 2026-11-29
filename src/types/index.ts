@@ -650,6 +650,11 @@ export interface ChatFormProposal {
    */
   priorActions?: string | null;
   /**
+   * The agent loop could not read this person's forms on file (audit, 29 Nov 2026): a blank `priorActions` is unknown,
+   * not "none", and Create never saves it as "N/A".
+   */
+  priorFormsUnread?: true;
+  /**
    * A time the manager labelled ("time 10:20"). A bare "10-20" is 20 October,
    * not a time.
    */

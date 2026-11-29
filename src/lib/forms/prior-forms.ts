@@ -51,7 +51,8 @@ const NOTHING: PriorFormsReading = { attach: [], possible: [], identity: "none" 
  * by `classifyPriorForms`: `attach` only when the name can mean one person at
  * the form's own store; everything else is `possible`, for the manager to
  * confirm, and is never written onto a form. Never throws: a failed read lists
- * nothing, and the manager's own account stands. Nothing on file is changed.
+ * nothing, and the manager's own account stands; `lookUpPriorFormsOnFile` says it failed, so nothing claims "N/A" from
+ * it. Nothing on file is changed.
  */
 export async function readPriorFormsOnFile(input: {
   actor: FormsActor;
@@ -63,8 +64,37 @@ export async function readPriorFormsOnFile(input: {
   /** The form being drafted's own date: anything dated after it is not "previous". */
   before?: string;
 }): Promise<PriorFormsReading> {
+  const looked = await lookUpPriorFormsOnFile(input);
+  return looked.status === "ok" ? looked.reading : NOTHING;
+}
+
+/**
+ * THE SAME READING, AND WHETHER IT COULD BE READ (audit, 29 Nov 2026). A Forms Register read that fails is not "nothing
+ * on file": "N/A" in a frozen Corrective Action's Prior actions is a statement that there is no history, and the level
+ * can be chosen from it. `failed` (logged as `prior_forms.read_failed`) is a read that errored; `ok` with nothing
+ * attached or possible is the record really holding nothing for this name. A name with no word to search by is `ok`,
+ * nothing, as before.
+ */
+export type PriorFormsLookup = { readonly status: "ok"; readonly reading: PriorFormsReading } | { readonly status: "failed" };
+
+export async function lookUpPriorFormsOnFile(input: {
+  actor: FormsActor;
+  employeeName: string;
+  excludeInstanceId?: string;
+  locationId: string | null;
+  before?: string;
+}): Promise<PriorFormsLookup> {
   const found = await readOnFile(input);
-  return found ? classifyPriorForms({ ...found, employeeName: input.employeeName, locationId: input.locationId }) : NOTHING;
+  if (found === "failed") return { status: "failed" };
+  return { status: "ok", reading: found ? classifyPriorForms({ ...found, employeeName: input.employeeName, locationId: input.locationId }) : NOTHING };
+}
+
+/**
+ * Whether a lookup succeeded and found no form on file it would list for this person (`attach`, the lines a draft
+ * writes): the only time Finalize writes "N/A". A failed lookup is never "none found".
+ */
+export function foundNoPriorForms(lookup: PriorFormsLookup): boolean {
+  return lookup.status === "ok" && lookup.reading.attach.length === 0;
 }
 
 interface OnFile {
@@ -73,13 +103,13 @@ interface OnFile {
   complete: boolean;
 }
 
-/** One bounded read under the actor's visibility; null when there is nothing to read or it failed. */
+/** One bounded read under the actor's visibility; null when there is no name to read by, "failed" when the read failed. */
 async function readOnFile(input: {
   actor: FormsActor;
   employeeName: string;
   excludeInstanceId?: string;
   before?: string;
-}): Promise<OnFile | null> {
+}): Promise<OnFile | null | "failed"> {
   const words = input.employeeName
     .toLowerCase()
     .split(/[^a-z]+/)
@@ -168,8 +198,11 @@ async function readOnFile(input: {
        */
       complete: visible.length <= READ_LIMIT && read.length < privateAwareLimit(READ_LIMIT),
     };
-  } catch {
-    return null;
+  } catch (error) {
+    console.error(
+      JSON.stringify({ event: "prior_forms.read_failed", level: "error", reason: error instanceof Error ? error.message : String(error) }),
+    );
+    return "failed";
   }
 }
 
@@ -191,8 +224,9 @@ export async function priorFormsReadingForChat(
   try {
     const formsActor = await chatFormsActor(actor);
     if (!formsActor) return NOTHING;
+    // A failed read (logged) promises nothing; the draft route reads again at Create and never writes "N/A" from it.
     const found = await readOnFile({ actor: formsActor, employeeName });
-    if (!found) return NOTHING;
+    if (!found || found === "failed") return NOTHING;
     return classifyPriorForms({ ...found, employeeName, locationId: locationId ?? null });
   } catch {
     return NOTHING;

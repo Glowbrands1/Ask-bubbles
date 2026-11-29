@@ -141,6 +141,8 @@ async function load(viewer: Viewer, env: { flag?: boolean } = {}) {
   vi.doMock("@/lib/forms/hr-approval-approvers", () => ({
     resolveHrApprover: async (id: string) => env.flag === true && id === HR,
     listHrApprovers: async () => [],
+    // The read with its outcome (audit, 29 Nov 2026): read, and empty, as listHrApprovers above.
+    readHrApprovers: async () => ({ status: "ok", approvers: [] }),
     accountEmail: async () => null,
   }));
   vi.doMock("@/lib/forms/repository", () => ({
