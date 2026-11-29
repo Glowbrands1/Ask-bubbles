@@ -6,7 +6,7 @@ import { SIBLING_HR_APP, siblingAppUrl } from "@/config/company/app-links";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import type { FormsActor } from "@/lib/forms/access";
 import { listHrApproved, listHrQueue } from "@/lib/forms/hr-approval";
-import { listHrApprovers } from "@/lib/forms/hr-approval-approvers";
+import { readHrApprovers } from "@/lib/forms/hr-approval-approvers";
 import { hrApprovalEnabled, type HrApprovalState } from "@/lib/forms/hr-approval-rules";
 
 import { SIBLING_HR_HEADERS, signSiblingHrRequest } from "./sibling-hr-signature";
@@ -82,7 +82,10 @@ export async function hrQueueForPartner(emailInput: unknown, now: Date = new Dat
   const email = emailInput.trim().toLowerCase();
   if (!EMAIL.test(email)) return none;
   // Matched against this app's active approvers (each an active account, its email lowercased): never a search.
-  const id = (await listHrApprovers()).find((approver) => approver.email === email)?.id;
+  // An unreadable list is an error (the route answers "unavailable"), never "not an approver" (audit, 29 Nov 2026).
+  const read = await readHrApprovers();
+  if (read.status === "failed") throw new Error("Could not read the HR approvers.");
+  const id = read.approvers.find((approver) => approver.email === email)?.id;
   if (!id) return none;
 
   // `listHrQueue` reads only `hrApprover`: this account was just shown to be an active approver here.

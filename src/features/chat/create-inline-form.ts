@@ -367,6 +367,8 @@ export async function createInlineForm({
          */
         ...(proposal.fromAgentLoop ? { cardFromLoop: true } : {}),
         ...(proposal.fromAgentLoop ? { cardPriorActions: proposal.priorActions?.trim() ?? "" } : {}),
+        // The chat could not read the forms on file for this card: its blank prior actions are never saved as "N/A".
+        ...(proposal.fromAgentLoop && proposal.priorFormsUnread === true ? { cardPriorFormsUnread: true } : {}),
         ...(proposal.fromAgentLoop && typeof proposal.issue === "string" && proposal.issue.trim() ? { cardAccount: proposal.issue.trim().slice(0, 6_000) } : {}),
         // NEXT_PUBLIC_CARD_POLICY_TO_DRAFT_ENABLED: the loop card's whole policy line (its second heading, the Policy Violated line, a Coaching Form's citation).
         ...(proposal.fromAgentLoop && cardPolicyToDraftEnabled() && cardPolicyLineFor(proposal, messages) ? { cardPolicyLine: cardPolicyLineFor(proposal, messages) } : {}),

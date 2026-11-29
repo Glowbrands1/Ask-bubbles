@@ -28,7 +28,7 @@ import { ACTIVE_BRAND } from "@/lib/brand";
 import { CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { currentFormRequestText } from "@/lib/forms/current-request";
 import { authorizeInstance, InstanceNotVisibleError } from "@/lib/forms/instance-scope";
-import { readPriorFormsOnFile } from "@/lib/forms/prior-forms";
+import { lookUpPriorFormsOnFile, type PriorFormsLookup } from "@/lib/forms/prior-forms";
 import {
   parseFormVariants,
   interpolate,
@@ -377,6 +377,11 @@ interface DraftBody {
   cardPlanSteps?: unknown;
   /** The prior actions the loop's card recorded ("" for none). */
   cardPriorActions?: string;
+  /**
+   * The chat could not read this person's forms on file when it proposed the card (audit, 29 Nov 2026): its blank
+   * prior actions are unknown, not none, so they are never saved as "N/A".
+   */
+  cardPriorFormsUnread?: boolean;
   /** The loop card's own account (`issue`): the saved account keeps its times (`withCardTimes`) and every fact on it (`account-facts-kept.ts`). */
   cardAccount?: string;
   /**
@@ -2142,6 +2147,21 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
      * step they described is listed even if the model left it out, and a date
      * they never gave does not survive. See `prior-actions.ts`.
      */
+    /*
+     * The forms on file, and whether they could be read (audit, 29 Nov 2026): a failed read lists nothing, as before, and
+     * is never "N/A" below.
+     */
+    const priorLookup: PriorFormsLookup | null = hasPriorActions
+      ? await lookUpPriorFormsOnFile({
+          actor,
+          employeeName: loaded.instance.employeeName ?? "",
+          excludeInstanceId: loaded.instance.id,
+          locationId: loaded.instance.locationId ?? null,
+          // PRIOR_FORMS_UP_TO_TODAY_ENABLED (Pau, 24 Nov 2026: "it needs to add all past forms"): every form on file up to today.
+          before: priorFormsUpToTodayEnabled() ? businessToday() : loaded.instance.formDate,
+        })
+      : null;
+    const priorFormsUnread = priorLookup?.status === "failed";
     const priorActions = hasPriorActions
       ? groundPriorActions({
           drafted: (exit?.values ?? attributions.values)[PRIOR_ACTIONS_KEY] ?? "",
@@ -2156,16 +2176,7 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
            * name, on file only at this form's own store, dated on or before
            * this form. A same-name record elsewhere is never written here.
            */
-          onFile: (
-            await readPriorFormsOnFile({
-              actor,
-              employeeName: loaded.instance.employeeName ?? "",
-              excludeInstanceId: loaded.instance.id,
-              locationId: loaded.instance.locationId ?? null,
-              // PRIOR_FORMS_UP_TO_TODAY_ENABLED (Pau, 24 Nov 2026: "it needs to add all past forms"): every form on file up to today.
-              before: priorFormsUpToTodayEnabled() ? businessToday() : loaded.instance.formDate,
-            })
-          ).attach,
+          onFile: priorLookup?.status === "ok" ? priorLookup.reading.attach : [],
         })
       : null;
     /*
@@ -2204,7 +2215,11 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
          * With ALL_FIELDS_REQUIRED_ENABLED, no step the manager stated and no form on file (finalized, or with HR) writes
          * "N/A" now, not only at send time. A step added later replaces it.
          */
-        else if (allFieldsRequiredEnabled()) base[PRIOR_ACTIONS_KEY] = NO_PRIOR_ACTIONS_FOUND;
+        /*
+         * NOT WHEN THE FORMS ON FILE COULD NOT BE READ (audit, 29 Nov 2026): nothing found is then unknown, never "N/A";
+         * the box is left as it is, and Finalize looks again before it writes "N/A" (`fillNoPriorActionsFound`).
+         */
+        else if (allFieldsRequiredEnabled() && !priorFormsUnread) base[PRIOR_ACTIONS_KEY] = NO_PRIOR_ACTIONS_FOUND;
         else delete base[PRIOR_ACTIONS_KEY];
       }
       return base;
@@ -2926,7 +2941,11 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
          * ALL_FIELDS_REQUIRED_ENABLED (Pau, 26 Nov 2026, port from the sibling app: "still not say N/A here"): a card with no
          * step and no form on file saves "N/A" rather than a blank line. Off, blank as before.
          */
-        const none = allFieldsRequiredEnabled() ? NO_PRIOR_ACTIONS_FOUND : "";
+        /*
+         * Never "N/A" when the forms on file could not be read (audit, 29 Nov 2026): not by the chat for its card
+         * (`cardPriorFormsUnread`), not by this route just now. The line stays blank and Finalize looks again.
+         */
+        const none = allFieldsRequiredEnabled() && body.cardPriorFormsUnread !== true && !priorFormsUnread ? NO_PRIOR_ACTIONS_FOUND : "";
         if (prior === "" && fields.some((field) => field.key === "prior_actions") && (loopCardDraft.values.prior_actions ?? "").trim() !== none) {
           loopCardDraft.values = { ...loopCardDraft.values, prior_actions: none };
         } else if (prior !== "" && fields.some((field) => field.key === "prior_actions")) {

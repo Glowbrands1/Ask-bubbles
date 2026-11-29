@@ -4,7 +4,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import type { FormsActor } from "./access";
 import { HR_PENDING_TAB_HREF, HR_REMINDER_KIND, ringBells } from "./hr-approval-bells";
-import { listHrApprovers } from "./hr-approval-approvers";
+import { readHrApprovers } from "./hr-approval-approvers";
 import { hrQueueSummary } from "./hr-approval";
 import { hrApprovalEnabled, reminderDueAt } from "./hr-approval-rules";
 
@@ -40,7 +40,13 @@ export async function runHrReminders(now: Date = new Date()): Promise<ReminderOu
   const { due, localDate } = reminderDueAt(now);
   if (!due) return { status: "not_due", localDate };
 
-  const approvers = await listHrApprovers();
+  /*
+   * An unreadable approver list is a failed run, never "sent" to nobody (audit, 29 Nov 2026): the cron answers 500, so
+   * the run shows as failed, and nothing is recorded as sent.
+   */
+  const read = await readHrApprovers();
+  if (read.status === "failed") throw new Error("Could not read the HR approvers, so no reminder was sent.");
+  const approvers = read.approvers;
   let reminded = 0;
   let alreadySent = 0;
   let nothingPending = 0;
