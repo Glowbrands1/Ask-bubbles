@@ -9,6 +9,8 @@ import {
 } from "@/lib/employees/woven/config";
 import { CRON_REQUESTER, outcomeHttpStatus, runWovenEmployeeSync } from "@/lib/employees/woven/sync";
 import { runAccessLifecycle } from "@/lib/employees/woven/access/apply-run";
+import { accessConfigAlert, applyStepOk } from "@/lib/employees/woven/access/apply-alerts";
+import { notifyOps } from "@/lib/ops/alerts";
 import { readWovenAccessConfig } from "@/lib/employees/woven/access/config";
 import { recordAccessShadowRun } from "@/lib/employees/woven/access/shadow";
 import { announceNewHires } from "@/lib/admin/new-hire-notices.server";
@@ -123,7 +125,11 @@ export async function GET(request: Request) {
    * an email.
    */
   const succeeded = outcome.status === "succeeded";
-  const mode = readWovenAccessConfig().mode;
+  const accessConfig = readWovenAccessConfig();
+  const mode = accessConfig.mode;
+  /* A refused WOVEN_ACCESS_MODE / WOVEN_ACCESS_APPLY_ACTIONS turns the mode off: said, not swallowed (owner, 29 Nov 2026). */
+  const configAlert = accessConfigAlert(accessConfig.problem);
+  if (configAlert) await notifyOps(configAlert);
   const shadow = succeeded && mode === "shadow" ? await recordAccessShadowRun(CRON_REQUESTER) : ({ status: "off" } as const);
   /* WOVEN_ACCESS_MODE=apply: turn off the sign-in of someone Woven marks Terminated (access/apply.ts). First, so the termination notice below can say it is disabled. */
   const lifecycle = succeeded && mode === "apply" ? await runAccessLifecycle(CRON_REQUESTER) : ({ status: "off" } as const);
@@ -133,13 +139,22 @@ export async function GET(request: Request) {
   const positionSync = succeeded ? await runPositionSync() : ({ status: "off" } as const);
   /* NEW_HIRE_NOTICES_ENABLED: hires, terminations and the email webhook (src/lib/admin/new-hire-notices.ts). Counts only. */
   const newHireNotices = succeeded ? await announceNewHires({}) : ({ status: "off" } as const);
+  /*
+   * THE APPLY STEP IS NOT HIDDEN BEHIND THE SYNC'S STATUS (owner, 29 Nov 2026). When the access mode is apply, or was
+   * meant to be and its settings were refused, the response says `accessApplyOk` and, when it is false, answers 500
+   * even though the directory sync succeeded, so the run shows as failed in Vercel. The owner is told by an ops alert.
+   */
+  const accessApplyOk = !accessConfig.problem && (lifecycle.status === "off" || applyStepOk(lifecycle));
   const body = {
     ...outcome,
     ...(shadow.status === "off" ? {} : { accessShadow: shadow }),
     ...(lifecycle.status === "off" ? {} : { accessLifecycle: lifecycle }),
+    ...(lifecycle.status === "off" && !accessConfig.problem ? {} : { accessApplyOk }),
+    ...(accessConfig.problem ? { accessConfigProblem: accessConfig.problem } : {}),
     ...(accountLinks.status === "off" && !("code" in accountLinks && accountLinks.code) ? {} : { accountLinks }),
     ...(positionSync.status === "off" && !("code" in positionSync && positionSync.code) ? {} : { positionSync }),
     ...(newHireNotices.status === "off" ? {} : { newHireNotices }),
   };
-  return NextResponse.json(body, { status: outcomeHttpStatus(outcome) });
+  const syncStatus = outcomeHttpStatus(outcome);
+  return NextResponse.json(body, { status: accessApplyOk || syncStatus >= 500 ? syncStatus : 500 });
 }

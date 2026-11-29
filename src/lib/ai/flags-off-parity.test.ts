@@ -370,6 +370,10 @@ const ALLOWED_UI = [
    * WOVEN AUTO-DISABLE OF TERMINATED ACCOUNTS (owner, 28 Nov 2026: "make this automatic for both sunny and bubble"):
    * the admin-only Access Preview tab names the new `apply` access mode in its read-only notice (one prop type and one
    * label). Admin page only; no chat or form behaviour changes. WOVEN_ACCESS_MODE unset or "shadow", it reads as before.
+   * THE LAST APPLY RUN AND THE GUARD BANNER (owner, 29 Nov 2026, both apps: background jobs must stop failing silently):
+   * the tab shows the latest apply run as it really went and a refused WOVEN_ACCESS_APPLY_ACTIONS, and its guard banner
+   * no longer says "would apply nothing" while disables apply (the guards counting only actions this app never applies
+   * are listed apart). Admin page only, display only; woven-view-screen.tsx (listed above) passes the values down.
    */
   "src/features/admin/woven/access-preview.tsx",
   /*
