@@ -2927,7 +2927,7 @@ export function latestDateLine(iso: string): string {
 }
 
 /**
- * LATEST_INCIDENT_DATE_ENABLED, live check (29 Nov 2026, port from Ask Sunny): when the model dates the card with the
+ * * LATEST_INCIDENT_DATE_ENABLED, live check (29 Nov 2026, sibling app): when the model dates the card with the
  * named incident's day, the reply offered one of the other dates and dropped the rest ("say if you want 11/7" for 11/7
  * and 11/12). This line names every other date the manager gave.
  */
