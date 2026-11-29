@@ -56,6 +56,8 @@ const state = vi.hoisted(() => ({
   toolCalls: 0,
   chatModelCalls: 0,
   directory: [] as unknown[],
+  /** A directory outage, as production has it: the scoped roster is empty and the read says "unavailable" (E1). */
+  rosterFails: false,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseAdmin: () => fakeSupabase(store) }));
@@ -289,8 +291,9 @@ vi.mock("@/lib/forms/employee-roster", async (importOriginal) => {
     readDirectoryFacts: async (scope: AccessScope | null) =>
       // No position on record unless the case gives one: the title is the manager's or asked.
       actual.scopeRoster(state.directory as never, scope).map((person) => ({ ...person, title: (person as { positionName?: string | null }).positionName ?? null, primaryLocationName: "Kearney, NE" })),
-    loadScopedRoster: async (scope: AccessScope | null) => actual.scopeRoster(state.directory as never, scope),
-    loadScopedRosterResult: async (scope: AccessScope | null) => rosterResultFor(actual.scopeRoster, state.directory as never, scope),
+    loadScopedRoster: async (scope: AccessScope | null) => (state.rosterFails ? [] : actual.scopeRoster(state.directory as never, scope)),
+    loadScopedRosterResult: async (scope: AccessScope | null) =>
+      state.rosterFails ? { status: "unavailable" as const } : rosterResultFor(actual.scopeRoster, state.directory as never, scope),
   };
 });
 
@@ -579,6 +582,7 @@ function setRole(role: string | undefined) {
 afterEach(() => {
   setScope(undefined);
   setRole(undefined);
+  state.rosterFails = false;
 });
 
 const WORDING = "All team members must call a manager for cash drawer shortages, overages, and returns.";
@@ -686,6 +690,27 @@ describe("COACHING_FOR_EVERYONE_ENABLED", () => {
     // DRAFT_NEVER_BLANK (on) drafts the Details from her words; the manager cleared them on the card.
     for (const row of store.form_instance_values) if (row.instance_id === id && row.field_key === "coaching_details") row.value = "";
     expect((await thread.say(ASK)).content).toContain("Write the coaching on this draft first");
+  });
+
+  /*
+   * THE AUDIT OF 29 NOV 2026, ITEM 5: E1 (#1238) fixed the agent loop's roster read, but this path still read an outage
+   * as an empty store: "I couldn't find anyone on the directory for **<store>**, so nothing was created." The manager's
+   * words, the directory failing after her team card was made.
+   */
+  it(`${JSON.stringify(ASK)} while the staff list cannot be read: it couldn't be checked, try again; never "couldn't find anyone"; nothing created`, async () => {
+    production(true);
+    const thread = await teamDraft();
+    state.rosterFails = true;
+    const reply = await thread.say(ASK);
+    expect(reply.content, reply.content).toMatch(/staff list couldn't be checked right now/);
+    expect(reply.content, reply.content).toMatch(/try again in a moment/);
+    expect(reply.content, reply.content).toContain("Nothing was created.");
+    expect(reply.content, reply.content).not.toMatch(/couldn't find anyone/);
+    expect(reply.content).not.toContain("create all");
+    expect(drafts()).toHaveLength(0);
+    // The directory answers again: the confirmation, as before.
+    state.rosterFails = false;
+    expect((await thread.say(ASK)).content).toContain("**3** draft Coaching Forms");
   });
 
   it("above 40 people: nothing created, a clear message", async () => {

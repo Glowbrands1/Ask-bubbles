@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 
 import type { AskResponse } from "@/lib/ai/types";
 import { coachingForEveryoneEnabled, staffPickerStoreTitlesEnabled } from "@/lib/config/chat-quality-flags";
-import { loadScopedRoster } from "@/lib/forms/employee-roster";
 import type { RosterEmployee } from "@/lib/forms/employee-match";
 import { authorizeInstance } from "@/lib/forms/instance-scope";
 import { createInstance, loadInstance, type LoadedInstance } from "@/lib/forms/instances";
 import { authorizeLocation } from "@/lib/forms/location-scope";
 import { samePerson } from "@/lib/forms/proposal";
 import { copyFormContent } from "@/lib/forms/same-form-copy";
+import { readStaffList, staffListUnavailable } from "@/lib/forms/staff-list-read";
 import { storeStaff } from "@/lib/forms/staff-picker";
 import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
 import type { ChatMessage } from "@/types";
@@ -189,12 +189,18 @@ async function everyoneTurn(input: TurnInput): Promise<AskResponse | null> {
     return answer("This draft has no store of yours on it, so I can't tell whose team to use. Choose the store on the card first.");
   }
 
-  const people = (await loadScopedRoster(actor.scope ?? null))
+  const store = form.locationName ?? "this store";
+  /*
+   * E1 (owner's review, 28 Nov 2026), for one draft each (audit of 29 Nov 2026, item 5): the read's own outcome, so a
+   * directory outage says the staff list couldn't be checked, never "I couldn't find anyone on the directory".
+   */
+  const read = await readStaffList(actor.scope ?? null);
+  if (read.kind === "failed") return answer(`${staffListUnavailable(store)} Nothing was created.`);
+  const people = read.roster
     .filter((person) => person.locationIds.includes(locationId))
     .filter((person) => !staffPickerStoreTitlesEnabled() || storeStaff(person))
     .filter((person) => !samePerson(displayName(person), form.employeeName))
     .sort((a, b) => displayName(a).localeCompare(displayName(b)));
-  const store = form.locationName ?? "this store";
   if (people.length === 0) return answer(`I couldn't find anyone on the directory for **${store}**, so nothing was created.`);
   if (people.length > MAX_PEOPLE) {
     return answer(
