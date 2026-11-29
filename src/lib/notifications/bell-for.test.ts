@@ -80,15 +80,21 @@ describe("\"i need a bell for all users/managers for when HR send back their for
     expect((await bellFor(manager))?.items).toHaveLength(1);
   });
 
-  it("no email, no bell; and a failed read hides it instead of taking down every page", async () => {
+  it("no email, no bell; and a failed read never takes down every page", async () => {
     expect(await bellFor(null)).toBeNull();
     expect(await bellFor({ email: "" })).toBeNull();
     // The table not migrated yet: the fake store throws on an unknown table.
     const saved = store.app_notifications;
     delete (store as Record<string, unknown>).app_notifications;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(await bellFor(manager)).toBeNull();
+      /*
+       * CHANGED ON PURPOSE (silent-failure audit, 29 Nov 2026): the failed read no longer hides the bell (null). The bell
+       * stays, empty and marked unavailable, so the panel says the notifications couldn't be loaded; the page still renders.
+       */
+      expect(await bellFor(manager)).toEqual({ items: [], unread: 0, unavailable: true });
     } finally {
+      logged.mockRestore();
       store.app_notifications = saved;
     }
   });

@@ -83,14 +83,29 @@ export async function listHrApprovers(): Promise<HrApproverAccount[]> {
   return read.status === "ok" ? read.approvers : [];
 }
 
-/** The email the bell addresses an account by, or null. */
+/** The email the bell addresses an account by, or null (also when the read failed: see `readAccountEmail`). */
 export async function accountEmail(appUserId: string): Promise<string | null> {
+  const read = await readAccountEmail(appUserId);
+  return read.status === "ok" ? read.email : null;
+}
+
+/**
+ * THE EMAIL, AND WHETHER IT COULD BE READ (silent-failure audit, 29 Nov 2026). A failed read used to be "no email", so the
+ * follow-up run skipped the form as having nobody to tell. `failed` is logged (`account_email.read_failed`); `ok` with
+ * null is an account with no email on file.
+ */
+export async function readAccountEmail(appUserId: string): Promise<{ readonly status: "ok"; readonly email: string | null } | { readonly status: "failed" }> {
   try {
     const { data, error } = await getSupabaseAdmin().from("app_users").select("email").eq("id", appUserId).maybeSingle();
-    if (error || !data || typeof (data as { email?: unknown }).email !== "string") return null;
-    return ((data as { email: string }).email).trim().toLowerCase();
-  } catch {
-    return null;
+    if (error) {
+      console.error(JSON.stringify({ event: "account_email.read_failed", level: "error", reason: error.message }));
+      return { status: "failed" };
+    }
+    if (!data || typeof (data as { email?: unknown }).email !== "string") return { status: "ok", email: null };
+    return { status: "ok", email: ((data as { email: string }).email).trim().toLowerCase() };
+  } catch (error) {
+    console.error(JSON.stringify({ event: "account_email.read_failed", level: "error", reason: error instanceof Error ? error.message : String(error) }));
+    return { status: "failed" };
   }
 }
 

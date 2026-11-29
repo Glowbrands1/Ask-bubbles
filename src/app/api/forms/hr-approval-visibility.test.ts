@@ -137,7 +137,11 @@ async function load(viewer: Viewer, env: { flag?: boolean } = {}) {
     };
   });
   // The visibility each reader resolves to: global readers every store, store readers their own.
-  vi.doMock("@/lib/forms/forms-visibility", () => ({ resolveFormsVisibility: async () => scope }));
+  vi.doMock("@/lib/forms/forms-visibility", () => ({
+    resolveFormsVisibility: async () => scope,
+    // The read with its outcome (audit, 29 Nov 2026): every lookup succeeded.
+    resolveFormsVisibilityChecked: async () => ({ scope, incomplete: false }),
+  }));
   vi.doMock("@/lib/forms/hr-approval-approvers", () => ({
     resolveHrApprover: async (id: string) => env.flag === true && id === HR,
     listHrApprovers: async () => [],

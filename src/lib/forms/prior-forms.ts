@@ -115,6 +115,11 @@ async function readOnFile(input: {
     .split(/[^a-z]+/)
     .filter((word) => word.length >= 2);
   if (words.length === 0) return null;
+  /* The reader's store list could not be fully read (audit, 29 Nov 2026): the forms on file may be missing some. */
+  if (input.actor.visibilityIncomplete === true) {
+    console.error(JSON.stringify({ event: "prior_forms.read_failed", level: "error", reason: "visibility_incomplete" }));
+    return "failed";
+  }
 
   try {
     // PRIVATE_CREATOR_FORMS: over-read, then trim to the page; off, READ_LIMIT itself.

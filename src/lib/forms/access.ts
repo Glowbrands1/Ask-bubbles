@@ -4,7 +4,7 @@ import { isDemoMode } from "@/lib/config/runtime";
 import { AuthError } from "@/lib/auth/types";
 import { authorizeRequest } from "@/lib/auth/server";
 import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
-import { resolveFormsVisibility } from "./forms-visibility";
+import { resolveFormsVisibilityChecked } from "./forms-visibility";
 import { resolveHrApprover } from "./hr-approval-approvers";
 import { mayDeleteFinalizedForm } from "./finalized-delete";
 import type { AccessScope, Permission, Role } from "@/types";
@@ -67,6 +67,11 @@ export interface FormsActor {
    */
   visibility: AccessScope | null;
   /**
+   * A lookup behind `visibility` failed (silent-failure audit, 29 Nov 2026): it is narrower than it should be, so a list
+   * read under it may be missing forms. Pages say so; the history readers treat it as a failed read, never "none".
+   */
+  visibilityIncomplete?: boolean;
+  /**
    * Set in preview mode to the permission this call WOULD have needed, when the
    * preview role does not carry it. Recorded rather than refused — see
    * `authorizeForms`.
@@ -127,13 +132,15 @@ export async function authorizeForms(
 ): Promise<FormsActor> {
   if (!isDemoMode()) {
     const context = await authorizeRequest(request, permission);
+    const checked = context.identity.verified ? await resolveFormsVisibilityChecked(context.identity) : null;
     return {
       id: context.identity.subject,
       role: context.identity.role,
       // The whole point of this remediation: the assignment travels with the
       // actor, so a form-creating path can check it.
       scope: context.identity.scope,
-      visibility: context.identity.verified ? await resolveFormsVisibility(context.identity) : null,
+      visibility: checked ? checked.scope : null,
+      ...(checked?.incomplete ? { visibilityIncomplete: true } : {}),
       // `authorizeRequest` refuses anything a production-grade provider did not
       // vouch for, so reaching here means the identity really was verified —
       // but the flag is carried from the identity rather than asserted, so the

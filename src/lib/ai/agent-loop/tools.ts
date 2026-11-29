@@ -3415,6 +3415,11 @@ function formsOnFileReadFailed(reader: string, error: unknown): void {
 export const FORMS_ON_FILE_UNAVAILABLE =
   "This person's forms on file could not be read just now (the Forms Register did not load), so it is not known whether they have any prior coaching or corrective actions. Tell the manager with say_exactly, on its own line: you couldn't check their forms on file right now, and they should check Prior actions before finalizing. Never say there are no prior actions, never write N/A or \"first occurrence\", and never choose a first-time level because no history was found.";
 
+/** The reply's line when the same-incident check could not read the forms on file (`same_incident_unchecked`). */
+export function sameIncidentUncheckedLine(name: string, formName: string): string {
+  return `I couldn't check whether ${name} already has a ${formName.replace(/\s+Form$/i, "")} for that date, so I haven't made the card yet. Please try again in a moment, or tell me if this is a separate incident.`;
+}
+
 /** The line the reply says (FORMS_ON_FILE_UNAVAILABLE). */
 export function formsOnFileUnreadLine(name: string): string {
   return `I couldn't check ${name}'s forms on file just now, so I can't say whether there are prior coaching or corrective actions. Please check Prior actions before you finalize.`;
@@ -3453,6 +3458,8 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
     return { forms: [], unread: true };
   }
   if (!actor) return { forms: [], unread: false };
+  // The store list behind the read failed in part (audit, 29 Nov 2026): what it finds may be missing forms.
+  if (actor.visibilityIncomplete === true) return { forms: [], unread: true };
   const keys = appConfig().formKeys;
   const kinds = new Set([keys.corrective, keys.coaching, keys.followUpCoaching]);
   const names = fullNamesOf(person);
@@ -3496,8 +3503,15 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
 }
 
 /* Pau's review (24 Nov 2026 PHT, via QA): this person's form of this kind on file for one date (`same-incident.ts`), by roster id as find_past_forms reads them. The open form being edited is not another one. */
-async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string): Promise<SameDayOnFile[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+/* Null when the forms on file could not be read (audit, 29 Nov 2026): the card is held, never made unchecked. */
+async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string): Promise<SameDayOnFile[] | null> {
+  let actor: FormsActor | null;
+  try {
+    actor = await chatFormsActor(context.actor);
+  } catch (error) {
+    formsOnFileReadFailed("same_incident", error);
+    return null;
+  }
   if (!actor) return [];
   const names = fullNamesOf(person);
   return formsOnFileSameDay(actor, {
@@ -6638,6 +6652,20 @@ export async function proposeForm(
   const sameDayDate = card.formDate ?? copiedFrom?.formDate ?? null;
   if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !(onScreenSameDay && card.formDate) && !separateStated) {
     const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate);
+    /*
+     * THE FORMS ON FILE COULD NOT BE READ (silent-failure audit, 29 Nov 2026): whether this incident already has a form is
+     * unknown, so the card is not made (the guard used to let it through). Said plainly; a separate incident the manager
+     * states still builds it.
+     */
+    if (onFile === null) {
+      const ask = sameIncidentUncheckedLine(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name);
+      effects.replyMustAsk = ask;
+      return {
+        reason_code: "same_incident_unchecked",
+        error: `The forms on file could not be read just now, so it is not known whether ${employee.name} already has this form for ${sameDayDate}. The card was not made. Tell the manager with say_exactly, exactly; never say there is no form on file. If they say this is a separate incident, propose the card again with separate_incident_evidence (their words); otherwise try again on their next message.`,
+        say_exactly: ask,
+      };
+    }
     if (onFile.length > 0) {
       const ask = sameDayOnFileQuestion(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name, onFile);
       effects.replyMustAsk = ask;

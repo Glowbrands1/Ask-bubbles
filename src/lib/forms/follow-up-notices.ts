@@ -4,7 +4,7 @@ import { businessToday } from "@/lib/business-date";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import { followUpRecipients } from "./follow-up-owner-rules";
-import { accountEmail } from "./hr-approval-approvers";
+import { readAccountEmail } from "./hr-approval-approvers";
 import { ringBells } from "./hr-approval-bells";
 import { isDemoInstance, listAllOutstandingFollowUps, type InstanceRow } from "./instances";
 import { configuredExcludedNames, isProductionRecord } from "./production-records";
@@ -72,6 +72,7 @@ export interface FollowUpNoticeDeps {
   list: () => Promise<InstanceRow[]>;
   /** Claims the send; false when it was already sent. */
   claim: (row: { instanceId: string; stage: FollowUpNoticeStage; followUpDate: string; recipientEmail: string }) => Promise<boolean>;
+  /** The account's email, null for none; throws `RecipientUnreadError` when it could not be read. */
   emailOf: (appUserId: string) => Promise<string | null>;
   ring: typeof ringBells;
   excludedNames?: Set<string>;
@@ -89,10 +90,24 @@ async function claimSend(row: { instanceId: string; stage: FollowUpNoticeStage; 
   return !!data && data.length > 0;
 }
 
+/** A recipient's email could not be read (audit, 29 Nov 2026): the form is not claimed, so the next run sends it. */
+export class RecipientUnreadError extends Error {
+  constructor() {
+    super("The recipient's email could not be read.");
+    this.name = "RecipientUnreadError";
+  }
+}
+
+export async function followUpEmailOf(appUserId: string): Promise<string | null> {
+  const read = await readAccountEmail(appUserId);
+  if (read.status === "failed") throw new RecipientUnreadError();
+  return read.email;
+}
+
 const DEFAULT_DEPS: FollowUpNoticeDeps = {
   list: () => listAllOutstandingFollowUps(),
   claim: claimSend,
-  emailOf: accountEmail,
+  emailOf: followUpEmailOf,
   ring: ringBells,
 };
 
@@ -102,20 +117,32 @@ export interface FollowUpNoticeOutcome {
   overdue: number;
   alreadySent: number;
   noRecipient: number;
+  /**
+   * Forms whose recipient's email could not be read (audit, 29 Nov 2026): not sent and not claimed, so the next run sends
+   * them. The cron answers 503 when any, so the run shows as failed. Never counted as `noRecipient`.
+   */
+  recipientUnread: number;
 }
 
 /** Counts only, never a name, an email or a form: the cron route returns this as is. */
 export async function runFollowUpNotices(now: Date = new Date(), deps: FollowUpNoticeDeps = DEFAULT_DEPS): Promise<FollowUpNoticeOutcome> {
   const today = businessToday(now);
   const excludedNames = deps.excludedNames ?? configuredExcludedNames();
-  const outcome: FollowUpNoticeOutcome = { today, due: 0, overdue: 0, alreadySent: 0, noRecipient: 0 };
+  const outcome: FollowUpNoticeOutcome = { today, due: 0, overdue: 0, alreadySent: 0, noRecipient: 0, recipientUnread: 0 };
   for (const form of await deps.list()) {
     const stage = followUpNoticeStage(form, today);
     if (!stage || !form.followUpDate || isDemoInstance(form)) continue;
     if (!isProductionRecord({ employeeName: form.employeeName, locationName: form.locationName, locationId: form.locationId }, { excludedNames })) continue;
-    const emails = [
-      ...new Set((await Promise.all(followUpRecipients(form).map((account) => deps.emailOf(account)))).filter((email): email is string => Boolean(email))),
-    ];
+    let read: (string | null)[];
+    try {
+      read = await Promise.all(followUpRecipients(form).map((account) => deps.emailOf(account)));
+    } catch (error) {
+      // One recipient unreadable: nobody is told yet and nothing is claimed, so no one's bell is lost (never "no recipient").
+      if (!(error instanceof RecipientUnreadError)) throw error;
+      outcome.recipientUnread += 1;
+      continue;
+    }
+    const emails = [...new Set(read.filter((email): email is string => Boolean(email)))];
     if (emails.length === 0) {
       outcome.noRecipient += 1;
       continue;

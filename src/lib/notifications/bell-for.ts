@@ -15,24 +15,41 @@ import type { BellData } from "./types";
  * a bell nobody could open. An empty bell says "Nothing yet".
  *
  * `waitingHr` is the HR approver's count of forms still waiting (null for everyone else), kept on the bar's badge.
- * Still scoped to the caller's own email; no email (a preview with no account) means no bell. A failed read (the table
- * not yet migrated, say) hides it instead of taking down every page.
+ * Still scoped to the caller's own email; no email (a preview with no account) means no bell.
+ *
+ * A FAILED READ IS SAID, NOT HIDDEN (silent-failure audit, 29 Nov 2026). It used to remove the bell from every page,
+ * with no log. Now the bell stays, empty, marked `unavailable` (the panel says the notifications couldn't be loaded
+ * just now), and the failure is logged as `notifications.bell_read_failed`. The HR count failing on its own leaves the
+ * notifications as read and only drops the count (logged as `notifications.waiting_hr_read_failed`). Never takes down
+ * the page.
  */
 export async function bellFor(
   identity: { email?: string | null } | null,
   waitingHr: () => Promise<number | null> = async () => null,
   waitingSiblingHr: () => Promise<{ app: string; count: number } | null> = async () => null,
 ): Promise<BellData | null> {
+  const email = identity?.email?.trim().toLowerCase();
+  if (!email) return null;
   try {
-    const email = identity?.email?.trim().toLowerCase();
-    if (!email) return null;
-    const [data, waiting, sibling] = await Promise.all([listNotifications(email), waitingHr(), waitingSiblingHr().catch(() => null)]);
+    const [data, waiting, sibling] = await Promise.all([
+      listNotifications(email),
+      waitingHr().catch((error: unknown) => {
+        bellReadFailed("notifications.waiting_hr_read_failed", error);
+        return null;
+      }),
+      waitingSiblingHr().catch(() => null),
+    ]);
     return {
       ...data,
       ...(waiting ? { waitingHr: waiting } : {}),
       ...(sibling && sibling.count > 0 ? { waitingSiblingHr: sibling } : {}),
     };
-  } catch {
-    return null;
+  } catch (error) {
+    bellReadFailed("notifications.bell_read_failed", error);
+    return { items: [], unread: 0, unavailable: true };
   }
+}
+
+function bellReadFailed(event: string, error: unknown): void {
+  console.error(JSON.stringify({ event, level: "error", reason: error instanceof Error ? error.message : String(error) }));
 }

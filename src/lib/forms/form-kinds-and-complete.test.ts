@@ -34,6 +34,8 @@ vi.mock("./instance-scope", async (importOriginal) => ({
 }));
 vi.mock("./forms-visibility", () => ({
   resolveFormsVisibility: async () => ({ level: "location", primaryAreaId: "loc-0309", alsoCoversAreaIds: [] }),
+  // The read with its outcome (audit, 29 Nov 2026): every lookup succeeded.
+  resolveFormsVisibilityChecked: async () => ({ scope: { level: "location", primaryAreaId: "loc-0309", alsoCoversAreaIds: [] }, incomplete: false }),
 }));
 
 const { loadFormRecords, ofKind, formKindFromText } = await import("./chat-form-records");

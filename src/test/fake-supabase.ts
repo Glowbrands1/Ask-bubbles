@@ -78,7 +78,18 @@ export interface FakeStore {
  * of the list is never "nobody" (`readHrApprovers`), so a missing table here would read as an outage in every such suite.
  * A case that wants the outage fails the read itself.
  */
-const EMPTY_UNLESS_GIVEN = new Set(["form_hr_approvers"]);
+const EMPTY_UNLESS_GIVEN = new Set([
+  "form_hr_approvers",
+  /*
+   * The forms-visibility lookups' tables (`forms-visibility.ts`), likewise (the audit's second pull request): a failed
+   * visibility lookup is now reported (`visibilityIncomplete`), so an unmodelled one reads as an account with no
+   * designation and no Woven record, as it always did.
+   */
+  "forms_all_store_access",
+  "employee_access_preview",
+  "employee_location_affiliations",
+  "woven_location_map",
+]);
 
 /** The view is a read of the same array — see the note above. */
 const VIEW_SOURCE: Record<string, keyof FakeStore> = {
