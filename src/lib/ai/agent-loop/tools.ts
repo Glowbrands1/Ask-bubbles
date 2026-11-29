@@ -58,6 +58,7 @@ import {
   loopCardCitesConductLineEnabled,
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
+  separatedCardKeepsDateEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
@@ -5523,6 +5524,20 @@ export async function proposeForm(
   const dateKept = ACCOUNT_FORMS.has(template.key) && !date && !asksNewForm && latestDates.length === 0 && ownCard?.incidentDate && (datesGiven.length === 0 || datesGiven.some((given) => monthDayToIso(given, today) === ownCard.incidentDate)) ? ownCard.incidentDate : null;
   if (dateKept) date = dateKept;
   /*
+   * SEPARATED_CARD_KEEPS_DATE_ENABLED (port from Ask Sunny; its silent-failure scan, 29 Nov 2026): "make a seperate incident" rebuilt <P>'s
+   * closing-duties card ("… on 11/24/26") with no date, and it was dated today. An incident card left undated by this
+   * turn, whose own account states exactly one date that the manager typed in this chat and that this person's earlier
+   * card in this chat carried (the server's card record, never the reply's text), keeps it. Not with a date said now,
+   * nor several dates (those are asked), nor with FORM_DATE_IS_TODAY on (dated today by design).
+   */
+  if (!date && ACCOUNT_FORMS.has(template.key) && latestDates.length === 0 && datesGiven.length === 0 && !formDateIsTodayEnabled() && separatedCardKeepsDateEnabled()) {
+    const accountDates = [...new Set(incidentDates(typeof input.what_happened === "string" ? input.what_happened : "", null).map((given) => monthDayToIso(given, today)))];
+    const only = accountDates.length === 1 ? accountDates[0]! : null;
+    const typed = only !== null && incidentDates(managerTurns(context), null).some((given) => monthDayToIso(given, today) === only);
+    const ownEarlier = only !== null && (context.cardRecords ?? []).some((record) => record.incidentDate === only && (employee.id ? record.employeeKey === personKey(employee.id) : !record.employeeKey && record.nameKey === personKey(employee.name)));
+    if (only && typed && ownEarlier && only <= today) date = only;
+  }
+  /*
    * A COPY KEEPS THE DATE OF THE FORM IT COPIES (QA's ruling, 22 Nov 2026, Bubbles round 3, U16: "create a verbal CA for
    * <P> with all the same information given" after a form on file was opened). When this turn read this person's form
    * on file and the card's account is that form's account (its words, not a word list), the card takes that form's date,
@@ -6654,8 +6669,7 @@ export async function proposeForm(
       const offer = anotherIncidentOffer(card.templateName ?? template.name, first, theseGiven);
       effects.replyMustAsk = offer;
       return {
-        reason_code: "one_card_another_incident",
-        error: `A ${card.templateName ?? template.name} card for ${effects.proposal.employeeName ?? first} (another incident) is already shown in this reply, and a reply carries one card. Describe only the card on screen, never say both cards are ready, and end your reply with exactly: ${offer} Propose this one when the manager says yes.`,
+        reason_code: "one_card_another_incident", error: `A ${card.templateName ?? template.name} card for ${effects.proposal.employeeName ?? first} (another incident) is already shown in this reply, and a reply carries one card. Describe only the card on screen, never say both cards are ready, and end your reply with exactly: ${offer} Propose this one when the manager says yes.`,
         ask_exactly: offer,
       };
     }
