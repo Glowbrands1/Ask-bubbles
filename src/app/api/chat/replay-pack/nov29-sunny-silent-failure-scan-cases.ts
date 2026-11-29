@@ -8,11 +8,11 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loo
 
 /**
  * ============================================================================
- * PORT FROM ASK SUNNY: ITS SILENT-FAILURE SCAN (QA, 29 Nov 2026), TWO COACHING CHATS OF 28 NOV ON SUNNY'S LOOP
+ * PORT FROM THE SIBLING APP: ITS SILENT-FAILURE SCAN (QA, 29 Nov 2026), TWO COACHING CHATS OF 28 NOV ON ITS LOOP
  * ============================================================================
  *
  * The scan found nothing in Ask Bubbles' chats; the same code paths are here, so the cases are too. The manager's turns,
- * word for word (Sunny's production); the employee and the manager are invented (<P> = "Tamsin Quillon"), this app's
+ * word for word (the sibling app's production); the employee and the manager are invented (<P> = "Tamsin Quillon"), this app's
  * store and roster.
  *
  * Chat B, a store manager's login on the loop:
@@ -23,7 +23,7 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loo
  * second replaced the first, the closing-duties card was never shown, and the reply began "And here's the Coaching Form
  * for **<P>** — lateness". (ONE_CARD_PER_INCIDENT_ENABLED.)
  *
- * Chat A, an assistant manager whose role (saved permissions, as Sunny's production had them for its assistant role) may
+ * Chat A, an assistant manager whose role (saved permissions, as the sibling app's production had them for its assistant role) may
  * create a Coaching Form but not open the Forms Register. They had made and finalized <P>'s closing-duties Coaching Form
  * for 11/24 the evening before.
  *   "create a coaching form for tamsin for not doing all the closing duties on 11/24/26"
@@ -44,8 +44,8 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loo
  * with no date: "Dated today — tell me if it was another day." (SEPARATED_CARD_KEEPS_DATE_ENABLED.)
  */
 
-const REPORT_B = "QA's silent-failure scan (29 Nov 2026), Ask Sunny production chat of 28 Nov: \"coaching for <P> for closing duties on 11/24 and being late on 11/7 11/12\", \"this is seperate\" — the reply said \"And here's … lateness\", and the closing-duties card was never shown";
-const REPORT_A = "QA's silent-failure scan (29 Nov 2026), Ask Sunny production chat of 28 Nov: an assistant manager's closing-duties coaching card for 11/24 was refused at Create (\"already has a Coaching for 11/24 … open that one, or is this a separate incident?\"); \"it wont let me open it\", \"when i push create draft it says there is one open already so i can not opn\"";
+const REPORT_B = "QA's silent-failure scan (29 Nov 2026), the sibling app's production chat of 28 Nov: \"coaching for <P> for closing duties on 11/24 and being late on 11/7 11/12\", \"this is seperate\" — the reply said \"And here's … lateness\", and the closing-duties card was never shown";
+const REPORT_A = "QA's silent-failure scan (29 Nov 2026), the sibling app's production chat of 28 Nov: an assistant manager's closing-duties coaching card for 11/24 was refused at Create (\"already has a Coaching for 11/24 … open that one, or is this a separate incident?\"); \"it wont let me open it\", \"when i push create draft it says there is one open already so i can not opn\"";
 
 const TAMSIN: DirectoryRow = { id: "e-tamsin-quillon", firstName: "Tamsin", lastName: "Quillon", preferredFirstName: null, employmentStatus: "active", locationIds: ["loc-264"], positionName: "Team Member Part Time" };
 const ASD = "am-delphine-vantreese";
@@ -106,7 +106,7 @@ async function chatB(t: ReplayContext) {
   return { thread, reply };
 }
 
-/* Saved permissions for the role as Sunny's production had them for its assistant role (24 Nov 2026): Coaching Forms, no Forms Register. */
+/* Saved permissions for the role as the sibling app's production had them for its assistant role (24 Nov 2026): Coaching Forms, no Forms Register. */
 const ASD_SAVED = ["ask_questions", "create_coaching_form", "view_knowledge"];
 
 /** Tamsin's closing-duties Coaching Form for 11/24, made and finalized by this assistant manager on 11/27. */
@@ -190,7 +190,7 @@ export const NOV29_SUNNY_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
   {
     id: "nov29-finalized-form-is-never-still-open",
     title: "<P>'s 11/28 Coaching Form created and finalized, then \"okay\": the loop is told the open form is FINALIZED (nothing to create) and that there is no one-draft-per-person rule, never only its id",
-    report: "QA's silent-failure scan (29 Nov 2026), Ask Sunny production chat of 28 Nov: \"The Coaching Form for **<P>** above (dated 11/28) is still open — press Create\" after it was finalized; then \"only one draft per person/form can be open at a time\"",
+    report: "QA's silent-failure scan (29 Nov 2026), the sibling app's production chat of 28 Nov: \"The Coaching Form for **<P>** above (dated 11/28) is still open — press Create\" after it was finalized; then \"only one draft per person/form can be open at a time\"",
     status: { open: "the line names the open form by its id only, so the reply says the finalized form is still open" },
     fixFlags: ["OPEN_FORM_STATE_IN_LOOP_ENABLED"],
     async run(t) {
@@ -204,7 +204,7 @@ export const NOV29_SUNNY_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
   {
     id: "nov29-separated-card-keeps-its-date",
     title: "The closing-duties card (11/24), the lateness card (today) created and finalized, \"yes put it all together\", \"seperate\", then \"make a seperate incident\" with the closing-duties account and no date: the card is dated 11/24, never today",
-    report: "QA's silent-failure scan (29 Nov 2026), Ask Sunny production chat of 28 Nov: \"make a seperate incident\" got the closing-duties card (\"… on 11/24/26\") with \"Dated today — tell me if it was another day.\"",
+    report: "QA's silent-failure scan (29 Nov 2026), the sibling app's production chat of 28 Nov: \"make a seperate incident\" got the closing-duties card (\"… on 11/24/26\") with \"Dated today — tell me if it was another day.\"",
     status: { open: "the card is dated today" },
     fixFlags: ["SEPARATED_CARD_KEEPS_DATE_ENABLED"],
     async run(t) {
@@ -321,7 +321,7 @@ export const NOV29_SUNNY_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
   {
     id: "nov29-coching-document-is-the-coaching-form",
     title: "\"make me a coching document for tamsin being late to her shift. …\": the Coaching Form's card, never \"There's no \\\"coching document\\\" form in the library\"",
-    report: "QA's silent-failure scan (29 Nov 2026), Ask Sunny production chat of 28 Nov: \"There's no \\\"coching document\\\" form in the library. The forms you can create are **Coaching Form** and **Follow-Up Coaching Form**. Which one do you want?\"",
+    report: "QA's silent-failure scan (29 Nov 2026), the sibling app's production chat of 28 Nov: \"There's no \\\"coching document\\\" form in the library. The forms you can create are **Coaching Form** and **Follow-Up Coaching Form**. Which one do you want?\"",
     status: { open: "the reply says there is no \"coching document\" form and no card is made" },
     fixFlags: ["FORM_NAME_CLOSE_SPELLING_ENABLED"],
     async run(t) {

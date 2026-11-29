@@ -2,7 +2,7 @@ import type { ChatMessage } from "@/types";
 
 /**
  * ============================================================================
- * A QUESTION LEFT WITH NO ANSWER SAYS SO (NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED; port from Ask Sunny, its silent-failure scan,
+ * A QUESTION LEFT WITH NO ANSWER SAYS SO (NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED; port from the sibling app, its silent-failure scan,
  * 29 Nov 2026; default off; same flag in both apps)
  * ============================================================================
  *

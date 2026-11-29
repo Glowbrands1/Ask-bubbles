@@ -140,7 +140,7 @@ export function ChatScreen() {
   const messages = activeConversation?.messages ?? draftMessages;
 
   /*
-   * NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED (port from Ask Sunny; its silent-failure scan, 29 Nov 2026): when this
+   * NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): when this
    * page started and when this screen opened, read once, so a last question no answer can still reach shows the
    * failed-turn notice (`unanswered-turn.ts`). Off, the notice is never made.
    */

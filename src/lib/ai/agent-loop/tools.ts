@@ -484,7 +484,7 @@ export function quoteNamesForm(text: string, template: { readonly name: string; 
   const holds = (words: string) => [...new Set([...names, ...initials])].some((name) => words.includes(` ${foldName(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `));
   if (holds(said)) return true;
   /*
-   * FORM_NAME_CLOSE_SPELLING_ENABLED (port from Ask Sunny; its silent-failure scan, 29 Nov 2026): "make me a coching
+   * FORM_NAME_CLOSE_SPELLING_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): "make me a coching
    * document for <P>" was answered "There's no \"coching document\" form in the library". A word of the form's own name
    * typed one slip away ("coching") reads as that word, by the shared typo reader (`forms/typo-match.ts`: 5 letters or
    * more, the same first letter, the only name word that close). Off, as before.
@@ -3466,7 +3466,7 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
 /* Pau's review (24 Nov 2026 PHT, via QA): this person's form of this kind on file for one date (`same-incident.ts`), by roster id as find_past_forms reads them. The open form being edited is not another one. */
 async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string, createPermission?: string): Promise<SameDayOnFile[]> {
   /*
-   * SAME_INCIDENT_CREATOR_READ_ENABLED (port from Ask Sunny; its silent-failure scan, 29 Nov 2026): a manager whose role
+   * SAME_INCIDENT_CREATOR_READ_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): a manager whose role
    * may not open the Forms Register reads, for this check only, as Create's gate does (the form's create permission), so
    * the question Create would ask on the card is asked here in the chat. Off, as before: no Forms Register, nothing read.
    */
@@ -5524,7 +5524,7 @@ export async function proposeForm(
   const dateKept = ACCOUNT_FORMS.has(template.key) && !date && !asksNewForm && latestDates.length === 0 && ownCard?.incidentDate && (datesGiven.length === 0 || datesGiven.some((given) => monthDayToIso(given, today) === ownCard.incidentDate)) ? ownCard.incidentDate : null;
   if (dateKept) date = dateKept;
   /*
-   * SEPARATED_CARD_KEEPS_DATE_ENABLED (port from Ask Sunny; its silent-failure scan, 29 Nov 2026): "make a seperate incident" rebuilt <P>'s
+   * SEPARATED_CARD_KEEPS_DATE_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): "make a seperate incident" rebuilt <P>'s
    * closing-duties card ("… on 11/24/26") with no date, and it was dated today. An incident card left undated by this
    * turn, whose own account states exactly one date that the manager typed in this chat and that this person's earlier
    * card in this chat carried (the server's card record, never the reply's text), keeps it. Not with a date said now,
@@ -6651,7 +6651,7 @@ export async function proposeForm(
     return { ...refused, reason_code: "one_card", error: `${refused.error} Describe only the card on screen, never say both cards are ready, and end your reply with exactly: ${offer}`, ask_exactly: offer };
   }
   /*
-   * ONE_CARD_PER_INCIDENT_ENABLED (port from Ask Sunny; its silent-failure scan, 29 Nov 2026): "coaching for <P> for
+   * ONE_CARD_PER_INCIDENT_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): "coaching for <P> for
    * closing duties on 11/24 and being late on 11/7 11/12", then "this is seperate", and the loop proposed one card and
    * then the other in one turn. A reply carries one card: the second replaced the first, and the reply began "And here's
    * …". The same person and form, a card already set this turn, and an account whose dates share none of that card's

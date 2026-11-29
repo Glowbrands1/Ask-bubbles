@@ -39,7 +39,7 @@ export async function formsOnFileSameDay(
 
 /** "<P> already has a Corrective Action for 11/18 (finalized 11/19). Do you want to open that one, or is this a separate incident?" */
 /*
- * SAME_INCIDENT_CREATOR_READ_ENABLED (port from Ask Sunny; its silent-failure scan, 29 Nov 2026): `mayOpen` false (a
+ * SAME_INCIDENT_CREATOR_READ_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): `mayOpen` false (a
  * manager whose role may not open the Forms Register, so nothing here can open the form for them) asks only "Is this a
  * separate incident?", never offers a form they cannot open. Omitted, the question is as before.
  */

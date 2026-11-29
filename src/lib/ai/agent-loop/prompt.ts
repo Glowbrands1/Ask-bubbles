@@ -134,7 +134,7 @@ export function answerModeLine(mode: "quick" | "standard" | "detailed"): string 
 
 /**
  * ============================================================================
- * THE OPEN FORM AS SAVED (OPEN_FORM_STATE_IN_LOOP_ENABLED; port from Ask Sunny, its silent-failure scan, 29 Nov 2026)
+ * THE OPEN FORM AS SAVED (OPEN_FORM_STATE_IN_LOOP_ENABLED; port from the sibling app, its silent-failure scan, 29 Nov 2026)
  * ============================================================================
  *
  * The manager created and finalized <P>'s 11/28 Coaching Form at 16:36; at 16:37 the reply said "The Coaching Form for

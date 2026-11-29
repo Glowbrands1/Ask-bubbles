@@ -736,7 +736,7 @@ export async function chatFormsActor(actor: FormRecordsActor): Promise<FormsActo
 }
 
 /**
- * SAME_INCIDENT_CREATOR_READ_ENABLED (port from Ask Sunny; its silent-failure scan, 29 Nov 2026): the chat caller as
+ * SAME_INCIDENT_CREATOR_READ_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): the chat caller as
  * Create's own gate reads the forms on file under them (`authorizeForms` with the form's create permission, the same
  * visibility), or null when they may not create that form. Only the same-incident check reads with it: a manager who
  * may create a Coaching Form but not open the Forms Register is asked in the chat what Create would otherwise ask on the
