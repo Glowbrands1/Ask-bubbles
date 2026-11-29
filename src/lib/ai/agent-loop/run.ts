@@ -15,7 +15,7 @@ import { cardTurns, personKey, readLoopRecords, shownTextKey, replyTurns, type C
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { chatTraceEnabled, editSeesSavedFormEnabled, generalAdviceEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
+import { chatTraceEnabled, editSeesSavedFormEnabled, generalAdviceEnabled, statedPlanStepsEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
 import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
 import { countModelCalls } from "../model-call-scope";
 import { authorizedSalonIds, rosterSalonName } from "./places";
@@ -40,6 +40,7 @@ import { replyWithShortName } from "@/lib/forms/short-name";
 import { agentLoopRules, agentLoopSystem } from "./prompt";
 import { generatedId, identifiedTurns, messageIdTag, withoutMessageIdTags } from "./evidence";
 import { agentLoopStepLimit } from "./switch";
+import { loopMaxOutputTokens, stepThinkingTokens } from "./thinking-headroom";
 import { asksCoachingHowTo, asksHistoryFirstAdvice, coachingAnswerShape, coachingHowToNote, completeShape, historyFirstNote, partsOf } from "@/lib/ai/coaching-how-to";
 
 import { adviceNotForm, onlyAsksWho } from "./advice-not-form";
@@ -727,7 +728,7 @@ export function __setAgentLoopModelForTests(model: unknown): void {
   modelForTests = model;
 }
 
-type StepUsage = { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { noCacheTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } };
+type StepUsage = { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { noCacheTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number }; outputTokenDetails?: { reasoningTokens?: number } };
 
 /** An AI SDK step's usage in Anthropic's names: uncached input, output, cache reads, cache writes. */
 function tokensOf(usage: StepUsage | undefined) {
@@ -827,7 +828,16 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   /* The tools this turn called so far (the hand-backs' too), for the item 7 check below. */
   const calledThisTurn = (tool: string) => steps.some((step) => step.tool === tool);
   /* Each model call's tokens and ms, for the trace (numbers only). */
-  const modelSteps: { step: number; ms: number; stop: string | null; input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }[] = [];
+  const modelSteps: { step: number; ms: number; stop: string | null; input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number; thinking_tokens?: number }[] = [];
+  /* THINKING_HEADROOM_ENABLED: the turn's thinking tokens, summed over the steps that reported them (null: none did, or off). */
+  let thinkingTokens: number | null = null;
+  /* A step's thinking tokens on its trace step, and into the turn's sum; nothing with the flag off (`stepThinkingTokens`). */
+  const thinkingOf = (stepUsage: StepUsage | undefined): { thinking_tokens?: number } => {
+    const thought = stepThinkingTokens(stepUsage);
+    if (thought === null) return {};
+    thinkingTokens = (thinkingTokens ?? 0) + thought;
+    return { thinking_tokens: thought };
+  };
   /*
    * PR 6 item 3: ONE BUDGET FOR THE TURN'S MODEL CALLS. AGENT_LOOP_MAX_STEPS counts the loop's own calls AND the model
    * calls a tool made (the reviser's form-patch call and check rounds; `model-call-scope.ts`). noop.replyFromSavedDiff
@@ -1146,7 +1156,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         /* PR 6 item 3: the loop stops when its steps and the tools' own model calls reach the limit. */
         stopWhen: ({ steps: done }) => done.length + hiddenCalls >= limit,
         prepareStep: ({ messages }) => ({ messages: withLastMessageCached(messages) }),
-        maxOutputTokens: input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard,
+        /* THINKING_HEADROOM_ENABLED: the answer allowance plus room to think (`thinking-headroom.ts`); off, as before. */
+        maxOutputTokens: loopMaxOutputTokens(input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard),
         maxRetries: timed.maxRetries,
         abortSignal: timed.signal,
         providerOptions: LOOP_PROVIDER_OPTIONS,
@@ -1175,7 +1186,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             cacheReadTokens: used.cache_read_input_tokens,
             cacheWriteTokens: used.cache_creation_input_tokens,
           });
-          modelSteps.push({ step: stepNumber, ms: Math.round(performance.now() - stepStarted), stop: step.finishReason ?? null, ...used });
+          modelSteps.push({ step: stepNumber, ms: Math.round(performance.now() - stepStarted), stop: step.finishReason ?? null, ...used, ...thinkingOf(step.usage as StepUsage) });
           modelCalls += 1;
           stepNumber += 1;
           stepStarted = performance.now();
@@ -1236,7 +1247,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
                 providerOptions: LOOP_PROVIDER_OPTIONS,
               }
             : {}),
-          maxOutputTokens: CLAUDE_MAX_TOKENS.standard * 2,
+          maxOutputTokens: loopMaxOutputTokens(CLAUDE_MAX_TOKENS.standard * 2),
           maxRetries: timed.maxRetries,
           abortSignal: timed.signal,
           onError: () => {},
@@ -1248,7 +1259,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             const used = tokensOf(step.usage as StepUsage);
             for (const key of Object.keys(usage) as (keyof typeof usage)[]) usage[key] += used[key];
             activeSpendMeter()?.calls.push({ model: CLAUDE_MODEL, inputTokens: used.input_tokens, outputTokens: used.output_tokens, cacheReadTokens: used.cache_read_input_tokens, cacheWriteTokens: used.cache_creation_input_tokens });
-            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used });
+            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used, ...thinkingOf(step.usage as StepUsage) });
             modelCalls += 1;
             stepNumber += 1;
           },
@@ -1289,7 +1300,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
            */
           prepareStep: ({ messages }) => ({ messages: withLastMessageCached(messages) }),
           providerOptions: LOOP_PROVIDER_OPTIONS,
-          maxOutputTokens: input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard,
+          maxOutputTokens: loopMaxOutputTokens(input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard),
           maxRetries: timed.maxRetries,
           abortSignal: timed.signal,
           onError: () => {},
@@ -1301,7 +1312,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             const used = tokensOf(step.usage as StepUsage);
             for (const key of Object.keys(usage) as (keyof typeof usage)[]) usage[key] += used[key];
             activeSpendMeter()?.calls.push({ model: CLAUDE_MODEL, inputTokens: used.input_tokens, outputTokens: used.output_tokens, cacheReadTokens: used.cache_read_input_tokens, cacheWriteTokens: used.cache_creation_input_tokens });
-            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used });
+            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used, ...thinkingOf(step.usage as StepUsage) });
             modelCalls += 1;
             stepNumber += 1;
             watch.attempt();
@@ -1716,10 +1727,12 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   const latencyMs = Math.round(performance.now() - started);
   noteModelCall({
     model: CLAUDE_MODEL,
-    maxTokens: CLAUDE_MAX_TOKENS.standard,
+    /* THINKING_HEADROOM_ENABLED: the ceiling the turn's steps asked for (`loopMaxOutputTokens`); off, as before. */
+    maxTokens: thinkingHeadroomEnabled() ? loopMaxOutputTokens(input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard) : CLAUDE_MAX_TOKENS.standard,
     stopReason: stoppedAt === "reply" ? "end_turn" : stoppedAt,
     latencyMs,
-    usage,
+    /* THINKING_HEADROOM_ENABLED: the turn's thinking tokens, in Anthropic's name, for the trace's thinking_tokens column. */
+    usage: thinkingTokens === null ? usage : { ...usage, output_tokens_details: { thinking_tokens: thinkingTokens } },
     ...(stoppedAt === "timeout" ? { subtype: "timeout" as const } : stoppedAt === "error" ? { subtype: "model_failed" as const } : {}),
   });
   input.onTools?.(steps.map((step) => step.tool));
