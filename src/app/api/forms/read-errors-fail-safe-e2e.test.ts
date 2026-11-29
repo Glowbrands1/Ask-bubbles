@@ -285,7 +285,17 @@ describe("finding 4: the HR approver list cannot be read", () => {
   it("HR's 6 AM reminder run fails, never \"sent\" to nobody", async () => {
     faults.approvers = true;
     // Wednesday 25 Nov 2026, 12:05 UTC: 6:05 AM Central, the run that sends.
-    await expect(runHrReminders(new Date("2026-11-25T12:05:00Z"))).rejects.toThrow(/could not read the HR approvers/i);
+    /*
+     * Changed on purpose when main's ops alerts (#1253) were merged in: the run no longer throws, it returns `failed`
+     * with approvers_unreadable (the cron still answers 500) and tells the owner through notifyOps, as every other
+     * reminder failure does. Still never "sent" to nobody.
+     */
+    const outcome = await runHrReminders(new Date("2026-11-25T12:05:00Z"));
+    expect(outcome).toMatchObject({ status: "failed", reminded: 0, failures: { approvers_unreadable: 1 } });
+    expect(outcome.status).not.toBe("sent");
+    const lines = vi.mocked(console.error).mock.calls.map((call) => String(call[0]));
+    expect(lines.some((line) => line.includes('"event":"ops.alert"') && line.includes('"kind":"hr_approval_reminder_failed"'))).toBe(true);
+    expect(extra.form_hr_reminder_sends ?? []).toEqual([]);
   });
 
   it("the sibling app's HR tab is told the queue is unavailable, never \"not an approver\"", async () => {

@@ -684,14 +684,23 @@ export async function listHrQueue(actor: FormsActor, now: Date = new Date()): Pr
  * while a manager's reply was listed).
  */
 export async function hrQueueSummary(actor: FormsActor, now: Date = new Date()): Promise<{ pending: number; overdue: number } | null> {
-  if (!hrApprovalEnabled() || actor.hrApprover !== true) return null;
   try {
-    const rows = await listHrQueue(actor, now);
-    const waiting = rows.filter(needsHrDecision);
-    return { pending: waiting.length, overdue: waiting.filter((row) => row.overdue).length };
+    return await readHrQueueSummary(actor, now);
   } catch {
     return null;
   }
+}
+
+/**
+ * The same count, but a failed read THROWS instead of reading as nothing (owner, 29 Nov 2026): the 6 AM reminder must
+ * not count "the queue could not be read" as "nothing pending" (`hr-approval-reminders.ts`). Null only when the flag
+ * is off or the reader is not an approver.
+ */
+export async function readHrQueueSummary(actor: FormsActor, now: Date = new Date()): Promise<{ pending: number; overdue: number } | null> {
+  if (!hrApprovalEnabled() || actor.hrApprover !== true) return null;
+  const rows = await listHrQueue(actor, now);
+  const waiting = rows.filter(needsHrDecision);
+  return { pending: waiting.length, overdue: waiting.filter((row) => row.overdue).length };
 }
 
 export interface MyHrFormRow {

@@ -172,6 +172,15 @@ const PROTECTED = [
  * namedPolicyFor a cleaning duty beside a second described offense reads that offense from the account without the duty
  * (marked `besideOther`). Behind OTHER_POLICY_AGREES_ENABLED (default off here); off, as before. form-proposal.ts is
  * already excluded below.
+ *
+ * The user (Pau) approved on 10 Nov 2026, via QA ("ok surname particles"), in
+ * src/lib/forms/proposal.ts, both apps, exactly the lines of
+ * docs/patches/surname-particles.patch: the import of `particleSurname`
+ * ("./surname-particles"), and in readTypedName a particle surname after a
+ * first name ("de la vega") taken as one part, its extra words skipped and
+ * counted in the middle-name and whole-reply checks. Behind
+ * SURNAME_PARTICLES_ENABLED, default off; off, particleSurname is null and
+ * the reader is as before. proposal.ts is already excluded.
  */
 const APPROVED_PROTECTED_EDITS = [
   ":(exclude)src/lib/forms/location-scope.ts",
@@ -285,6 +294,9 @@ const ALLOWED_UI = [
   // ...and its one sidebar entry, with the rail tests that list what an Employee sees.
   "src/components/shell/navigation.ts",
   "src/components/shell/navigation.test.ts",
+  // WOVEN_DOCUMENT_KEEP_OUT_ENABLED (QA, 10 Nov 2026): the Content tab's per-document "Keep out" button, rendered only
+  // when the content route says the flag is on; off, the tab renders exactly as before.
+  "src/features/admin/woven-knowledge/woven-knowledge-content.tsx",
   // NEXT_PUBLIC_REPLY_QUOTE_LINES_ENABLED (#839, QA's Bubbles 17p live check; QA round 17r, 13 Nov 2026): a run of "> "
   // lines in a reply is shown as a quote, a line each. Off, the renderer is unchanged.
   "src/components/rich-text.tsx",
@@ -370,6 +382,10 @@ const ALLOWED_UI = [
    * WOVEN AUTO-DISABLE OF TERMINATED ACCOUNTS (owner, 28 Nov 2026: "make this automatic for both sunny and bubble"):
    * the admin-only Access Preview tab names the new `apply` access mode in its read-only notice (one prop type and one
    * label). Admin page only; no chat or form behaviour changes. WOVEN_ACCESS_MODE unset or "shadow", it reads as before.
+   * THE LAST APPLY RUN AND THE GUARD BANNER (owner, 29 Nov 2026, both apps: background jobs must stop failing silently):
+   * the tab shows the latest apply run as it really went and a refused WOVEN_ACCESS_APPLY_ACTIONS, and its guard banner
+   * no longer says "would apply nothing" while disables apply (the guards counting only actions this app never applies
+   * are listed apart). Admin page only, display only; woven-view-screen.tsx (listed above) passes the values down.
    */
   "src/features/admin/woven/access-preview.tsx",
   /*
