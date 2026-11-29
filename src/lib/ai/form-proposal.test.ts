@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AccessScope, ChatMessage } from "@/types";
+import { businessZone } from "@/lib/business-date";
 import { correctiveActionDocument } from "@/lib/forms/library";
 
 vi.mock("@/config/company/locations", async () =>
@@ -1120,10 +1121,13 @@ describe("CA-INTAKE. the opening depends on whether the manager has described an
     const { proposals } = await load([template(), dpoa()]);
     const response = await proposals.proposeFormForTurn(turn(CARD));
 
+    // Today in the business's zone, as the opening computes it (f8f1ed3c): the runner's UTC clock is already tomorrow
+    // from about 6 PM Central, and this failed in CI at 01:35 UTC on 29 Nov 2026 ("November 29" vs the app's 28th).
     const today = new Date().toLocaleDateString("en-US", {
       month: "long",
       day: "numeric",
       year: "numeric",
+      timeZone: businessZone(),
     });
     expect(response!.content).toContain(`I'll use ${today}`);
   });
