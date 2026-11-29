@@ -1057,6 +1057,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "FORM_DATE_IS_TODAY_ENABLED",
   // LATEST_INCIDENT_DATE (owner, 29 Nov 2026; default off; same flag in both apps).
   "LATEST_INCIDENT_DATE_ENABLED",
+  // OPEN_FORMS_IN_CHAT (owner, 29 Nov 2026; default off; same flag in both apps).
+  "OPEN_FORMS_IN_CHAT_ENABLED",
   // Loop port, Phase 2 (ported from the sibling app at QA's direction, 21 Nov 2026; all default off, nothing reads them yet but switch.ts).
   "AGENT_LOOP_ENABLED",
   // THINKING_HEADROOM (the owner, 29 Nov 2026, the chat latency report; default off; same flag in both apps).
@@ -6311,6 +6313,18 @@ export function formDateIsTodayEnabled(): boolean {
  */
 export function latestIncidentDateEnabled(): boolean {
   return envFlag("LATEST_INCIDENT_DATE_ENABLED");
+}
+
+/**
+ * OPEN_FORMS_IN_CHAT (owner, 29 Nov 2026; port from the sibling app; default off; same flag in both apps). Every form
+ * created or opened in a chat stays on screen as its own live editor, but the loop was told only of the newest message's
+ * forms, and read_form / edit_form / open_form of an earlier one went through the forms-on-file privacy gates as if the
+ * manager had never opened it. On, the chat sends every form open in it (`openFormInstancesFor`); the loop is told of
+ * each (form, person, state), and reading or editing one of them is working on a form on screen. Each is still
+ * re-checked against the caller's own access. Off, as before.
+ */
+export function openFormsInChatEnabled(): boolean {
+  return envFlag("OPEN_FORMS_IN_CHAT_ENABLED");
 }
 
 /**

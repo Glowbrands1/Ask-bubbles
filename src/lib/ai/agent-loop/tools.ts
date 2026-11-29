@@ -155,6 +155,11 @@ export interface ToolContext {
   /** The form open on the manager's screen, if any: read_form of it is never gated. */
   readonly openFormId?: string | null;
   /**
+   * OPEN_FORMS_IN_CHAT_ENABLED: the other forms open further up this chat, each re-read under the caller's access
+   * (`run.ts`). Reading, editing or opening one of them is working on a form on screen, never a form on file.
+   */
+  readonly chatOpenFormIds?: readonly string[];
+  /**
    * PR 2 (the card record): the card the last reply showed, not yet created, read from the server's record. Its person's
    * forms are this conversation's (privacy gate).
    */
@@ -2694,7 +2699,7 @@ function sameAccount(formAccount: string, cardAccount: string): boolean {
 export async function readForm(context: ToolContext, input: { instance_id?: unknown; forms_on_file_evidence?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
   const id = typeof input.instance_id === "string" ? input.instance_id.trim() : "";
   if (id === "") return { reason_code: "missing_input", error: "Give the form's instance_id (from find_past_forms or the open form)." };
-  if (id !== context.openFormId) {
+  if (id !== context.openFormId && !(context.chatOpenFormIds ?? []).includes(id)) {
     const refused = await formOnFileRefusal(context, id, input.forms_on_file_evidence);
     if (refused) return refused;
   }
@@ -7520,7 +7525,7 @@ export async function editForm(
    * is never privacy_not_asked. The record of what this turn opened, never the words.
    */
   const openedThisTurn = effects.formOpened?.instanceId ?? null;
-  if (id !== context.openFormId && id !== openedThisTurn && !fromShownCard) {
+  if (id !== context.openFormId && id !== openedThisTurn && !fromShownCard && !(context.chatOpenFormIds ?? []).includes(id)) {
     const unchosen = await whichFormRefusal(context, id, (input as { choice_evidence?: unknown }).choice_evidence);
     if (unchosen) return unchosen;
     const refused = await formOnFileRefusal(context, id, input.forms_on_file_evidence);
@@ -8474,7 +8479,7 @@ function documentFieldKeys(document: unknown): Set<string> {
 export async function openForm(context: ToolContext, effects: ToolEffects, input: { instance_id?: unknown; forms_on_file_evidence?: unknown; choice_evidence?: unknown }): Promise<ToolResult> {
   const id = typeof input.instance_id === "string" ? input.instance_id.trim() : "";
   if (id === "") return { reason_code: "missing_input", error: "Give the form's instance_id (from find_past_forms)." };
-  if (id !== context.openFormId) {
+  if (id !== context.openFormId && !(context.chatOpenFormIds ?? []).includes(id)) {
     const unchosen = await whichFormRefusal(context, id, input.choice_evidence);
     if (unchosen) return unchosen;
     const refused = await formOnFileRefusal(context, id, input.forms_on_file_evidence);

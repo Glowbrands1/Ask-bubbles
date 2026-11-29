@@ -27,6 +27,7 @@ import {
   CREATE_FORM_FROM_CONVERSATION,
   activeFormCandidates,
   activeFormInstanceFor,
+  openFormInstancesFor,
   withInstanceRef,
   continuationFor,
 } from "@/lib/forms/proposal-continuation";
@@ -330,6 +331,7 @@ export function ChatScreen() {
            * yesterday" can correct it. Revalidated server-side.
            */
           activeFormInstanceId: activeFormInstanceFor(history, text),
+          openFormInstanceIds: openFormInstancesFor(history),
           /*
            * SEVERAL FORMS FROM ONE MESSAGE, and this turn names neither: their
            * ids, so a correction is answered with "which one?" rather than
