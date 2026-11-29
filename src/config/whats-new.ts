@@ -92,13 +92,19 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
-    // HOLD (28 Nov 2026): merge only once the Woven hire and termination notices are merged (#1214) and switched on in
-    // production (NEW_HIRE_NOTICES_ENABLED); date this release on the day they go live. New-hire sign-in links stay on
-    // hold for this app (Pau, 28 Nov), so the entry does not promise them: add that sentence back when
-    // NEW_HIRE_INVITES_ENABLED goes on.
+    // Live 28 Nov 2026 (#1214 merged; NEW_HIRE_NOTICES_ENABLED on). New-hire sign-in links stay on hold for this app
+    // (Pau, 28 Nov), so no entry promises them: add one when NEW_HIRE_INVITES_ENABLED goes on.
+    // One release per date: the L10 entry and the two Admin-and-HR Woven entries share 28 Nov.
     date: "2026-11-28",
-    summary: "Hires and terminations from Woven in your Notifications, for administrators and HR.",
+    summary: "Bubbles can tell you what is on your L10, and Woven hires and terminations for administrators and HR.",
     entries: [
+      {
+        tag: "Improved",
+        title: "Ask Bubbles about your L10",
+        before: "Bubbles knew when your L10 meets and who attends, but not what is on it.",
+        now: "Bubbles reads your L10's to-dos, issues, headlines, rocks, scorecard, notes and past meetings, live from the Leadership Hub. You only get the meetings you attend; admins get every meeting.",
+        howToUse: "Ask Bubbles \"what are my to-dos from the DM L10?\", \"what issues are still open?\" or \"what did we solve last meeting?\".",
+      },
       {
         tag: "New",
         title: "New hires from Woven in your Notifications",

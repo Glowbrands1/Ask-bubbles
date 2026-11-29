@@ -157,6 +157,15 @@ const PROTECTED = [
  * OTHER_NOT_A_POLICY_NAME_ENABLED (default off); off, the names are read as before. ca-action-plan.ts is already
  * excluded below.
  *
+ * The user (Pau) approved, under Pau's standing approval via QA, 11 Nov 2026, in
+ * src/lib/ai/form-proposal.ts, exactly: the import
+ * `import { cardAccountText } from "@/lib/forms/account-spelling";` and the
+ * card's Issue line wrapped as
+ * `stated.push(`**Issue:** ${cardAccountText(proposal.issue, proposal.employeeName)}`)`
+ * with its comment (port from Ask Sunny b206494f: the card's account keeps the
+ * manager's words with obvious slips mended). Behind ACCOUNT_TYPOS_FIXED_ENABLED,
+ * default off; off, cardAccountText returns its input and the card is as before.
+ *
  * Under Pau's standing approval for protected-file edits (relayed by QA, 14 Nov 2026, for Gate-Bubbles-5's #892
  * probes, QA's ruling (b)), in src/lib/ai/form-proposal.ts, exactly the lines of
  * docs/patches/other-beside-described-form-proposal.patch: the import `withoutCleaningDuty`, and at the start of
@@ -235,6 +244,14 @@ const ALLOWED_UI = [
   // reminder card): a new page and its own components, reached only from the new Calendar entry. No existing screen
   // changes; the chat bubble mounts the reminder card only when an answer carries one.
   "src/app/(app)/calendar/page.tsx",
+  // ANALYTICS BY AREA AND BY PERSON (Pau, 28 Nov 2026, both apps: "add usage for the L10 all meetings and the form
+  // monitoring as well pls, and list all users per name ... not just by title", "also add ai training", "add google
+  // reviews too and calendar"): the admin Analytics page gains "Usage by person" and the area split, and the Google
+  // Reviews page records a day of use after it is sent (as L10, Forms Register, AI Training and Calendar do, already
+  // listed). Nothing rendered changes on the Reviews page; no chat or form behaviour changes, no flag involved.
+  "src/app/(app)/reviews/page.tsx",
+  "src/features/admin/analytics/analytics-screen.tsx",
+  "src/features/admin/analytics/tables.tsx",
   "src/features/calendar/calendar-view.tsx",
   "src/features/calendar/new-event.tsx",
   "src/features/calendar/reminder-card.tsx",
@@ -366,6 +383,13 @@ const ALLOWED_UI = [
    */
   "src/features/whats-new/whats-new-screen.tsx",
   "src/features/dashboard/answer-sheet.tsx",
+  /*
+   * FEEDBACK STATUS MENU CLOSES ON PICK (owner-approved re-land, 28 Nov 2026; port of the sibling app's fix): the
+   * admin-only feedback queue closes its Status menu once a status is chosen and shows the list is updating; the shared
+   * filter menu gains the close-on-pick it needs. Admin pages only; no chat or form behaviour changes.
+   */
+  "src/features/admin/analytics/feedback-queue.tsx",
+  "src/features/reports/filter-menu.tsx",
 ];
 
 /*

@@ -1187,6 +1187,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "PAYROLL_DEDUCT_AMOUNT_ENABLED",
   // Missing from this list since its PR (QA, 7 Nov 2026): forced off with the others.
   "PAYROLL_AMOUNT_SAME_MESSAGE_ENABLED",
+  // PAYROLL_AMOUNT_AFTER_PAYROLL (default off; QA, 12 Nov 2026): in the list, as every chat flag.
+  "PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED",
   "CA_POLICY_RETRIEVAL_ENABLED",
   "CROSS_CHAT_DRAFT_DEDUPE_ENABLED",
   "PRIOR_RECORD_FINAL_ONLY_ENABLED",
@@ -1393,8 +1395,11 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "TITLE_BEFORE_NAME_ENABLED",
   // TITLE_BEFORE_NAME_REPLY_LINES (QA 17o live, 12 Nov 2026; default off).
   "TITLE_BEFORE_NAME_REPLY_LINES_ENABLED",
+  // APPROVER_TITLE_NOT_EMPLOYEE (ported from the sibling app, QA r37 live, 12 Nov 2026; default off).
+  "APPROVER_TITLE_NOT_EMPLOYEE_ENABLED",
   // coding 4: FORMS_ON_FILE_ORDER_MATCH_POSSIBLE (Bubbles 17h live test, QA, 11 Nov 2026; default off).
   "FORMS_ON_FILE_ORDER_MATCH_POSSIBLE_ENABLED",
+  "ACCOUNT_TYPOS_FIXED_ENABLED",
   "TAKE_OFF_STAYS_CARD_ENABLED",
   // coding 4: ACCOUNT_PLACE_LEAD (round 6; default off): forced off with the others.
   "ACCOUNT_PLACE_LEAD_ENABLED",
@@ -2159,6 +2164,16 @@ export function dayWordTyposEnabled(): boolean {
  */
 export function typoReadingCopyEnabled(): boolean {
   return envFlag("TYPO_READING_COPY_ENABLED");
+}
+
+/**
+ * ACCOUNT_TYPOS_FIXED_ENABLED (QA, the sibling app's sanitation report, 10 Nov 2026 18:49Z; port from the sibling app; default off;
+ * same flag in both apps). "not doing th e10 minute sanitaion" went onto the card's Issue line word for word. On, the card
+ * shows the manager's words with obvious slips mended ("the 10-minute sanitation"; `forms/account-spelling.ts`). The stored
+ * messages and the record keep what was typed. Off, as before.
+ */
+export function accountTyposFixedEnabled(): boolean {
+  return envFlag("ACCOUNT_TYPOS_FIXED_ENABLED");
 }
 
 /**
@@ -3749,6 +3764,18 @@ export function animalVisitorsOnlyWhenVisitorEnabled(): boolean {
  */
 export function titleOfTheEmployeeEnabled(): boolean {
   return envFlag("TITLE_OF_THE_EMPLOYEE_ENABLED");
+}
+
+/**
+ * APPROVER_TITLE_NOT_EMPLOYEE_ENABLED (ported from the sibling app; QA's r37 live check there, 12 Nov 2026; same flag in
+ * both apps; default off). "CA for <A>, probably termination once the DM approves" put District Manager on the card as
+ * the title the manager gave: "DM" there names who approves. On: a title the manager wrote only in a clause about who
+ * approves, signs off or is waited on is not the employee's; the card takes the roster's own position or none, and the
+ * reply's line about the title the manager gave goes (`forms/approver-title.ts`, `ai/title-of-the-employee.ts`). Off,
+ * as before.
+ */
+export function approverTitleNotEmployeeEnabled(): boolean {
+  return envFlag("APPROVER_TITLE_NOT_EMPLOYEE_ENABLED");
 }
 
 /**
@@ -5643,6 +5670,17 @@ export function resentRequestIsYesEnabled(): boolean {
 }
 
 /**
+ * PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED (coding 6, 12 Nov 2026; default off; QA, Gate-Bubbles-2 on
+ * INTENT_PAYROLL_MANAGER_ONLY). With INTENT_PAYROLL_MANAGER_ONLY on, "…showed up late on october 1, 2026. payroll $25."
+ * and "…payroll of 25.00 dollars" kept no payroll amount: the manager's amount reader read only "deduct(ion) $N" and
+ * "$N … deducted". On: "payroll $N", "payroll of N dollars", "payroll is $N", "payroll: $N" are the stated amount too
+ * (`forms/payroll-deduct-amount.ts`). Off, as before.
+ */
+export function payrollAmountAfterPayrollEnabled(): boolean {
+  return envFlag("PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED");
+}
+
+/**
  * TITLE_BEFORE_NAME_REPLY_LINES_ENABLED (QA's Bubbles 17o live test, 12 Nov 2026; default off). With TITLE_BEFORE_NAME on,
  * "Corrective action for Team Member <B>" names <B> on the card, but the reply's lines written from the name as first
  * read kept the title's first word: "… with Team." and "I couldn't verify a store for **Team** from Woven". On: those
@@ -6193,4 +6231,17 @@ export function createFormButtonPicksFormEnabled(): boolean {
  */
 export function answerModeOnLoopEnabled(): boolean {
   return envFlag("ANSWER_MODE_ON_LOOP_ENABLED");
+}
+
+/**
+ * GENERAL_ADVICE (port from the sibling app; the owner, 28 Nov 2026, asked "Should the AI give clearly labelled general
+ * advice when company documents don't cover something? Never for policy, pay or legal.": "yes"; default off): when the
+ * company documents have nothing on a general management question ("how do I run a good team huddle?"), the agent loop
+ * and the chat may give short general advice under "General advice (not from <brand> documents):". Never on company
+ * policy, pay, wages, benefits, scheduling rules, discipline or Corrective Action levels, legal or HR-legal questions
+ * (those say it is not in the documents and point to HR or their manager), never mixed into a cited answer, never on a
+ * form card (`ai/general-advice.ts`). Off, as before: "not in the knowledge base".
+ */
+export function generalAdviceEnabled(): boolean {
+  return envFlag("GENERAL_ADVICE_ENABLED");
 }
