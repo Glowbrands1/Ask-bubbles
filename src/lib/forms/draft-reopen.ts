@@ -10,6 +10,7 @@ import type { FormsActor } from "./access";
 import { visibleInstances } from "./instance-scope";
 import { DUPLICATE_DRAFT_WINDOW_HOURS, loadInstance, type InstanceRow } from "./instances";
 import { withoutAwaitingHr, withoutHeldForHr } from "./hr-approval-rules";
+import { draftReuseOwnOnlyEnabled } from "@/lib/config/chat-quality-flags";
 
 /**
  * A resent create for the same incident.
@@ -19,6 +20,16 @@ import { withoutAwaitingHr, withoutHeldForHr } from "./hr-approval-rules";
  * different account of what happened — is not a resend, even for the same
  * employee and store.
  */
+
+/**
+ * WHOSE DRAFT (DRAFT_REUSE_OWN_ONLY_ENABLED; QA 25 Oct 2026; on in the sibling app's production since November, rebuilt
+ * here 29 Nov 2026 from #503). Whether a found draft may be handed to `createdBy`. Off: always, as before. On: only a
+ * draft that manager made, and no acting user reuses nothing, whatever chat key the browser sends.
+ */
+function ownedBy(instance: InstanceRow, createdBy: string | null | undefined): boolean {
+  if (!draftReuseOwnOnlyEnabled()) return true;
+  return Boolean(createdBy) && instance.createdBy === createdBy;
+}
 
 export interface ResentDraftWanted {
   readonly templateKey: string;
@@ -43,6 +54,9 @@ export interface ResentDraftWanted {
  * Forms Register; otherwise the next match is tried. With
  * DRAFT_REUSE_SAME_CHAT_ONLY_ENABLED the chat is also keyed by the caller: a
  * client-sent conversation id never reaches another user's draft.
+ *
+ * With DRAFT_REUSE_OWN_ONLY_ENABLED the query reads only the caller's own drafts, the picker and the loaded draft are
+ * checked again, so even a draft the caller may see (another manager's, at the caller's store) is never reused.
  */
 export async function findCrossChatOpenDraft(input: {
   readonly templateKey: string;
@@ -54,6 +68,8 @@ export async function findCrossChatOpenDraft(input: {
   readonly actor: FormsActor;
 }): Promise<InstanceRow | null> {
   try {
+    const ownOnly = draftReuseOwnOnlyEnabled();
+    if (ownOnly && !input.actor.id) return null;
     const supabase = getSupabaseAdmin();
     const { data: template, error: templateError } = await supabase
       .from("form_templates")
@@ -62,16 +78,16 @@ export async function findCrossChatOpenDraft(input: {
       .maybeSingle();
     if (templateError || !template) return null;
     // HR APPROVAL: not limited to the reader's own forms, so every form HR has not approved is left out.
-    const { data, error } = await withoutAwaitingHr(
+    let drafts = withoutAwaitingHr(
       supabase
       .from("form_instances")
       .select("id, employee_name, created_at, form_date, status, created_by")
       .eq("template_id", template.id)
       .eq("status", "draft")
       )
-      .eq("form_date", input.formDate)
-      .order("created_at", { ascending: false })
-      .limit(25);
+      .eq("form_date", input.formDate);
+    if (ownOnly) drafts = drafts.eq("created_by", input.actor.id);
+    const { data, error } = await drafts.order("created_at", { ascending: false }).limit(25);
     if (error || !Array.isArray(data)) return null;
     const read: CrossChatDraftRow[] = (
       data as {
@@ -94,10 +110,10 @@ export async function findCrossChatOpenDraft(input: {
     const sameChat = await keepSameChat(read, input.sameChat);
     let rows = input.sameChat ? sameChat.filter((row) => row.createdBy === input.actor.id) : sameChat;
     for (let tries = 0; tries < 25; tries += 1) {
-      const id = pickCrossChatOpenDraft(rows, input);
+      const id = pickCrossChatOpenDraft(rows, ownOnly ? { ...input, ownOnly: true, createdBy: input.actor.id } : input);
       if (!id) return null;
       const loaded = await loadInstance(id);
-      if (loaded?.instance.status === "draft" && visibleInstances(input.actor, [loaded.instance]).length === 1) return loaded.instance;
+      if (loaded?.instance.status === "draft" && ownedBy(loaded.instance, input.actor.id) && visibleInstances(input.actor, [loaded.instance]).length === 1) return loaded.instance;
       rows = rows.filter((row) => row.id !== id);
     }
     return null;
@@ -134,7 +150,7 @@ export async function findResentDraft(input: ResentDraftWanted): Promise<Instanc
     );
     if (!match || typeof match.instance_id !== "string") return null;
     const loaded = await loadInstance(match.instance_id);
-    return loaded?.instance.status === "draft" ? loaded.instance : null;
+    return loaded?.instance.status === "draft" && ownedBy(loaded.instance, input.createdBy) ? loaded.instance : null;
   } catch {
     return null;
   }
@@ -292,7 +308,7 @@ export async function findAccountResentDraft(input: {
     const id = pickResentDraft(rows, input);
     if (!id) return null;
     const loaded = await loadInstance(id);
-    return loaded?.instance.status === "draft" ? loaded.instance : null;
+    return loaded?.instance.status === "draft" && ownedBy(loaded.instance, input.createdBy) ? loaded.instance : null;
   } catch {
     return null;
   }

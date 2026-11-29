@@ -4,6 +4,8 @@ import { authorizeCronRequest, CRON_SECRET_ENV } from "@/lib/api/cron-auth";
 import { implicitRedirectTarget } from "@/lib/admin/redirect-target";
 import { SUPABASE_URL_ENV, supabaseSecretKeyConfigured } from "@/lib/config/server-env";
 import { NEW_HIRE_INVITES_ENABLED_ENV, readNewHireConfig, runNewHireInvites } from "@/lib/admin/new-hire-invites";
+import { notifyOps } from "@/lib/ops/alerts";
+import { cronThrewAlert, newHireInvitesAlert } from "@/lib/ops/cron-alerts";
 
 /**
  * GET /api/employees/woven/invites/cron — the hourly new-hire invitation
@@ -44,6 +46,15 @@ export async function GET(request: Request) {
     );
   }
 
-  const outcome = await runNewHireInvites(implicitRedirectTarget(request));
+  let outcome;
+  try {
+    outcome = await runNewHireInvites(implicitRedirectTarget(request));
+  } catch (error) {
+    await notifyOps(cronThrewAlert("new_hire_invites", error));
+    throw error;
+  }
+  /* A run that invited nobody it should have tells the owner (audit, 29 Nov 2026). */
+  const alert = newHireInvitesAlert(outcome);
+  if (alert) await notifyOps(alert);
   return NextResponse.json(outcome);
 }
