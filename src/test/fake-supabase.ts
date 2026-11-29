@@ -72,6 +72,14 @@ export interface FakeStore {
   forms_all_store_access?: Row[];
 }
 
+/**
+ * The HR approver list (`form_hr_approvers`): a store that does not model it reads it as empty (nobody approves), as the
+ * suites that never meant to model HR approval always had it. Since the silent-failure audit (29 Nov 2026) a failed read
+ * of the list is never "nobody" (`readHrApprovers`), so a missing table here would read as an outage in every such suite.
+ * A case that wants the outage fails the read itself.
+ */
+const EMPTY_UNLESS_GIVEN = new Set(["form_hr_approvers"]);
+
 /** The view is a read of the same array — see the note above. */
 const VIEW_SOURCE: Record<string, keyof FakeStore> = {
   form_instance_overview: "form_instances",
@@ -103,6 +111,7 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: null }> {
   private rows(): Row[] {
     const key = VIEW_SOURCE[this.table] ?? (this.table as keyof FakeStore);
     const rows = this.store[key];
+    if (!rows && EMPTY_UNLESS_GIVEN.has(this.table)) return [];
     if (!rows) throw new Error(`fake-supabase: no table "${this.table}"`);
     return rows;
   }
