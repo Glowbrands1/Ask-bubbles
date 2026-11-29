@@ -12,6 +12,7 @@ import { Anthropic, getAnthropicClient } from "./anthropic";
 import { AiError } from "./errors";
 import { selectLongContext } from "./long-context";
 import { noteModelCall } from "./model-failure";
+import { modelRequestOptions, modelUnavailable } from "./model-retry";
 import { splitSystemPrompt } from "./prompts";
 import { isAiTimeLimitError, logAiFailure, withAiTimeLimit, withStreamTimeLimit, type StreamWatch, type TimedCallOptions } from "./time-limit";
 import { withTruncationRetry } from "./truncation";
@@ -257,7 +258,9 @@ export async function callClaude(input: CallClaudeInput): Promise<string> {
      * streaming is never cut. The SDK's retry count (2) is kept. An answer that
      * is not streamed (the create path, with the streaming flags off) has no
      * first token to wait for: only its total limits it. See `time-limit.ts`.
+     * With MODEL_RETRY_ENABLED on its retry count is kept; off, the SDK's (2).
      */
+    const flagged = modelRequestOptions();
     const limits = { firstTokenMs: mainAnswerTimeoutMs(), gapMs: streamGapTimeoutMs(), totalMs: mainAnswerTotalMs() };
     const response = await withStreamTimeLimit(callName, limits, async (timed: TimedCallOptions, watch: StreamWatch) => {
       let attempts = 0;
@@ -309,14 +312,14 @@ export async function callClaude(input: CallClaudeInput): Promise<string> {
           if (!useStream) {
             // Not streamed: no first-token or gap limit, only the total (the SDK's own timeout is that total too).
             watch.idle();
-            const created = await client.messages.create(params, { signal: timed.signal, timeout: limits.totalMs, maxRetries: timed.maxRetries });
+            const created = await client.messages.create(params, { signal: timed.signal, timeout: limits.totalMs, maxRetries: flagged?.maxRetries ?? timed.maxRetries });
             return Object.assign(created, { firstTokenMs: null as number | null });
           }
           // A truncation retry waits for its own first token again.
           if (attempts > 1) watch.attempt();
           let firstTokenMs: number | null = null;
           // The SDK's own timeout only covers the wait for the response headers: the first-token limit.
-          const running = client.messages.stream(params, { signal: timed.signal, timeout: timed.timeout, maxRetries: timed.maxRetries });
+          const running = client.messages.stream(params, { signal: timed.signal, timeout: timed.timeout, maxRetries: flagged?.maxRetries ?? timed.maxRetries });
           running.on("text", () => {
             if (firstTokenMs === null) {
               firstTokenMs = Date.now() - attemptStarted;
@@ -428,11 +431,8 @@ export async function callClaude(input: CallClaudeInput): Promise<string> {
         503,
       );
     }
-    throw new AiError(
-      "model_failed",
-      `${ACTIVE_BRAND.assistantName} could not reach the language model. No answer was generated.`,
-      502,
-    );
+    // MODEL_RETRY_ENABLED: an overloaded model says it is busy and to send it again; any other failure, as before.
+    throw modelUnavailable(error);
   }
 }
 
@@ -539,7 +539,9 @@ export async function callClaudeToolDetailed(input: {
     /*
      * AI TIME LIMITS (QA, 14 Nov 2026; ported from the sibling app): a helper
      * call ends by the helper limit (30 s), the SDK's retries (2) included.
+     * With MODEL_RETRY_ENABLED on its retry count is kept; off, the SDK's (2).
      */
+    const flagged = modelRequestOptions();
     const response = await withAiTimeLimit(callName, helperTimeoutMs(), (timed) => client.messages.create({
       model: input.model,
       max_tokens: input.maxTokens,
@@ -558,7 +560,7 @@ export async function callClaudeToolDetailed(input: {
       ],
       tool_choice: { type: "tool", name: input.tool.name },
       messages: messages.map((message) => ({ role: message.role, content: message.content })),
-    }, { signal: timed.signal, timeout: timed.timeout, maxRetries: timed.maxRetries }));
+    }, { signal: timed.signal, timeout: timed.timeout, maxRetries: flagged?.maxRetries ?? timed.maxRetries }));
     const block = response.content.find((item) => item.type === "tool_use");
     if (!block || block.type !== "tool_use") {
       throw new AiError(
@@ -582,11 +584,7 @@ export async function callClaudeToolDetailed(input: {
     if (error instanceof MissingConfigurationError) throw error;
     /* AI TIME LIMITS: a helper's failure is on the server log, even where its caller falls back quietly. */
     logAiFailure(callName, Date.now() - started, error);
-    throw new AiError(
-      "model_failed",
-      `${ACTIVE_BRAND.assistantName} could not reach the language model. No answer was generated.`,
-      502,
-    );
+    throw modelUnavailable(error);
   }
 }
 
@@ -657,7 +655,7 @@ export async function callClaudeToolTimed(input: Parameters<typeof callClaudeToo
     if (error instanceof MissingConfigurationError) throw error;
     // The reader falls back to today's readers; this says why (status and type only, never the request).
     console.warn(`ai.reader: the model call failed (${describeCallError(error)}); the turn runs on today's readers`);
-    throw new AiError("model_failed", `${ACTIVE_BRAND.assistantName} could not reach the language model. No answer was generated.`, 502);
+    throw modelUnavailable(error);
   }
 }
 
