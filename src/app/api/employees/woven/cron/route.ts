@@ -11,6 +11,7 @@ import { CRON_REQUESTER, outcomeHttpStatus, runWovenEmployeeSync } from "@/lib/e
 import { runAccessLifecycle } from "@/lib/employees/woven/access/apply-run";
 import { accessConfigAlert, applyStepOk } from "@/lib/employees/woven/access/apply-alerts";
 import { notifyOps } from "@/lib/ops/alerts";
+import { cronThrewAlert, wovenEmployeeRunAlerts } from "@/lib/ops/cron-alerts";
 import { readWovenAccessConfig } from "@/lib/employees/woven/access/config";
 import { recordAccessShadowRun } from "@/lib/employees/woven/access/shadow";
 import { announceNewHires } from "@/lib/admin/new-hire-notices.server";
@@ -115,7 +116,13 @@ export async function GET(request: Request) {
     });
   }
 
-  const outcome = await runWovenEmployeeSync({ requestedBy: CRON_REQUESTER, config });
+  let outcome;
+  try {
+    outcome = await runWovenEmployeeSync({ requestedBy: CRON_REQUESTER, config });
+  } catch (error) {
+    await notifyOps(cronThrewAlert("woven_employees", error));
+    throw error;
+  }
 
   /*
    * Only after a SUCCESSFUL directory sync. Shadow records what the access sync
@@ -155,6 +162,8 @@ export async function GET(request: Request) {
     ...(positionSync.status === "off" && !("code" in positionSync && positionSync.code) ? {} : { positionSync }),
     ...(newHireNotices.status === "off" ? {} : { newHireNotices }),
   };
+  /* The directory sync itself, and the steps after it, tell the owner when they fail (audit, 29 Nov 2026). */
+  for (const alert of wovenEmployeeRunAlerts({ sync: outcome, accountLinks, positionSync, newHireNotices })) await notifyOps(alert);
   const syncStatus = outcomeHttpStatus(outcome);
   return NextResponse.json(body, { status: accessApplyOk || syncStatus >= 500 ? syncStatus : 500 });
 }

@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { authorizeCronRequest, CRON_SECRET_ENV } from "@/lib/api/cron-auth";
 import { SUPABASE_URL_ENV, supabaseSecretKeyConfigured } from "@/lib/config/server-env";
 import { runFollowUpNotices } from "@/lib/forms/follow-up-notices";
+import { notifyOps } from "@/lib/ops/alerts";
+import { cronThrewAlert, followUpNoticesAlert } from "@/lib/ops/cron-alerts";
 
 /**
  * GET /api/forms/follow-up/cron — the daily follow-up notices (`follow-up-notices.ts`): the person who created a form
@@ -31,7 +33,16 @@ export async function GET(request: Request) {
       { status: 503 },
     );
   }
-  const outcome = await runFollowUpNotices();
+  let outcome;
+  try {
+    outcome = await runFollowUpNotices();
+  } catch (error) {
+    await notifyOps(cronThrewAlert("form_follow_up_notices", error));
+    throw error;
+  }
+  /* A manager who could not be rung is the owner's to know about before the follow-up date passes (audit, 29 Nov 2026). */
+  const alert = followUpNoticesAlert(outcome);
+  if (alert) await notifyOps(alert);
   // A recipient could not be read (audit, 29 Nov 2026): those forms wait for the next run, and this run shows as failed.
   if (outcome.recipientUnread > 0) return NextResponse.json({ status: "partial", code: "recipient_unread", ...outcome }, { status: 503 });
   return NextResponse.json({ status: "sent", ...outcome });
