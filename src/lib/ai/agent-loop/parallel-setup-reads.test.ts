@@ -82,7 +82,7 @@ afterAll(() => {
 const ACTOR = {
   subject: "manager-1",
   role: "location_manager",
-  displayName: "Quill Varden",
+  displayName: "Orla Penhallow",
   verified: true,
   scope: { level: "location", primaryAreaId: "loc-264", alsoCoversAreaIds: [] },
 };
