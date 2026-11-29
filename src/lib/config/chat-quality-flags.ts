@@ -1460,6 +1460,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "MADE_ABOUT_UNDATED_TOGETHER_ENABLED",
   // coding 4: MADE_ABOUT_READER_ACCOUNT (QA's live round-9 test, 9 Nov 2026; default off).
   "MADE_ABOUT_READER_ACCOUNT_ENABLED",
+  // MAKE_THAT_UPDATE_ACCOUNT (QA's audit, 10 Nov 2026; default off): in the list, as every chat flag.
+  "MAKE_THAT_UPDATE_ACCOUNT_ENABLED",
   // coding 5: POLICY_TOPIC_INTO_FIELD (QA, a manager's 1★ rating, 10 Nov 2026; default off).
   "POLICY_TOPIC_INTO_FIELD_ENABLED",
   // coding 4: MADE_ABOUT_REWRITE_FINISHES (the sibling app's live round-13 test, 9 Nov 2026; default off).
@@ -1481,6 +1483,9 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "ADD_NOT_REPEATED_SENTENCES_ENABLED",
   // coding 4: CHAT_STAGE_TIMINGS (QA, 9 Nov 2026; default off).
   "CHAT_STAGE_TIMINGS_ENABLED",
+  // coding 5: WOVEN_DOCUMENT_KEEP_OUT, WOVEN_DUPLICATE_CONTENT_HOLD (ported from the sibling app's duplicates, QA, 10 Nov 2026; default off).
+  "WOVEN_DOCUMENT_KEEP_OUT_ENABLED",
+  "WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED",
   // coding 5: WRITE_UP_LEAD_NOT_ACCOUNT (ported from the sibling app's #167, QA's October triage, 10 Nov 2026; default off).
   "WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED",
   "RELATIVE_DAY_NOT_HISTORY_ENABLED",
@@ -3328,6 +3333,28 @@ export function policyTopicIntoFieldEnabled(): boolean {
 }
 
 /**
+ * WOVEN_DOCUMENT_KEEP_OUT_ENABLED (ported from the sibling app: QA, 10 Nov 2026, duplicate titles there that Pau
+ * wanted hidden; coding 5; same flag in both apps; default off). An administrator could keep out only a whole Woven
+ * audience, not one document. On: the Content view offers "Keep out" per document, stored beside the audience
+ * decisions (`document:<ref>`); every sync retires it if live and never ingests it while the choice stands; "Undo"
+ * removes the choice (`knowledge-sync/reconcile.ts`, `/api/admin/knowledge-sync/woven/documents`). Off, as before.
+ */
+export function wovenDocumentKeepOutEnabled(): boolean {
+  return envFlag("WOVEN_DOCUMENT_KEEP_OUT_ENABLED");
+}
+
+/**
+ * WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED (ported from the sibling app: QA, 10 Nov 2026, different Woven titles with
+ * identical text all indexed there; coding 5; same flag in both apps; default off). On: a Woven file whose extracted
+ * text matches another live document with a different title is not indexed; it fails with "Same file as <title>" and
+ * the sync lists it under Needs attention, not retried (`ingestion/pipeline.ts`, `knowledge-sync/sink.ts`,
+ * `engine.ts`). The first one indexed stays. Off, as before.
+ */
+export function wovenDuplicateContentHoldEnabled(): boolean {
+  return envFlag("WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED");
+}
+
+/**
  * WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED (ported from the sibling app: QA's October triage of its #167, 10 Nov 2026; coding 5;
  * same flag in both apps; default off). "write up <employee> for cell phone use" gave the Corrective Action card the
  * Issue "write up <employee> for cell phone use", the raw message: the request's verb and the employee's name stayed in.
@@ -4898,6 +4925,18 @@ export function madeAboutUndatedTogetherEnabled(): boolean {
  */
 export function madeAboutReaderAccountEnabled(): boolean {
   return envFlag("MADE_ABOUT_READER_ACCOUNT_ENABLED");
+}
+
+/**
+ * MAKE_THAT_UPDATE_ACCOUNT_ENABLED (coding 6, 10 Nov 2026; default off; a manager's production wording relayed 5 Nov
+ * 2026, no fix flag until QA's audit of 10 Nov): on the open coaching draft, after her account, "i don't see the
+ * details updated in the draft card. Do i need to copy and paste it? or should it be automatically updating?" and
+ * then "make that update" wrote nothing: the reply before it printed nothing to add. On, that "make that update" is
+ * read by every reader of the open draft (Step B's patch reading included) as "make that update: <her latest account
+ * of the employee>" (`forms/form-content-turn.ts`). Off, as before.
+ */
+export function makeThatUpdateAccountEnabled(): boolean {
+  return envFlag("MAKE_THAT_UPDATE_ACCOUNT_ENABLED");
 }
 
 /**
