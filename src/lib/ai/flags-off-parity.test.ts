@@ -157,12 +157,30 @@ const PROTECTED = [
  * OTHER_NOT_A_POLICY_NAME_ENABLED (default off); off, the names are read as before. ca-action-plan.ts is already
  * excluded below.
  *
+ * The user (Pau) approved, under Pau's standing approval via QA, 11 Nov 2026, in
+ * src/lib/ai/form-proposal.ts, exactly: the import
+ * `import { cardAccountText } from "@/lib/forms/account-spelling";` and the
+ * card's Issue line wrapped as
+ * `stated.push(`**Issue:** ${cardAccountText(proposal.issue, proposal.employeeName)}`)`
+ * with its comment (port from Ask Sunny b206494f: the card's account keeps the
+ * manager's words with obvious slips mended). Behind ACCOUNT_TYPOS_FIXED_ENABLED,
+ * default off; off, cardAccountText returns its input and the card is as before.
+ *
  * Under Pau's standing approval for protected-file edits (relayed by QA, 14 Nov 2026, for Gate-Bubbles-5's #892
  * probes, QA's ruling (b)), in src/lib/ai/form-proposal.ts, exactly the lines of
  * docs/patches/other-beside-described-form-proposal.patch: the import `withoutCleaningDuty`, and at the start of
  * namedPolicyFor a cleaning duty beside a second described offense reads that offense from the account without the duty
  * (marked `besideOther`). Behind OTHER_POLICY_AGREES_ENABLED (default off here); off, as before. form-proposal.ts is
  * already excluded below.
+ *
+ * The user (Pau) approved on 10 Nov 2026, via QA ("ok surname particles"), in
+ * src/lib/forms/proposal.ts, both apps, exactly the lines of
+ * docs/patches/surname-particles.patch: the import of `particleSurname`
+ * ("./surname-particles"), and in readTypedName a particle surname after a
+ * first name ("de la vega") taken as one part, its extra words skipped and
+ * counted in the middle-name and whole-reply checks. Behind
+ * SURNAME_PARTICLES_ENABLED, default off; off, particleSurname is null and
+ * the reader is as before. proposal.ts is already excluded.
  */
 const APPROVED_PROTECTED_EDITS = [
   ":(exclude)src/lib/forms/location-scope.ts",
@@ -374,6 +392,13 @@ const ALLOWED_UI = [
    */
   "src/features/whats-new/whats-new-screen.tsx",
   "src/features/dashboard/answer-sheet.tsx",
+  /*
+   * FEEDBACK STATUS MENU CLOSES ON PICK (owner-approved re-land, 28 Nov 2026; port of the sibling app's fix): the
+   * admin-only feedback queue closes its Status menu once a status is chosen and shows the list is updating; the shared
+   * filter menu gains the close-on-pick it needs. Admin pages only; no chat or form behaviour changes.
+   */
+  "src/features/admin/analytics/feedback-queue.tsx",
+  "src/features/reports/filter-menu.tsx",
 ];
 
 /*

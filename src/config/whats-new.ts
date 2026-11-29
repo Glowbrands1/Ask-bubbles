@@ -86,6 +86,19 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
+    date: "2026-11-28",
+    summary: "Bubbles can tell you what is on your L10.",
+    entries: [
+      {
+        tag: "Improved",
+        title: "Ask Bubbles about your L10",
+        before: "Bubbles knew when your L10 meets and who attends, but not what is on it.",
+        now: "Bubbles reads your L10's to-dos, issues, headlines, rocks, scorecard, notes and past meetings, live from the Leadership Hub. You only get the meetings you attend; admins get every meeting.",
+        howToUse: "Ask Bubbles \"what are my to-dos from the DM L10?\", \"what issues are still open?\" or \"what did we solve last meeting?\".",
+      },
+    ],
+  },
+  {
     date: "2026-11-27",
     summary: "One calendar for follow-ups and every L10, talking to Bubbles, attaching files, the exit form's address, and a better phone layout.",
     entries: [
@@ -121,7 +134,6 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
       {
         tag: "New",
         title: "Hand a follow-up to someone else",
-        lead: "Can't do the follow-up yourself? Hand it to your DM, or to another manager who covers your store.",
         beta: true,
         now: "Give a form's follow-up to someone else who covers that store, such as your DM. It goes on their calendar with reminders, and you still get the reminders too.",
         howToUse: "On the Forms Register or on the form, press Change next to Owner under the follow-up date, pick the person and press Save owner, or ask Bubbles \"assign this follow-up to someone else\".",

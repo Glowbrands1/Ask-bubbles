@@ -1121,8 +1121,9 @@ describe("CA-INTAKE. the opening depends on whether the manager has described an
     const { proposals } = await load([template(), dpoa()]);
     const response = await proposals.proposeFormForTurn(turn(CARD));
 
-    // Today in the business's zone, as the opening computes it (f8f1ed3c): the runner's UTC clock is already tomorrow
-    // from about 6 PM Central, and this failed in CI at 01:35 UTC on 29 Nov 2026 ("November 29" vs the app's 28th).
+    // Today in the business zone, as the intake writes it (Central), never the runner's clock:
+    // CI runs in UTC, which is already tomorrow from 6 PM Central, so this line failed every run
+    // between 00:00 and 06:00 UTC (29 Nov 2026).
     const today = new Date().toLocaleDateString("en-US", {
       month: "long",
       day: "numeric",

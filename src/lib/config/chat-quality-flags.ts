@@ -404,6 +404,15 @@ export function promptCacheEnabled(): boolean {
 }
 
 /**
+ * Two retries, and a plain message when the model is overloaded, in
+ * call-claude's path and the agent loop (port from the sibling app, 29 Nov
+ * 2026). Off, the time limit's retry count and the existing failure text.
+ */
+export function modelRetryEnabled(): boolean {
+  return envFlag("MODEL_RETRY_ENABLED");
+}
+
+/**
  * One extraction over the whole conversation fills the form. A field is
  * written only from the manager's words, a later edit replaces it, and a
  * blank required field is asked once. Off, the existing form path is used.
@@ -1152,6 +1161,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "SHARED_LOGIN_NOT_STAFF_ENABLED",
   "STAFF_PICKER_NO_REPEAT_ENABLED",
   "COACHING_FOR_EVERYONE_ENABLED",
+  // COACHING_OBSERVED_SAVED (port from the sibling app; QA's P12, 10 Nov 2026; default off): in the list, as every chat flag.
+  "COACHING_OBSERVED_SAVED_ENABLED",
   "CHAT_RESPONSE_STREAM_ENABLED",
   "TRUNCATION_RETRY_BUDGET_ENABLED",
   "REPORT_NAME_NOT_A_PERSON_ENABLED",
@@ -1187,12 +1198,15 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "PAYROLL_DEDUCT_AMOUNT_ENABLED",
   // Missing from this list since its PR (QA, 7 Nov 2026): forced off with the others.
   "PAYROLL_AMOUNT_SAME_MESSAGE_ENABLED",
+  // PAYROLL_AMOUNT_AFTER_PAYROLL (default off; QA, 12 Nov 2026): in the list, as every chat flag.
+  "PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED",
   "CA_POLICY_RETRIEVAL_ENABLED",
   "CROSS_CHAT_DRAFT_DEDUPE_ENABLED",
   "PRIOR_RECORD_FINAL_ONLY_ENABLED",
   "GLOBAL_STORE_ASK_ENABLED",
   "EDITION_SUPERSESSION_ENABLED",
   "PROMPT_CACHE_ENABLED",
+  "MODEL_RETRY_ENABLED",
   "FORM_FULL_REMAP_ENABLED",
   "FULL_MANUAL_CONTEXT_ENABLED",
   "PLACE_SPAN_GUARD_ENABLED",
@@ -1393,8 +1407,11 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "TITLE_BEFORE_NAME_ENABLED",
   // TITLE_BEFORE_NAME_REPLY_LINES (QA 17o live, 12 Nov 2026; default off).
   "TITLE_BEFORE_NAME_REPLY_LINES_ENABLED",
+  // APPROVER_TITLE_NOT_EMPLOYEE (ported from the sibling app, QA r37 live, 12 Nov 2026; default off).
+  "APPROVER_TITLE_NOT_EMPLOYEE_ENABLED",
   // coding 4: FORMS_ON_FILE_ORDER_MATCH_POSSIBLE (Bubbles 17h live test, QA, 11 Nov 2026; default off).
   "FORMS_ON_FILE_ORDER_MATCH_POSSIBLE_ENABLED",
+  "ACCOUNT_TYPOS_FIXED_ENABLED",
   "TAKE_OFF_STAYS_CARD_ENABLED",
   // coding 4: ACCOUNT_PLACE_LEAD (round 6; default off): forced off with the others.
   "ACCOUNT_PLACE_LEAD_ENABLED",
@@ -1526,6 +1543,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "FUTURE_INCIDENT_DATE_ASK_ENABLED",
   // coding 6: FORMS_GUIDE (B#194 rebuilt; default off).
   "FORMS_GUIDE_ENABLED",
+  // SURNAME_PARTICLES (default off): in the list, as every chat flag.
+  "SURNAME_PARTICLES_ENABLED",
   // coding 5: B3 (QA's backlog, 10 Nov 2026; default off).
   "COPY_PASTE_CLAIM_HONEST_ENABLED",
   "COPY_PASTE_POINTS_TO_CARD_ENABLED",
@@ -2159,6 +2178,16 @@ export function dayWordTyposEnabled(): boolean {
  */
 export function typoReadingCopyEnabled(): boolean {
   return envFlag("TYPO_READING_COPY_ENABLED");
+}
+
+/**
+ * ACCOUNT_TYPOS_FIXED_ENABLED (QA, the sibling app's sanitation report, 10 Nov 2026 18:49Z; port from the sibling app; default off;
+ * same flag in both apps). "not doing th e10 minute sanitaion" went onto the card's Issue line word for word. On, the card
+ * shows the manager's words with obvious slips mended ("the 10-minute sanitation"; `forms/account-spelling.ts`). The stored
+ * messages and the record keep what was typed. Off, as before.
+ */
+export function accountTyposFixedEnabled(): boolean {
+  return envFlag("ACCOUNT_TYPOS_FIXED_ENABLED");
 }
 
 /**
@@ -3752,6 +3781,18 @@ export function titleOfTheEmployeeEnabled(): boolean {
 }
 
 /**
+ * APPROVER_TITLE_NOT_EMPLOYEE_ENABLED (ported from the sibling app; QA's r37 live check there, 12 Nov 2026; same flag in
+ * both apps; default off). "CA for <A>, probably termination once the DM approves" put District Manager on the card as
+ * the title the manager gave: "DM" there names who approves. On: a title the manager wrote only in a clause about who
+ * approves, signs off or is waited on is not the employee's; the card takes the roster's own position or none, and the
+ * reply's line about the title the manager gave goes (`forms/approver-title.ts`, `ai/title-of-the-employee.ts`). Off,
+ * as before.
+ */
+export function approverTitleNotEmployeeEnabled(): boolean {
+  return envFlag("APPROVER_TITLE_NOT_EMPLOYEE_ENABLED");
+}
+
+/**
  * ROSTER_NAME_IN_CANDIDATE_ENABLED (QA, 5 Nov 2026, R2; found in the sibling
  * app, same flag in both; default off). One employee's story that names their
  * district manager in passing ("When <employee> spoke with District manager
@@ -4901,6 +4942,19 @@ export function addAlreadyOnFormSaysSoEnabled(): boolean {
 }
 
 /**
+ * COACHING_OBSERVED_SAVED_ENABLED (coding 6, 10 Nov 2026; default off; QA's
+ * P12, live in both apps). "make me a coaching form for <name> not hitting
+ * October numbers" → Create saved Details of Coaching with no "Observed:", or
+ * an empty one. On: a coaching narrative about to be saved with text but no
+ * heading gets "Observed:" over it; one with no Observed text gets
+ * "Observed:" first, with the manager's own words. An Observed with text is
+ * left as it is. See `forms/coaching-observed-saved.ts`. Off, as before.
+ */
+export function coachingObservedSavedEnabled(): boolean {
+  return envFlag("COACHING_OBSERVED_SAVED_ENABLED");
+}
+
+/**
  * MADE_ABOUT_TOPIC_EVIDENCE_ENABLED (QA's live Bubbles round 13, 9 Nov 2026; default off; same flag in both apps). "make it
  * about being late on 11/5/26" left Other on the old topic: the topic read from the manager's words ("Being late") came
  * with "being late" as its evidence, two words, under the reducer's floor, so it was refused. With the flag on, its
@@ -5333,6 +5387,16 @@ export function formInputFidelityEnabled(): boolean {
 }
 
 /**
+ * SURNAME_PARTICLES_ENABLED (QA's audit item 17b, 10 Nov 2026; default off; same flag in both apps). A typed surname
+ * that opens with a particle was cut at it ("maria de la cruz" → "maria de"). On, a first name followed by particles
+ * ("de la", "van der", "von", …) and a surname word reads the whole surname (`forms/surname-particles.ts`, used by the
+ * protected `forms/proposal.ts` reader). Off, as before.
+ */
+export function surnameParticlesEnabled(): boolean {
+  return envFlag("SURNAME_PARTICLES_ENABLED");
+}
+
+/**
  * FORM_FOR_FOR_TYPO_ENABLED (B-C3 from QA's open-case list, 11 Nov 2026; the sibling app's Pau scan sf-s36, a real
  * manager: "I need a exit for for <name> TM. Quit without notice. …"; default off). The message was never read as an exit
  * request: "for for" is "form for" mistyped, and "exit for for" named no form. On: a form's name followed by "for for" is
@@ -5640,6 +5704,17 @@ export function terminationIntakeEnabled(): boolean {
  */
 export function resentRequestIsYesEnabled(): boolean {
   return envFlag("RESENT_REQUEST_IS_YES_ENABLED");
+}
+
+/**
+ * PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED (coding 6, 12 Nov 2026; default off; QA, Gate-Bubbles-2 on
+ * INTENT_PAYROLL_MANAGER_ONLY). With INTENT_PAYROLL_MANAGER_ONLY on, "…showed up late on october 1, 2026. payroll $25."
+ * and "…payroll of 25.00 dollars" kept no payroll amount: the manager's amount reader read only "deduct(ion) $N" and
+ * "$N … deducted". On: "payroll $N", "payroll of N dollars", "payroll is $N", "payroll: $N" are the stated amount too
+ * (`forms/payroll-deduct-amount.ts`). Off, as before.
+ */
+export function payrollAmountAfterPayrollEnabled(): boolean {
+  return envFlag("PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED");
 }
 
 /**
@@ -6194,7 +6269,6 @@ export function createFormButtonPicksFormEnabled(): boolean {
 export function answerModeOnLoopEnabled(): boolean {
   return envFlag("ANSWER_MODE_ON_LOOP_ENABLED");
 }
-
 
 /**
  * GENERAL_ADVICE (port from the sibling app; the owner, 28 Nov 2026, asked "Should the AI give clearly labelled general

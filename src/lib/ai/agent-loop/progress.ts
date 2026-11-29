@@ -65,12 +65,16 @@ export function progressStatus(tool: string, args: unknown): string {
       return "Handing over the follow-up…";
     case "read_meeting_details":
       return "Checking your L10s…";
+    case "read_meeting":
+      return "Reading the L10…";
     case "read_whats_new":
       return "Checking what's new…";
     case "read_ai_training":
       return "Checking AI Training…";
     case "read_knowledge_documents":
       return "Checking the Knowledge Base…";
+    case "read_forms_guide":
+      return "Reading the forms library…";
     case "app_help":
       return `Checking ${appConfig().appName}'s help…`;
     default:

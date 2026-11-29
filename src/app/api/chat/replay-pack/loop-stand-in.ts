@@ -34,8 +34,11 @@ export type LoopDecision =
   | { readonly text: string; readonly cut?: boolean }
   /** The request is accepted and nothing more arrives, until the call is aborted (a stalled model). */
   | { readonly stall: true }
-  /** The model call fails outright (batch F1: an error after a tool already saved). */
-  | { readonly fail: true };
+  /**
+   * The model call fails outright (batch F1: an error after a tool already saved). `overloaded`: the API's 529
+   * "overloaded_error", shaped as the AI SDK raises it (`statusCode`, the body as `responseBody`), 29 Nov 2026.
+   */
+  | { readonly fail: true; readonly overloaded?: true };
 
 export interface LoopStandIn {
   /** The AI SDK language model the loop is given (`__setAgentLoopModelForTests`). */
@@ -43,6 +46,8 @@ export interface LoopStandIn {
   readonly views: LoopView[];
   /** Each step's prompt exactly as the model received it (the provider's view, cache markers included). */
   readonly prompts: unknown[];
+  /** Each step's tool names as the model was offered them (port of the sibling app, the owner, 28 Nov 2026). */
+  readonly toolNames: string[][];
   /** Batch J8: each call's provider options (thinking, effort), to see a hand-back asks as the turn's first call did. */
   readonly providerOptions: unknown[];
   calls: number;
@@ -137,6 +142,7 @@ export function loopStandIn(decide: (view: LoopView) => LoopDecision | Promise<L
   const standIn: LoopStandIn = {
     views: [],
     prompts: [],
+    toolNames: [],
     providerOptions: [],
     calls: 0,
     live: false,
@@ -148,14 +154,18 @@ export function loopStandIn(decide: (view: LoopView) => LoopDecision | Promise<L
       async doGenerate() {
         throw new Error("the stand-in only streams");
       },
-      async doStream(options: { prompt: Message[]; abortSignal?: AbortSignal; providerOptions?: unknown }) {
+      async doStream(options: { prompt: Message[]; abortSignal?: AbortSignal; providerOptions?: unknown; tools?: ReadonlyArray<{ name?: string }> }) {
         standIn.calls += 1;
         standIn.prompts.push(options.prompt);
+        standIn.toolNames.push((options.tools ?? []).map((tool) => String(tool.name)));
         standIn.providerOptions.push(options.providerOptions ?? null);
         const view = viewOf(options.prompt);
         standIn.views.push(view);
         const decision = followsAttendanceRule(view, await decide(view));
-        if ("fail" in decision) throw new Error("the stand-in model failed");
+        if ("fail" in decision) {
+          if (decision.overloaded) throw Object.assign(new Error("Overloaded"), { name: "AI_APICallError", statusCode: 529, isRetryable: true, responseBody: JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }) });
+          throw new Error("the stand-in model failed");
+        }
         if ("stall" in decision) {
           return {
             stream: new ReadableStream({
