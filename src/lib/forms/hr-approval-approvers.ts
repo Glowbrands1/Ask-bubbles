@@ -34,34 +34,78 @@ export interface HrApproverAccount {
   email: string;
 }
 
-/** Every active approver with the email the bell addresses them by. Empty on any failure. */
-export async function listHrApprovers(): Promise<HrApproverAccount[]> {
-  if (!hrApprovalEnabled()) return [];
+/**
+ * THE APPROVER LIST, AND WHETHER IT COULD BE READ (audit, 29 Nov 2026). A failed read is never "no approver": with
+ * nobody on the list a form skips HR (`finalizeGoesToHr`) and a held form goes back to a draft (`hrHoldLive`), so one
+ * Supabase blip finalized a Corrective Action past HR. `failed` is a read that errored or threw, logged as
+ * `hr_approval.approvers_read_failed`; `ok` with no approvers is the list really being empty. Flag off: `ok`, empty.
+ */
+export type HrApproversRead =
+  | { readonly status: "ok"; readonly approvers: HrApproverAccount[] }
+  | { readonly status: "failed" };
+
+export async function readHrApprovers(): Promise<HrApproversRead> {
+  if (!hrApprovalEnabled()) return { status: "ok", approvers: [] };
   try {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase.from("form_hr_approvers").select("app_user_id").is("revoked_at", null).limit(50);
-    if (error || !data || data.length === 0) return [];
+    if (error) return approversReadFailed("form_hr_approvers", error);
+    if (!data || data.length === 0) return { status: "ok", approvers: [] };
     const ids = (data as { app_user_id: unknown }[])
       .map((row) => row.app_user_id)
       .filter((id): id is string => typeof id === "string");
     const users = await supabase.from("app_users").select("id, email, status").in("id", ids);
-    if (users.error || !users.data) return [];
-    return (users.data as { id: unknown; email: unknown; status: unknown }[])
-      .filter((row) => row.status === "active" && typeof row.email === "string" && typeof row.id === "string")
-      .map((row) => ({ id: row.id as string, email: (row.email as string).trim().toLowerCase() }));
-  } catch {
-    return [];
+    if (users.error || !users.data) return approversReadFailed("app_users", users.error);
+    return {
+      status: "ok",
+      approvers: (users.data as { id: unknown; email: unknown; status: unknown }[])
+        .filter((row) => row.status === "active" && typeof row.email === "string" && typeof row.id === "string")
+        .map((row) => ({ id: row.id as string, email: (row.email as string).trim().toLowerCase() })),
+    };
+  } catch (error) {
+    return approversReadFailed("threw", error);
   }
 }
 
-/** The email the bell addresses an account by, or null. */
+function approversReadFailed(step: string, error: unknown): HrApproversRead {
+  const reason = error instanceof Error ? error.message : typeof (error as { message?: unknown } | null)?.message === "string" ? (error as { message: string }).message : "no data";
+  console.error(JSON.stringify({ event: "hr_approval.approvers_read_failed", level: "error", step, reason }));
+  return { status: "failed" };
+}
+
+/**
+ * Every active approver with the email the bell addresses them by, FOR ADDRESSING A BELL OR NAMING HR IN A HISTORY ONLY:
+ * empty when the read failed (logged by `readHrApprovers`). Never decide a hold or a Finalize from it: those read
+ * `readHrApprovers` and fail closed.
+ */
+export async function listHrApprovers(): Promise<HrApproverAccount[]> {
+  const read = await readHrApprovers();
+  return read.status === "ok" ? read.approvers : [];
+}
+
+/** The email the bell addresses an account by, or null (also when the read failed: see `readAccountEmail`). */
 export async function accountEmail(appUserId: string): Promise<string | null> {
+  const read = await readAccountEmail(appUserId);
+  return read.status === "ok" ? read.email : null;
+}
+
+/**
+ * THE EMAIL, AND WHETHER IT COULD BE READ (silent-failure audit, 29 Nov 2026). A failed read used to be "no email", so the
+ * follow-up run skipped the form as having nobody to tell. `failed` is logged (`account_email.read_failed`); `ok` with
+ * null is an account with no email on file.
+ */
+export async function readAccountEmail(appUserId: string): Promise<{ readonly status: "ok"; readonly email: string | null } | { readonly status: "failed" }> {
   try {
     const { data, error } = await getSupabaseAdmin().from("app_users").select("email").eq("id", appUserId).maybeSingle();
-    if (error || !data || typeof (data as { email?: unknown }).email !== "string") return null;
-    return ((data as { email: string }).email).trim().toLowerCase();
-  } catch {
-    return null;
+    if (error) {
+      console.error(JSON.stringify({ event: "account_email.read_failed", level: "error", reason: error.message }));
+      return { status: "failed" };
+    }
+    if (!data || typeof (data as { email?: unknown }).email !== "string") return { status: "ok", email: null };
+    return { status: "ok", email: ((data as { email: string }).email).trim().toLowerCase() };
+  } catch (error) {
+    console.error(JSON.stringify({ event: "account_email.read_failed", level: "error", reason: error instanceof Error ? error.message : String(error) }));
+    return { status: "failed" };
   }
 }
 
@@ -70,8 +114,14 @@ export async function accountEmail(appUserId: string): Promise<string | null> {
  * creator. Off, or with nobody left to approve (the flag turned off, the last approver revoked), a pending form would
  * otherwise be frozen with no way out, so its creator's edit or Finalize releases it (`releaseStaleHold`).
  */
+/*
+ * A FAILED READ KEEPS THE HOLD (audit, 29 Nov 2026): the approver list could not be read, so nobody can say the last
+ * approver is gone. The form stays with HR and is never released to a draft on a read error.
+ */
 export async function hrHoldLive(): Promise<boolean> {
-  return hrApprovalEnabled() && (await listHrApprovers()).length > 0;
+  if (!hrApprovalEnabled()) return false;
+  const read = await readHrApprovers();
+  return read.status === "failed" || read.approvers.length > 0;
 }
 
 /** A pending form whose hold is no longer live goes back to an ordinary draft. Only a `pending` row is touched. */

@@ -207,9 +207,15 @@ export function turnFormsActor(context: Pick<ToolContext, "actor" | "turn">): Pr
   if (!turn.formsActor) {
     const read = chatFormsActor(context.actor);
     turn.formsActor = read;
-    read.catch(() => {
-      if (turn.formsActor === read) turn.formsActor = undefined;
-    });
+    read.then(
+      (result) => {
+        // A visibility that came back incomplete is a partial failure: never kept for the turn, as a failed read is not.
+        if (result?.visibilityIncomplete && turn.formsActor === read) turn.formsActor = undefined;
+      },
+      () => {
+        if (turn.formsActor === read) turn.formsActor = undefined;
+      },
+    );
   }
   return turn.formsActor;
 }
@@ -3425,6 +3431,51 @@ async function closeSpellingOfRoster(context: ToolContext, effects: ToolEffects 
   };
 }
 
+/*
+ * A FAILED READ IS NOT "NO PRIOR ACTIONS" (audit, 29 Nov 2026). The Forms Register read used to turn any error into an
+ * empty list, so the card had no prior actions, the model was not told, and Create and Finalize wrote "N/A" into the
+ * frozen record (the level could be chosen too low from it). `unread` says the forms on file could not be read: the
+ * propose_form result says so (FORMS_ON_FILE_UNAVAILABLE) and the card tells Create (`priorFormsUnread`), so nothing calls
+ * the history empty. A login that may not read the Forms Register reads nothing, as before, and is not `unread`.
+ */
+export interface PriorsOnFileRead {
+  readonly forms: PriorOnFile[];
+  readonly unread: boolean;
+}
+
+/**
+ * Every Forms Register read of this file by name: the rows, or null when the read failed (logged as
+ * `agent_loop.prior_forms_read_failed`). Only the prior-actions reader turns null into `unread`; the others (this
+ * manager's forms with HR, the edit-asked check, the exit forms on file, the stores of the forms on file) feed no Prior
+ * actions and no level, so they keep their empty fallback, now logged.
+ */
+async function formsOnFileRows(actor: FormsActor, nameWords: readonly string[], reader: string): Promise<Awaited<ReturnType<typeof listInstances>> | null> {
+  try {
+    return await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: [...nameWords] });
+  } catch (error) {
+    formsOnFileReadFailed(reader, error);
+    return null;
+  }
+}
+
+function formsOnFileReadFailed(reader: string, error: unknown): void {
+  console.error(JSON.stringify({ event: "agent_loop.prior_forms_read_failed", level: "error", reader, reason: error instanceof Error ? error.message : String(error) }));
+}
+
+/** What propose_form tells the model when the forms on file could not be read (audit, 29 Nov 2026; as E1's ROSTER_FAILED). */
+export const FORMS_ON_FILE_UNAVAILABLE =
+  "This person's forms on file could not be read just now (the Forms Register did not load), so it is not known whether they have any prior coaching or corrective actions. Tell the manager with say_exactly, on its own line: you couldn't check their forms on file right now, and they should check Prior actions before finalizing. Never say there are no prior actions, never write N/A or \"first occurrence\", and never choose a first-time level because no history was found.";
+
+/** The reply's line when the same-incident check could not read the forms on file (`same_incident_unchecked`). */
+export function sameIncidentUncheckedLine(name: string, formName: string): string {
+  return `I couldn't check whether ${name} already has a ${formName.replace(/\s+Form$/i, "")} for that date, so I haven't made the card yet. Please try again in a moment, or tell me if this is a separate incident.`;
+}
+
+/** The line the reply says (FORMS_ON_FILE_UNAVAILABLE). */
+export function formsOnFileUnreadLine(name: string): string {
+  return `I couldn't check ${name}'s forms on file just now, so I can't say whether there are prior coaching or corrective actions. Please check Prior actions before you finalize.`;
+}
+
 /** One finalized form on file for this person, as a Corrective Action card's prior actions name it (item 22). */
 export interface PriorOnFile {
   readonly form: string;
@@ -3449,9 +3500,17 @@ export interface PriorOnFile {
  * screen, as a re-proposal often gives none); with no incident date at all, on or before today, as before. Only finalized forms count (a draft
  * is never a prior step).
  */
-async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], today: string, before: string | null = null): Promise<PriorOnFile[]> {
-  const actor = await turnFormsActor(context).catch(() => undefined);
-  if (!actor) return [];
+async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], today: string, before: string | null = null): Promise<PriorsOnFileRead> {
+  let actor: FormsActor | null | undefined;
+  try {
+    actor = await turnFormsActor(context);
+  } catch (error) {
+    formsOnFileReadFailed("prior_actions", error);
+    return { forms: [], unread: true };
+  }
+  if (!actor) return { forms: [], unread: false };
+  // The store list behind the read failed in part (audit, 29 Nov 2026): what it finds may be missing forms.
+  if (actor.visibilityIncomplete === true) return { forms: [], unread: true };
   const keys = appConfig().formKeys;
   const kinds = new Set([keys.corrective, keys.coaching, keys.followUpCoaching]);
   const names = fullNamesOf(person);
@@ -3463,7 +3522,9 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
    * be other Paulynes in store, or Kim or Mary"): another roster person there, or a former employee with a form there
    * under a fuller name. Then it is not attributed to either. A form with no store recorded is checked against everyone.
    */
-  const listed = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const read = await formsOnFileRows(actor, nameWords, "prior_actions");
+  if (!read) return { forms: [], unread: true };
+  const listed = visibleInstances(actor, read);
   const firstNameShared = (row: (typeof listed)[number]) => {
     const word = row.employeeName.trim();
     if (word.split(/\s+/).length !== 1) return false;
@@ -3480,7 +3541,7 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
     .sort((a, b) => (a.formDate ?? "").localeCompare(b.formDate ?? "") || a.createdAt.localeCompare(b.createdAt))
     .slice(-10);
   const levelName: Record<string, string> = { verbal: "Verbal Warning", written: "Written Warning", termination: "Termination" };
-  return Promise.all(rows.map(async (row) => {
+  const forms = await Promise.all(rows.map(async (row) => {
     const level = row.templateKey === keys.corrective
       ? await authorizeInstance(context.request, row.id, "view")
         .then(({ loaded }) => (loaded.values.find((value) => value.fieldKey === "warning_type")?.checked ?? []).map((key) => levelName[key] ?? key).join(", ") || null)
@@ -3489,19 +3550,28 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
     const hr = withHr(row);
     return { form: row.templateName, level, date: row.formDate ?? null, ...(hr ? { withHr: hr } : {}) };
   }));
+  return { forms, unread: false };
 }
 
 /* Pau's review (24 Nov 2026 PHT, via QA): this person's form of this kind on file for one date (`same-incident.ts`), by roster id as find_past_forms reads them. The open form being edited is not another one. */
-async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string, createPermission?: string): Promise<SameDayOnFile[]> {
-  /*
-   * SAME_INCIDENT_CREATOR_READ_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): a manager whose role
-   * may not open the Forms Register reads, for this check only, as Create's gate does (the form's create permission), so
-   * the question Create would ask on the card is asked here in the chat. Off, as before: no Forms Register, nothing read.
-   */
-  const creatorRead = Boolean(createPermission) && (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
-  const actor =
-    (await turnFormsActor(context).catch(() => undefined)) ??
-    (creatorRead ? await (await import("@/lib/forms/chat-form-records")).chatFormCreatorActor(context.actor, createPermission!).catch(() => undefined) : undefined);
+/* Null when the forms on file could not be read (audit, 29 Nov 2026): the card is held, never made unchecked. */
+async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string, createPermission?: string): Promise<SameDayOnFile[] | null> {
+  let actor: FormsActor | null;
+  try {
+    actor = await turnFormsActor(context);
+    /*
+     * SAME_INCIDENT_CREATOR_READ_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): a manager whose
+     * role may not open the Forms Register reads, for this check only, as Create's gate does (the form's create
+     * permission), so the question Create would ask on the card is asked here in the chat. A failed read is "could not
+     * check", as above. Off, as before: no Forms Register, nothing read.
+     */
+    if (!actor && createPermission && (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled()) {
+      actor = await (await import("@/lib/forms/chat-form-records")).chatFormCreatorActor(context.actor, createPermission);
+    }
+  } catch (error) {
+    formsOnFileReadFailed("same_incident", error);
+    return null;
+  }
   if (!actor) return [];
   const names = fullNamesOf(person);
   return formsOnFileSameDay(actor, {
@@ -3540,7 +3610,7 @@ async function ownFormsWithHr(context: ToolContext, names: readonly string[]): P
   if (!actor || names.length === 0) return [];
   const { isCreatorOrSender } = await import("@/lib/forms/hr-approval-rules");
   const nameWords = [...new Set(names.flatMap(candidateNameWords))];
-  const listed = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const listed = visibleInstances(actor, (await formsOnFileRows(actor, nameWords, "forms_with_hr")) ?? []);
   const rows = listed
     .filter((row) => row.status === "draft" && (row.hrApprovalState === "pending" || row.hrApprovalState === "changes_requested"))
     .filter((row) => isCreatorOrSender({ id: context.actor.subject }, row) && names.some((full) => samePerson(full, row.employeeName)))
@@ -3663,7 +3733,7 @@ async function editAskedFormsOnFile(context: ToolContext, effects: ToolEffects, 
   if (!actor) return null;
   const names = fullNamesOf(person);
   const nameWords = [...new Set(names.flatMap(candidateNameWords))];
-  const onFile = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []))
+  const onFile = visibleInstances(actor, (await formsOnFileRows(actor, nameWords, "edit_asked")) ?? [])
     .filter((row) => row.templateKey === template.key && (names.some((full) => samePerson(full, row.employeeName)) || sameRosterPerson(row.employeeName, displayName(person), roster)));
   if (onFile.length === 0) return null;
   const cardForm = shown.templateName ?? "card";
@@ -3793,7 +3863,7 @@ async function exitFormsOnFile(context: ToolContext, name: string, exitKey: stri
   if (!actor) return [];
   const nameWords = candidateNameWords(name);
   if (nameWords.length === 0) return [];
-  const rows = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const rows = visibleInstances(actor, (await formsOnFileRows(actor, nameWords, "exit_forms")) ?? []);
   const mdy = (iso: string) => (/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso) ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : iso);
   return rows
     .filter((row) => row.templateKey === exitKey && row.status !== "revised" && samePerson(row.employeeName, name))
@@ -3810,7 +3880,7 @@ async function formsOnFileStores(context: ToolContext, name: string): Promise<{ 
   if (!actor) return [];
   const nameWords = candidateNameWords(name);
   if (nameWords.length === 0) return [];
-  const rows = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const rows = visibleInstances(actor, (await formsOnFileRows(actor, nameWords, "forms_on_file_stores")) ?? []);
   const found = new Map<string, string>();
   for (const row of rows) {
     if (row.status === "revised" || !row.locationId || !samePerson(row.employeeName, name)) continue;
@@ -5787,7 +5857,10 @@ export async function proposeForm(
    */
   const rosterPerson = caOnlyFields && employee.id && read.kind === "read" ? read.roster.find((row) => row.id === employee.id) ?? null : null;
   const onFileBefore = date ?? (effects.proposal && effects.proposal.employeeName === employee.name ? effects.proposal.formDate ?? null : null) ?? ownCard?.incidentDate ?? null;
-  const priorsOnFile = rosterPerson ? await finalizedPriorsOnFile(context, rosterPerson, read.kind === "read" ? read.roster : [], today, priorFormsUpToTodayEnabled() ? null : formDatedToday ? givenFormDate ?? today : onFileBefore) : [];
+  const priorsRead = rosterPerson ? await finalizedPriorsOnFile(context, rosterPerson, read.kind === "read" ? read.roster : [], today, priorFormsUpToTodayEnabled() ? null : formDatedToday ? givenFormDate ?? today : onFileBefore) : { forms: [], unread: false };
+  const priorsOnFile = priorsRead.forms;
+  /* The forms on file could not be read (audit, 29 Nov 2026): the history is unknown, never empty (FORMS_ON_FILE_UNAVAILABLE). */
+  const priorFormsUnread = priorsRead.unread;
   const onFileLine = priorsOnFile.length > 0 ? priorsOnFileLine(priorsOnFile) : null;
   /*
    * PAU'S RULING (23 Nov 2026, via QA; a manager did not like it): the forms on file are never added to Prior actions on
@@ -6367,6 +6440,8 @@ export async function proposeForm(
     ...(exitMethod ? { exitMethod: exitMethod.label, exitMethodQuote: exitMethod.quote } : {}),
     ...(exitReason ? { exitReason: exitReason.text, exitReasonQuote: exitReason.quote } : {}),
     ...(priorActions ? { priorActions } : {}),
+    // Create never saves this card's blank prior actions as "N/A" (audit, 29 Nov 2026).
+    ...(priorFormsUnread ? { priorFormsUnread: true as const } : {}),
     ...(coachingTopic ? { coachingTopic } : {}),
     ...(earlierNames.length > 0 ? { earlierNames } : {}),
     ...(planSteps.length > 0 ? { planSteps } : {}),
@@ -6661,6 +6736,20 @@ export async function proposeForm(
   const sameDayDate = card.formDate ?? copiedFrom?.formDate ?? null;
   if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !(onScreenSameDay && card.formDate) && !separateStated) {
     const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate, template.requiredPermission);
+    /*
+     * THE FORMS ON FILE COULD NOT BE READ (silent-failure audit, 29 Nov 2026): whether this incident already has a form is
+     * unknown, so the card is not made (the guard used to let it through). Said plainly; a separate incident the manager
+     * states still builds it.
+     */
+    if (onFile === null) {
+      const ask = sameIncidentUncheckedLine(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name);
+      effects.replyMustAsk = ask;
+      return {
+        reason_code: "same_incident_unchecked",
+        error: `The forms on file could not be read just now, so it is not known whether ${employee.name} already has this form for ${sameDayDate}. The card was not made. Tell the manager with say_exactly, exactly; never say there is no form on file. If they say this is a separate incident, propose the card again with separate_incident_evidence (their words); otherwise try again on their next message.`,
+        say_exactly: ask,
+      };
+    }
     if (onFile.length > 0) {
       /* SAME_INCIDENT_CREATOR_READ_ENABLED: a manager who may not open the Forms Register is never offered to open the form. */
       const creatorRead = (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
@@ -6913,6 +7002,7 @@ export async function proposeForm(
      * Pau's ruling (23 Nov 2026): the forms on file are offered, never added. ask_exactly is the one line the reply ends
      * with; on the manager's yes (or when they name one), propose again with prior_actions holding it.
      */
+    ...(priorFormsUnread ? { forms_on_file_unavailable: { note: FORMS_ON_FILE_UNAVAILABLE, say_exactly: formsOnFileUnreadLine(card.employeeName ?? employee.name) } } : {}),
     ...(priorsOnFile.length > 0 ? { prior_on_file: { forms: priorsOnFile, line: onFileLine, on_card: onFileToAdd.length > 0, ...(onFileToAdd.length > 0 ? { used_on_card: true } : {}), ...(onFileOffer ? { ask_exactly: onFileOffer } : {}) } } : {}),
     /* The owner (24 Nov 2026): a form of theirs for this person already with HR is said, with its offense and policy. */
     ...(otherWithHr.length > 0 ? { with_hr: { forms: otherWithHr.map(({ instanceId, form, date, state, offense, policy }) => ({ instance_id: instanceId, form, date, state, offense, policy })), say_exactly: formsWithHrLine(card.employeeName ?? employee.name, otherWithHr) } } : {}),

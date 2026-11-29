@@ -48,6 +48,7 @@ import { resolveScopeFor } from "@/lib/reporting/scope/server";
 import type { SourceCitation } from "@/types";
 
 import { markStage } from "./chat-stage-timings";
+import { held } from "./held-promise";
 import { callClaude } from "./call-claude";
 import { glossaryBlock } from "./glossary";
 import { loadChatDataBlock } from "./chat-data-tools";
@@ -67,6 +68,7 @@ import { chatTraceDraft, updateChatTrace } from "./chat-trace-store";
 import {
   chatDataToolsEnabled,
   chatMemoryEnabled,
+  chatParallelLoadsEnabled,
   chatStyleRulesEnabled,
   chatTraceEnabled,
   statedPlanStepsEnabled,
@@ -1075,6 +1077,17 @@ async function answerQuestionCore(
     };
   }
 
+  /*
+   * CHAT_PARALLEL_LOADS_ENABLED (ported from the sibling app; QA, 9 Nov 2026; the owner, 29 Nov 2026): the reads below
+   * that need nothing more of the turn start here, after its last early return (the pinned rule document that refuses,
+   * above; the direct lookup and a failed search return or throw before it), so every read started is awaited on this
+   * turn and a turn that stops earlier makes none it would not have made. They run alongside the full-manual plan, the
+   * briefing, the summaries and the system prompt instead of one after another before the answer. Each is awaited where
+   * it was, with the same inputs, so the prompt is the same. The two that write (recalled memory, the long-context
+   * summary) start just before the system prompt is built (`turnWrites`).
+   */
+  const reads = chatParallelLoadsEnabled() ? turnReads({ request, actor, knowledge }) : null;
+
   const pinned: RoleGrounding[] = pinnedResults.flatMap(({ result }) =>
     result.ok ? [result.grounding] : [],
   );
@@ -1178,7 +1191,7 @@ async function answerQuestionCore(
    */
   markStage("google_reviews");
   const reviewBlock = googleReviewsInChatEnabled()
-    ? await loadGoogleReviewsChatBlock({ question: request.question, role: actor.role, scope: actor.scope })
+    ? await (reads?.reviews ?? loadGoogleReviewsChatBlock({ question: request.question, role: actor.role, scope: actor.scope }))
     : null;
 
   /*
@@ -1191,6 +1204,11 @@ async function answerQuestionCore(
   const settledSummaries = await summariesPromise;
   const personMemory = await memoryPromise;
   const formRecords = await formRecordsPromise;
+  /*
+   * CHAT_PARALLEL_LOADS_ENABLED: the two loads that write start here, where nothing between their start and their
+   * awaits can throw, and after everything that reads the conversation's memory (`memoryPromise`, above).
+   */
+  const writes = reads ? turnWrites({ request, actor }) : null;
   const formInventoryBlock = settledSummaries.ok
     ? buildFormInventoryBlock(buildFormInventory(settledSummaries.rows, actor))
     : null;
@@ -1243,8 +1261,8 @@ async function answerQuestionCore(
     openForm: request.openForm ?? null,
     styleRules: chatStyleRulesEnabled(),
     priorCoachingOptional: priorCoachingOptionalEnabled(),
-    recalledMemory: await recalledMemoryBlock(request, actor),
-    fewShotExamples: await loadFewShotBlock(request.question),
+    recalledMemory: await (writes?.recalled ?? recalledMemoryBlock(request, actor)),
+    fewShotExamples: await (reads?.fewShot ?? loadFewShotBlock(request.question)),
     typedName: typedNameEnabled(),
     policyCitation: policyCitationEnabled(),
     printedPageOnly: printedPageOnlyEnabled(),
@@ -1264,22 +1282,24 @@ async function answerQuestionCore(
 
   markStage("long_context");
   const longContext = longContextEnabled()
-    ? await prepareLongContext({
-        history: request.history,
-        userId: actor.subject ?? null,
-        conversationId: request.conversationId ?? null,
-      })
+    ? await (writes?.longContext ??
+        prepareLongContext({
+          history: request.history,
+          userId: actor.subject ?? null,
+          conversationId: request.conversationId ?? null,
+        }))
     : null;
   markStage("chat_data");
-  const dataAddition = await loadChatDataBlock({
-    enabled: chatDataToolsEnabled(),
-    question: request.question,
-    role: actor.role,
-    breakdown: reportBreakdownEnabled(),
-    reviewsHandled: reviewBlock !== null,
-  });
+  const dataAddition = await (reads?.data ??
+    loadChatDataBlock({
+      enabled: chatDataToolsEnabled(),
+      question: request.question,
+      role: actor.role,
+      breakdown: reportBreakdownEnabled(),
+      reviewsHandled: reviewBlock !== null,
+    }));
   markStage("cited_grounding");
-  const pinnedPolicy = await citedManualGrounding(request, knowledge);
+  const pinnedPolicy = await (reads?.cited ?? citedManualGrounding(request, knowledge));
   const supplementalChunks = grounding;
   const supplementalText =
     useManual && supplementalChunks.length > 0
@@ -1874,6 +1894,55 @@ async function loadRosterQuiet(actor: ChatActor) {
   } catch {
     return [];
   }
+}
+
+/**
+ * CHAT_PARALLEL_LOADS_ENABLED: the turn's reads that need nothing more of the turn, started together. The same calls,
+ * with the same inputs, as where they are awaited (`answerQuestionCore`); a rejection is held until that await
+ * (`held-promise.ts`). The chat data block still waits for the Google-reviews block, whose result it reads.
+ */
+function turnReads(input: {
+  readonly request: AskRequest;
+  readonly actor: ChatActor;
+  readonly knowledge: Parameters<typeof citedManualGrounding>[1];
+}) {
+  const { request, actor } = input;
+  const reviews = googleReviewsInChatEnabled()
+    ? held(loadGoogleReviewsChatBlock({ question: request.question, role: actor.role, scope: actor.scope }))
+    : Promise.resolve(null);
+  return {
+    reviews,
+    fewShot: held(loadFewShotBlock(request.question)),
+    data: held(
+      reviews.then((reviewBlock) =>
+        loadChatDataBlock({
+          enabled: chatDataToolsEnabled(),
+          question: request.question,
+          role: actor.role,
+          breakdown: reportBreakdownEnabled(),
+          reviewsHandled: reviewBlock !== null,
+        }),
+      ),
+    ),
+    cited: held(citedManualGrounding(request, input.knowledge)),
+  };
+}
+
+/** CHAT_PARALLEL_LOADS_ENABLED: the two loads that write (recalled memory, the long-context summary), started just before the system prompt. */
+function turnWrites(input: { readonly request: AskRequest; readonly actor: ChatActor }) {
+  const { request, actor } = input;
+  return {
+    recalled: held(recalledMemoryBlock(request, actor)),
+    longContext: longContextEnabled()
+      ? held(
+          prepareLongContext({
+            history: request.history,
+            userId: actor.subject ?? null,
+            conversationId: request.conversationId ?? null,
+          }),
+        )
+      : null,
+  };
 }
 
 async function recalledMemoryBlock(request: AskRequest, actor: ChatActor): Promise<string | null> {

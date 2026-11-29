@@ -48,6 +48,18 @@ const store = {
 const model = vi.hoisted(() => ({ observation: true }));
 
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseAdmin: () => fakeSupabase(store) }));
+/* Silent-failure audit (29 Nov 2026): `faults.turnsSinceDraft` makes adding the turns since a reused draft fail. */
+const faults = vi.hoisted(() => ({ turnsSinceDraft: false }));
+vi.mock("@/lib/forms/conversation-draft", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/forms/conversation-draft")>();
+  return {
+    ...actual,
+    applyTurnsSinceDraft: (async (...args) => {
+      if (faults.turnsSinceDraft) throw new Error("test fault: the draft could not be updated");
+      return actual.applyTurnsSinceDraft(...args);
+    }) as typeof actual.applyTurnsSinceDraft,
+  };
+});
 vi.mock("@/lib/api/respond", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/respond")>();
   return { ...actual, assertLiveMode: () => {}, assertNoConfigurationProblems: () => {}, assertWithinRateLimit: () => {} };
@@ -192,7 +204,7 @@ process.env.NEXT_PUBLIC_DEMO_MODE = "false";
 vi.setConfig({ hookTimeout: 60_000, testTimeout: 60_000 });
 
 const { ensureTemplateLibrary } = await import("@/lib/forms/repository");
-const { createInlineForm } = await import("@/features/chat/create-inline-form");
+const { createInlineForm, REUSED_FACTS_NOT_ADDED } = await import("@/features/chat/create-inline-form");
 const chatRoute = await import("./route");
 const instancesRoute = await import("../forms/instances/route");
 const draftRoute = await import("../forms/instances/[id]/draft/route");
@@ -297,7 +309,7 @@ async function createIn(chat: Chat) {
   expect(chat.proposal, "no card to create from").not.toBeNull();
   const result = await createInlineForm({ proposal: chat.proposal!, messages: chat.messages, call, onCreated: () => {} });
   chat.instanceId = result.reference.instanceId;
-  return { id: result.reference.instanceId, reused: Boolean(result.reused), reusedFrom: result.reusedFrom ?? null };
+  return { id: result.reference.instanceId, reused: Boolean(result.reused), reusedFrom: result.reusedFrom ?? null, draftWarning: result.draftWarning ?? null };
 }
 
 /** The manager asks again in the same chat: a new card, not an edit of the open form. */
@@ -422,6 +434,36 @@ describe("flag on: a draft is reused only by its own chat", () => {
       expect(drafts()).toHaveLength(1);
     },
   );
+
+  it("the same chat, the same incident, and what was said since could not be added: the draft is reused and the card says so (silent-failure audit, 29 Nov 2026)", async () => {
+    process.env.CONVERSATION_DRAFT_REUSE_ENABLED = "on";
+    const chat = newChat();
+    await say(chat, LATE_OPEN);
+    const first = await createIn(chat);
+    expect(first.draftWarning).not.toBe(REUSED_FACTS_NOT_ADDED);
+    faults.turnsSinceDraft = true;
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const again = await askAgain(chat, LATE_OPEN);
+      expect(again.id).toBe(first.id);
+      expect(again.reused).toBe(true);
+      expect(again.draftWarning).toBe(REUSED_FACTS_NOT_ADDED);
+      expect(logged.mock.calls.map((call) => String(call[0])).join("\n")).toContain('"event":"forms.draft_reuse.update_failed"');
+    } finally {
+      faults.turnsSinceDraft = false;
+      logged.mockRestore();
+    }
+  });
+
+  it("control: the same chat, the same incident, the update made: the card says nothing about it (CONVERSATION_DRAFT_REUSE_ENABLED on)", async () => {
+    process.env.CONVERSATION_DRAFT_REUSE_ENABLED = "on";
+    const chat = newChat();
+    await say(chat, LATE_OPEN);
+    const first = await createIn(chat);
+    const again = await askAgain(chat, LATE_OPEN);
+    expect(again.id).toBe(first.id);
+    expect(again.draftWarning).toBeNull();
+  });
 
   it("the same chat, a different date: a new draft (CONVERSATION_DRAFT_REUSE_ENABLED on)", async () => {
     process.env.CONVERSATION_DRAFT_REUSE_ENABLED = "on";

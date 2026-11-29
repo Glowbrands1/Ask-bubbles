@@ -1484,6 +1484,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "ADD_NOT_REPEATED_SENTENCES_ENABLED",
   // coding 4: CHAT_STAGE_TIMINGS (QA, 9 Nov 2026; default off).
   "CHAT_STAGE_TIMINGS_ENABLED",
+  // CHAT_PARALLEL_LOADS (ported from the sibling app, the owner, 29 Nov 2026; default off): beside the stage timings it was measured with.
+  "CHAT_PARALLEL_LOADS_ENABLED",
   // coding 5: WOVEN_DOCUMENT_KEEP_OUT, WOVEN_DUPLICATE_CONTENT_HOLD (ported from the sibling app's duplicates, QA, 10 Nov 2026; default off).
   "WOVEN_DOCUMENT_KEEP_OUT_ENABLED",
   "WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED",
@@ -5183,6 +5185,19 @@ export function sameRequestOtherPersonEnabled(): boolean {
  */
 export function chatStageTimingsEnabled(): boolean {
   return envFlag("CHAT_STAGE_TIMINGS_ENABLED");
+}
+
+/**
+ * CHAT_PARALLEL_LOADS_ENABLED (ported from the sibling app; QA, 9 Nov 2026, port deferred until this app's stage timings;
+ * the owner, 29 Nov 2026; default off; same flag in both apps). The chat turn's reads that need nothing more of the turn
+ * (the few-shot examples, the cited-manual grounding, the Google-reviews block and the chat data block) start after the
+ * turn's last early return (a pinned rule document that refuses), and the two loads that write (recalled memory, the
+ * long-context summary) start right before the system prompt is built (nothing between there and their awaits can
+ * throw), instead of each being awaited one after another before the answer. Each is awaited where it was with the same
+ * inputs, so the prompt and the reply are the same (`ai/server-ask.ts`). Off, as before.
+ */
+export function chatParallelLoadsEnabled(): boolean {
+  return envFlag("CHAT_PARALLEL_LOADS_ENABLED");
 }
 
 /**

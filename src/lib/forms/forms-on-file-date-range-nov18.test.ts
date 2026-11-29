@@ -21,7 +21,11 @@ const state = vi.hoisted(() => ({
   rows: [] as InstanceRow[],
 }));
 
-vi.mock("./forms-visibility", () => ({ resolveFormsVisibility: async () => state.visibility }));
+vi.mock("./forms-visibility", () => ({
+  resolveFormsVisibility: async () => state.visibility,
+  // The read with its outcome (audit, 29 Nov 2026): every lookup succeeded.
+  resolveFormsVisibilityChecked: async () => ({ scope: state.visibility, incomplete: false }),
+}));
 
 /* The query's filters, as the database applies them: before the limit, not after. */
 vi.mock("./instances", () => ({
