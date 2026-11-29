@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { DirectoryActor } from "@/lib/admin/user-directory";
+import { blockingGuardCodes } from "@/lib/employees/woven/access/apply";
 import { loadAccessPlan } from "@/lib/employees/woven/access/load";
 import type { AccessPlan } from "@/lib/employees/woven/access/build";
 import { ADMIN_CONSOLE_ROLES } from "@/lib/permissions";
@@ -37,7 +38,12 @@ export async function runAccountLifecycle(input: { env?: Record<string, string |
     const actor = await deps.actor(actorEmail);
     if (!actor) return { status: "off", code: "actor_not_an_administrator" };
     const plan = await deps.loadPlan();
-    if (!plan.guard.mutationsAllowed) return { status: "blocked", code: "guards" };
+    /*
+     * The same guards that stop the access sync's apply step: directory health, terminations, mappings. A count of
+     * creates, location moves or role changes over its limit is not one: this app applies none of those, and a link
+     * changes no one's role, store or sign-in (23:17 sync, 28 Nov 2026: 48 proposed creates held every link).
+     */
+    if (blockingGuardCodes(plan.guard.codes).length > 0) return { status: "blocked", code: "guards" };
     const decided = decideLifecycle(plan.rows, config, `woven-lifecycle:${actor.email}`.slice(0, 120));
     let linked = 0;
     let failed = 0;
