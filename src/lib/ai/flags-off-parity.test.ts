@@ -261,6 +261,10 @@ const ALLOWED_UI = [
   "src/app/(app)/reviews/page.tsx",
   "src/features/admin/analytics/analytics-screen.tsx",
   "src/features/admin/analytics/tables.tsx",
+  // ...and "Usage by person" folds away (Pau, 30 Nov 2026: "make this collapsable"): a new admin-only component.
+  "src/features/admin/analytics/collapsible-section.tsx",
+  // ...and the table itself shows the first 10 people with "Show all" (Pau, 30 Nov 2026: "minimize or show more").
+  "src/features/admin/analytics/people-usage-table.tsx",
   "src/features/calendar/calendar-view.tsx",
   "src/features/calendar/new-event.tsx",
   "src/features/calendar/reminder-card.tsx",
