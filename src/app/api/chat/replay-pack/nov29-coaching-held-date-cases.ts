@@ -5,7 +5,7 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView
 
 /**
  * ============================================================================
- * ON A COACHING FORM, THE DAY THE COACHING WAS HELD DATES IT (port of Ask Sunny: the owner, 29 Nov 2026; agent loop)
+ * ON A COACHING FORM, THE DAY THE COACHING WAS HELD DATES IT (port of the sibling app: the owner, 29 Nov 2026; agent loop)
  * ============================================================================
  *
  * QA's wording (`forms/form-date-incident-only.test.ts`, the person swapped for the pack's invented Remy Calder):

@@ -6451,7 +6451,7 @@ export function openFormStateInLoopEnabled(): boolean {
 }
 
 /**
- * COACHING_HELD_DATE_ENABLED (port of Ask Sunny; the owner, 29 Nov 2026; default off; same flag in both apps): on a Coaching Form the day the
+ * COACHING_HELD_DATE_ENABLED (port of the sibling app; the owner, 29 Nov 2026; default off; same flag in both apps): on a Coaching Form the day the
  * coaching was held is the form's date. The agent loop asked "Which date goes on the form?" for "she was late on 10-5 and
  * 10-15, i coached her on 10-16", and refused a 10/16 from the model. On: a Coaching or Follow-Up Coaching card whose
  * request says one day the coaching was held, on or after the latest incident date, is dated that day and nothing is

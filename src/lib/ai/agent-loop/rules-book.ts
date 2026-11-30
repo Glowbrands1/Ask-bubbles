@@ -43,7 +43,7 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
    * goes on the form?" or date the form on an incident's day give way to one rule. Off, the book is as before.
    */
   const datedToday = formDateIsTodayEnabled();
-  /* COACHING_HELD_DATE_ENABLED (port of Ask Sunny; the owner, 29 Nov 2026): on a Coaching Form the day the coaching was held dates it. */
+  /* COACHING_HELD_DATE_ENABLED (port of the sibling app; the owner, 29 Nov 2026): on a Coaching Form the day the coaching was held dates it. */
   const coachingHeldDates = coachingHeldDateEnabled() && !datedToday;
   const sections: readonly { readonly title: string; readonly rules: readonly (string | null)[] }[] = [
   {

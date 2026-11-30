@@ -5616,7 +5616,7 @@ export async function proposeForm(
     answered = Boolean(choice && date);
   }
   /*
-   * COACHING_HELD_DATE_ENABLED (port of Ask Sunny; the owner, 29 Nov 2026: on a Coaching Form the day the coaching was held is the form's
+   * COACHING_HELD_DATE_ENABLED (port of the sibling app; the owner, 29 Nov 2026: on a Coaching Form the day the coaching was held is the form's
    * date). "… she was late on 10-5 and 10-15, i coached her on 10-16" asked "Which date goes on the form?", and a 10/16
    * from the model was refused (date_not_stated): `incidentDates` reads "coached her on" as an earlier step's date. On a
    * Coaching or Follow-Up Coaching card, the one day this request says the coaching was held (`coaching-held-date.ts`,
