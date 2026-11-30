@@ -116,6 +116,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         howToUse: "Open Admin, then Analytics, and look under \"Which parts of Ask Bubbles are used\".",
         showMe: { href: "/admin/analytics", label: "Analytics" },
         permission: "view_analytics",
+        image: { src: "/whats-new/2026-11-28/analytics.webp", alt: "Analytics: which parts of Ask Bubbles are used, with L10 Meetings, AI Training, Google Reviews and Calendar beside the chat, and Usage by person below. Sample names and figures only." },
       },
       {
         tag: "New",
@@ -151,7 +152,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         howToUse: "Open Calendar from the sidebar and hover over a busy day, or ask Bubbles \"what's on my calendar this week?\".",
         showMe: { href: "/calendar", label: "Calendar" },
         permission: "view_overview",
-        image: { src: "/whats-new/2026-11-27/calendar.webp", alt: "The Calendar for November with follow-ups, an HR approval, a Google Reviews check, a holiday and weekly L10s, and the chosen day listed below it." },
+        image: { src: "/whats-new/2026-11-27/calendar.webp", alt: "The Calendar for November with a busy Monday's pop-up open: an L10, three follow-ups (one overdue), a form with HR and two reminders, beside a holiday and a Google Reviews check. Sample names only." },
       },
       {
         tag: "Improved",
@@ -355,7 +356,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         before: "There was no one place that told you what happened to your forms.",
         now: "A Notifications bar at the top of the sidebar, under Search (the bell at the top on a phone), keeps everything in one list: your form going to HR, HR's notes, and a form sent back, rejected or approved. HR is told when a form is waiting for approval, and reminded of forms still waiting.",
         howToUse: "Open the Notifications bar and press a notice to go to it. It opens on Unread; what you have read is under History. Mark one as unread to come back to it, press × to remove one, or Clear all.",
-        image: { src: "/whats-new/2026-11-24/notifications.webp", alt: "The Notifications bar opened: a follow-up due today, an HR approval, a new AI Training lesson and an HR note, with Mark all as read and Clear all." },
+        image: { src: "/whats-new/2026-11-24/notifications.webp", alt: "The Notifications bar open on its History tab, beside Unread (2): an AI Training lesson, a form HR sent back and an overdue follow-up, already read. Sample names only." },
       },
       {
         tag: "Improved",
@@ -388,6 +389,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         howToUse: "Ask Bubbles \"show me the coaching forms for this employee\", \"draft a corrective action for being late on Monday\" or \"what is a CA?\".",
         showMe: { href: "/chat", label: "Ask Bubbles" },
         permission: "ask_questions",
+        image: { src: "/whats-new/2026-11-23/forms-guide.webp", alt: "Bubbles answering \"what is a CA?\": what the Corrective Action Form is for, what it records, who can create it and how to start one." },
       },
       {
         tag: "Improved",
