@@ -15,6 +15,7 @@ vi.mock("./actions", () => ({
   deleteLessonAction: vi.fn(),
   importTableAction: vi.fn(),
   moveLessonAction: vi.fn(),
+  publishEverythingToHubAction: vi.fn(),
   reviewSubmissionAction: vi.fn(),
   saveModuleAction: vi.fn(),
   savePageAction: vi.fn(),
@@ -52,5 +53,15 @@ describe("Manage training's first tab", () => {
   it("opens on Lessons otherwise, and ignores a tab it does not have", () => {
     render(<ManageScreen problem={null} data={data} initialTab="nonsense" />);
     expect(screen.getByRole("tab", { name: /Lessons/ }).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("Manage training's Lessons tab", () => {
+  it("offers Publish everything to Leadership Hub only when the Hub is set up", () => {
+    const { unmount } = render(<ManageScreen problem={null} data={data} otherAppName="Ask Sunny" />);
+    expect(screen.queryByRole("button", { name: /Publish everything to Leadership Hub/ })).toBeNull();
+    unmount();
+    render(<ManageScreen problem={null} data={data} otherAppName="Ask Sunny" hubName="Leadership Hub" />);
+    expect(screen.getByRole("button", { name: /Publish everything to Leadership Hub/ })).toBeTruthy();
   });
 });
