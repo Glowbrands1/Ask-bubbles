@@ -8,7 +8,7 @@ import { useAppStore } from "@/lib/store/app-store";
 import { activityNowIso } from "@/lib/utils/date";
 import { createId } from "@/lib/utils/id";
 import { authorFromSession } from "@/lib/chat/message-author";
-import { activeFormCandidates, activeFormInstanceFor, continuationFor } from "@/lib/forms/proposal-continuation";
+import { activeFormCandidates, activeFormInstanceFor, continuationFor, openFormInstancesFor } from "@/lib/forms/proposal-continuation";
 import { conversationRatingTarget } from "@/lib/feedback/conversation";
 import type { ActivitySurface } from "@/lib/analytics/taxonomy";
 import type { ChatReportContext } from "@/lib/reporting/report-context";
@@ -218,6 +218,7 @@ export function useInlineAsk({ reportContext, onActiveChange, surface }: InlineA
            * yesterday" can correct it. Revalidated server-side.
            */
           activeFormInstanceId: activeFormInstanceFor(history, text),
+          openFormInstanceIds: openFormInstancesFor(history),
           /*
            * SEVERAL FORMS FROM ONE MESSAGE, and this turn names neither: their
            * ids, so a correction is answered with "which one?" rather than
