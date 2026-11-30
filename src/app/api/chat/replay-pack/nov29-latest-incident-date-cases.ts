@@ -21,7 +21,6 @@ const FLAG = "LATEST_INCIDENT_DATE_ENABLED";
 const REPORT = `the sibling app's silent-failure scan, 29 Nov 2026: "coaching for <P> for closing duties on 11/24 and being late on 11/7 11/12" was asked "which one date?"; owner, 29 Nov: keep the incident's date, never ask; invented person`;
 /** The invented person of the 24 Nov form-date cases. */
 const ODESSA = nov24FormDateIsTodayPeople()[0]!;
-const OPEN = { open: "the card has no date and the reply asks \"Which date goes on the form?\"" };
 
 type Facts = { dated_latest?: { date?: string; say_exactly?: string }; dated_chosen?: { say_exactly?: string }; same_day_on_file?: unknown };
 type Result = { card?: unknown; reason_code?: string; ask_exactly?: string; facts?: Facts } | null;
@@ -73,7 +72,8 @@ export const NOV29_LATEST_INCIDENT_DATE_CASES: ReplayCase[] = [
     id: "nov29-latest-date-closing-and-late",
     title: `"coaching for <P> for closing duties on 11/24 and being late on 11/7 11/12" — dated 11/24, the latest, and never asked`,
     report: REPORT,
-    status: OPEN,
+    // On in production since 30 Nov 2026 (owner: "Yes both"); it was { open: "the card has no date and the reply asks \"Which date goes on the form?\"" }.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
@@ -89,7 +89,8 @@ export const NOV29_LATEST_INCIDENT_DATE_CASES: ReplayCase[] = [
     id: "nov29-latest-date-late-and-today",
     title: `"coaching form for <P> being late to her shift on 11/7 and 11/12, today she arrived at 10:06" — dated today`,
     report: REPORT,
-    status: OPEN,
+    // On in production since 30 Nov 2026 (owner: "Yes both"); it was { open: "the card has no date and the reply asks \"Which date goes on the form?\"" }.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
@@ -105,7 +106,8 @@ export const NOV29_LATEST_INCIDENT_DATE_CASES: ReplayCase[] = [
     id: "nov29-latest-date-ca-four-dates",
     title: `"written CA for <P>, late on 11/7, 11/12, 11/20 and today" — dated today, never asked`,
     report: REPORT,
-    status: OPEN,
+    // On in production since 30 Nov 2026 (owner: "Yes both"); it was { open: "the card has no date and the reply asks \"Which date goes on the form?\"" }.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
