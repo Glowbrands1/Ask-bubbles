@@ -8,7 +8,7 @@ import { moveMeetingAction, saveMeetingOccurrenceAction, saveMeetingScheduleActi
 import type { MeetingDetails } from "@/lib/calendar/meeting-details";
 
 /**
- * "Edit time" on the meeting's own tab (ported from Ask Sunny: a district manager, 1 Dec 2026: "I tried to get on Ask Bubbles and change the time
+ * "Edit time" on the meeting's own tab (from the sibling app: a district manager, 1 Dec 2026: "I tried to get on Ask Bubbles and change the time
  * and date of my meetings to Bi-weekly. I figured out how to add it to the calendar but I can't figure out how to change
  * the date and time."). The Calendar's own panel and form, so both places save the same way: to the Leadership Hub, which
  * checks who may and tells the other attendees.

@@ -58,7 +58,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   noteAppUsage(identity, "l10", key);
   // A Bloom-style meeting shows "Last meeting's summary". A recap list that fails to load leaves it empty, and the page
   // says so ("Couldn't load the last meeting — refresh to try again") instead of looking like there is none (24 Nov 2026).
-  // This meeting's schedule, for "Edit time" in the header (port from Ask Sunny: a district manager could not find where to
+  // This meeting's schedule, for "Edit time" in the header (from the sibling app: a district manager could not find where to
   // change it). Read like the Calendar reads it; when it cannot be read the header shows the cadence as before, without the button.
   const [recaps, schedules] = await Promise.all([
     bloomStyle(key) ? listRecaps(key) : Promise.resolve(null),

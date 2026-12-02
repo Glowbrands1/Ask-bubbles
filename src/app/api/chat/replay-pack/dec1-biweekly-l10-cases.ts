@@ -5,7 +5,7 @@ import { lastResult, loopStandIn, type LoopView } from "./loop-stand-in";
 
 /**
  * ============================================================================
- * EVERY 2 WEEKS, AND WHERE TO CHANGE IT, REACH THE AI (ported from Ask Sunny: a district manager, 1 Dec 2026)
+ * EVERY 2 WEEKS, AND WHERE TO CHANGE IT, REACH THE AI (from the sibling app: a district manager, 1 Dec 2026)
  * ============================================================================
  *
  * "I tried to get on Ask Bubbles and change the time and date of my meetings to Bi-weekly. I figured out how to add it to
@@ -16,7 +16,7 @@ import { lastResult, loopStandIn, type LoopView } from "./loop-stand-in";
  *      tab) and that it can move one date to another.
  * Invented people only.
  */
-const REPORT = "Ported from Ask Sunny, where a district manager reported, 1 Dec 2026: I can't figure out how to change the date and time (bi-weekly L10)";
+const REPORT = "From the sibling app, where a district manager reported, 1 Dec 2026: I can't figure out how to change the date and time (bi-weekly L10)";
 const FLAG = "AGENT_LOOP_ENABLED";
 
 const SD = { key: "bcs-gm", name: "BCS GM L10", team: "BCS General Managers", weekday: 2, startTime: "10:00", minutes: 60, leader: "Lee Demo", attendees: ["Lee Demo", "Pat Sample"], everyWeeks: 2, firstDate: "2026-12-08" };
