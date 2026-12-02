@@ -23,6 +23,7 @@ import {
   requireString,
 } from "@/lib/api/validation";
 import { authorizeRequest } from "@/lib/auth/server";
+import { noteVoiceInput, voiceInputFields } from "@/lib/voice/voice-input-note";
 import { closeTurn, openTurn } from "@/lib/analytics/record";
 import { logTurnEvent } from "@/lib/analytics/telemetry";
 import {
@@ -34,11 +35,13 @@ import { activeKnowledgeCorpus } from "@/lib/knowledge/corpus";
 import { CONTINUATION_KEY_MAX } from "@/lib/forms/proposal-continuation";
 import { answersWhichFormOnFile, mayAskToReopen } from "@/lib/forms/reopen-cue";
 import { parseChatReportContext } from "@/lib/reporting/report-context";
+import { parseChatAttachments } from "@/lib/chat/attachments.server";
 import { businessToday } from "@/lib/business-date";
 import {
   bareFormNameAsksWhatEnabled,
   caNoPolicyAsksWhichEnabled,
   pastedReviewAsksWhatYouSawEnabled,
+  makeThatUpdateAccountEnabled,
   chatLongMessageEnabled,
   draftActionsEnabled,
   formEditHonestReplyEnabled,
@@ -174,6 +177,9 @@ async function postChat(request: Request, progress?: ProgressChannel) {
     assertWithinRateLimit(request, "chat");
 
     const body = await parseJsonBody<AskRequest>(request);
+    /* VOICE_INPUT_ENABLED: a dictated question is noted on its trace (`slots.voice_input`); nothing else reads it. */
+    const voiced = voiceInputFields(body);
+    noteVoiceInput(voiced ? { trace_id: voiced.voiceTraceId, edited: voiced.voiceEdited } : null);
 
     const askedAt = Date.now();
 
@@ -262,8 +268,9 @@ async function postChat(request: Request, progress?: ProgressChannel) {
      * rewrite below. The loop's reply is returned as the model wrote it. Off (or not a listed user), this branch is never
      * taken, and the loop's module (and the AI SDK it loads) is never loaded.
      *
-     * AGENT_LOOP_SKIPPED: a turn carrying something the loop does not take yet (attachments, report context, a pending
-     * copy, an answer mode) goes to today's path, and the trace says why (`agent-loop/switch.ts`).
+     * AGENT_LOOP_SKIPPED: a turn carrying something the loop does not take yet (report context, a pending copy, an
+     * answer mode with its flag off) goes to today's path, and the trace says why (`agent-loop/switch.ts`). Attached
+     * files are no longer one (Pau, 26 Nov 2026): the loop reads them (`attachments` below).
      */
     if (agentLoopFor(context.identity.email)) {
       const loopSkip = agentLoopSkipReason(parseAskRequest(body));
@@ -273,6 +280,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
       } else try {
         const parsedForLoop = parseAskRequest(body);
         let loopTools: readonly string[] = [];
+        let loopStopped = "";
         /* The loop's tool steps as screen statuses (display only: never the reply, history or a trace). */
         progress?.enable();
         const looped = await (await import("@/lib/ai/agent-loop/run")).runAgentTurn({
@@ -285,10 +293,16 @@ async function postChat(request: Request, progress?: ProgressChannel) {
           today: businessToday(),
           conversationId: parsedForLoop.conversationId,
           openFormId: parsedForLoop.activeFormInstanceId ?? null,
+          chatOpenFormIds: parsedForLoop.openFormInstanceIds ?? [],
           /* ANSWER_MODE_ON_LOOP: a Quick or Detailed turn reaches the loop only with the flag on (`agentLoopSkipReason`). */
           answerMode: parsedForLoop.mode,
+          /* The files attached to this question: the model reads them with it (`lib/chat/attachments.server.ts`). */
+          ...(parsedForLoop.attachments ? { attachments: parsedForLoop.attachments } : {}),
           onTools: (tools) => {
             loopTools = tools;
+          },
+          onStopped: (stopped) => {
+            loopStopped = stopped;
           },
           ...(progress ? { onProgress: (status: string) => progress.emit(status) } : {}),
         });
@@ -298,7 +312,8 @@ async function postChat(request: Request, progress?: ProgressChannel) {
         if (loopTrace) loopTrace.slots = { ...(loopTrace.slots ?? {}), agent_loop_carried: carried };
         /* The loop's turn is logged by the tools it actually called (never by the message text). */
         const { loopTurnCategory } = await import("@/lib/ai/agent-loop/turn-category");
-        await closeTurn(turnId, { category: loopTurnCategory(loopTools, looped), succeeded: true, latencyMs: Date.now() - askedAt });
+        /* Audit, 29 Nov 2026: a turn that ran out of time or failed is not a success, whatever reply it carries. */
+        await closeTurn(turnId, { category: loopTurnCategory(loopTools, looped), succeeded: loopStopped !== "timeout" && loopStopped !== "error", latencyMs: Date.now() - askedAt });
         return NextResponse.json({ ...looped, turnId });
       } catch (error) {
         await closeTurn(turnId, { category: "unclassified", succeeded: false, latencyMs: Date.now() - askedAt });
@@ -658,6 +673,16 @@ async function postChat(request: Request, progress?: ProgressChannel) {
               });
             })()
           : null;
+      /*
+       * MAKE_THAT_UPDATE_ACCOUNT_ENABLED: "make that update" after a reply that offered nothing is her own account, as
+       * every reader of the open draft (Step B's patch reading included) reads it. See `lib/forms/form-content-turn.ts`.
+       */
+      if (makeThatUpdateAccountEnabled() && asked.activeFormInstanceId) {
+        const content = await import("@/lib/forms/form-content-turn");
+        const open = await (await import("@/lib/forms/open-form-summary")).describeOpenForm(request, asked.activeFormInstanceId).catch(() => null);
+        const withAccount = open ? content.makeThatUpdateWithAccount({ question: asked.question, history: asked.history, employeeName: open.employeeName }) : null;
+        if (withAccount) asked = { ...asked, question: withAccount };
+      }
       // PROPOSAL_NAME_CORRECTION_ENABLED: "fix her last name …" on a card not yet created. See `lib/forms/proposal-name-correction.ts`.
       const parsed = withProposalNameCorrection(withSwitchAfterCreate(
         draftAction || staffPick || newRequestOpen || copyFor
@@ -1502,6 +1527,10 @@ function parseAskRequest(body: Partial<AskRequest>): AskRequest {
     activeFormInstanceId: UUID.test(String(body.activeFormInstanceId ?? ""))
       ? String(body.activeFormInstanceId)
       : undefined,
+    // OPEN_FORMS_IN_CHAT_ENABLED: ids and nothing more, at most six; malformed ones are dropped, each is re-checked before use.
+    openFormInstanceIds: Array.isArray(body.openFormInstanceIds)
+      ? [...new Set((body.openFormInstanceIds as unknown[]).map(String).filter((id) => UUID.test(id)))].slice(0, 6)
+      : undefined,
     // Ids and nothing more, at most six; malformed ones are dropped.
     activeFormCandidateIds: Array.isArray(body.activeFormCandidateIds)
       ? body.activeFormCandidateIds
@@ -1549,6 +1578,10 @@ function parseAskRequest(body: Partial<AskRequest>): AskRequest {
      * null rather than travelling further as a string.
      */
     surface: isActivitySurface(body.surface) ? body.surface : null,
+    // VOICE_INPUT_ENABLED: "voice", a UUID and a yes/no, or nothing. Recorded only; see `voice/voice-input-note.ts`.
+    ...(voiceInputFields(body) ?? {}),
+    // The composer's attached files, checked (types, count, size, inline data only): `lib/chat/attachments.server.ts`.
+    attachments: parseChatAttachments(body.attachments),
     attachedDocumentIds: Array.isArray(body.attachedDocumentIds)
       ? body.attachedDocumentIds
           .filter((id): id is string => typeof id === "string")

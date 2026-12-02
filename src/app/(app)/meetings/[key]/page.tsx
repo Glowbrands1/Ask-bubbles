@@ -9,6 +9,8 @@ import { businessDate } from "@/features/l10/lib/dueStatus";
 import { MeetingView } from "@/features/l10/meeting/MeetingView";
 import { Card } from "@/features/l10/ui/ui";
 import { requireAuthenticatedPage } from "@/lib/auth/page";
+import { noteAppUsage } from "@/lib/analytics/app-usage";
+import { NotAttendee } from "@/features/l10/NotAttendee";
 
 /** The tab's name as the page title ("DM L10", "GM L10"). */
 export async function generateMetadata({ params }: { params: Promise<{ key: string }> }): Promise<Metadata> {
@@ -28,7 +30,7 @@ const dateLabel = (d: Date) => new Intl.DateTimeFormat("en-US", { weekday: "shor
  * Anyone else gets "not found", exactly as for a meeting that does not exist, so the page reveals nothing.
  */
 export default async function MeetingPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<{ view?: string | string[] }> }) {
-  await requireAuthenticatedPage();
+  const identity = await requireAuthenticatedPage();
   const { key } = await params;
   if (!isMeetingKey(key)) notFound();
   const asked = (await searchParams).view;
@@ -37,7 +39,8 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   if (initialView && !hasReference(key)) notFound();
 
   const opened = await openMeeting(key);
-  if (!opened.ok && opened.reason === "forbidden") notFound();
+  // Only its attendees (and admins) open a meeting; the Hub refused this person (src/features/l10/lib/access.ts).
+  if (!opened.ok && opened.reason === "forbidden") return <NotAttendee />;
   if (!opened.ok) {
     return (
       <L10Frame meetingKey={key} assistant={false}>
@@ -50,6 +53,8 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
     );
   }
   const m = opened.meeting;
+  // A day of use of this L10 meeting, for Analytics (28 Nov 2026): only once the Hub let this attendee in.
+  noteAppUsage(identity, "l10", key);
   // A Bloom-style meeting shows "Last meeting's summary". A recap list that fails to load leaves it empty, and the page
   // says so ("Couldn't load the last meeting — refresh to try again") instead of looking like there is none (24 Nov 2026).
   const recaps = bloomStyle(key) ? await listRecaps(key) : null;

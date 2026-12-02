@@ -37,6 +37,7 @@ export const ACCESS_ACTIONS = [
   "FLAG_PROTECTED_ACCOUNT",
   "FLAG_LINKED_EMPLOYEE_NOT_FOUND",
   "FLAG_STATUS_CONFLICT",
+  "FLAG_SAME_NAME_ACCOUNT",
 ] as const;
 
 export type AccessAction = (typeof ACCESS_ACTIONS)[number];
@@ -48,6 +49,22 @@ export type MutatingAction = (typeof MUTATING_ACTIONS)[number];
 export function isMutating(action: AccessAction): action is MutatingAction {
   return (MUTATING_ACTIONS as readonly string[]).includes(action);
 }
+
+/**
+ * What WOVEN_ACCESS_MODE=apply may apply in Ask Bubbles: DISABLE_TERMINATED,
+ * and nothing else (`config.ts`, `apply.ts`). The sibling app also applies
+ * CREATE_USER, SEND_INVITE and LINK_EXISTING; those are not ported here and
+ * are refused by name (`SIBLING_ONLY_CAPABILITIES`).
+ */
+export const APPLY_CAPABILITIES = ["DISABLE_TERMINATED"] as const satisfies readonly MutatingAction[];
+export type ApplyCapability = (typeof APPLY_CAPABILITIES)[number];
+
+export function isApplyCapability(value: string): value is ApplyCapability {
+  return (APPLY_CAPABILITIES as readonly string[]).includes(value);
+}
+
+/** The sibling app's other lifecycle capabilities: named in config, they are refused, never silently ignored. */
+export const SIBLING_ONLY_CAPABILITIES = ["CREATE_USER", "SEND_INVITE", "LINK_EXISTING"] as const;
 
 /** One Woven employee, as the planner needs them (from `employee_directory_view`). */
 export interface PlannerEmployee {
@@ -115,6 +132,11 @@ export interface PlannerInput {
   positions: readonly PlannerPosition[];
   locations: readonly PlannerLocation[];
   accounts: readonly PlannerAccount[];
+  /**
+   * WOVEN_POSITION_SYNC_ENABLED: District Managers get an account too (Pau, 28 Nov 2026: "we need to add District
+   * manager also, just not corporate"), at the scope their approved position mapping gives.
+   */
+  createDistrictManagers?: boolean;
 }
 
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };

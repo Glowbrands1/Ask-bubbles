@@ -42,6 +42,15 @@ export function allFieldsRequiredEnabled(): boolean {
 }
 
 /**
+ * PRIOR_ON_FILE_ON_CARD_ENABLED (Pau, 26 Nov 2026; same flag in both apps): "Ai saw prior forms but i need them here".
+ * On: a Corrective Action card's Prior actions hold this person's forms on file (finalized, or a draft with HR) on their
+ * own, each saying what it is, and the reply no longer offers them. Off, they are offered in one line, as before.
+ */
+export function priorOnFileOnCardEnabled(): boolean {
+  return envFlag("PRIOR_ON_FILE_ON_CARD_ENABLED");
+}
+
+/**
  * EXIT_ALL_FIELDS_REQUIRED_ENABLED (Pau, 25 Nov 2026; default off; same flag in both apps): "On the Exit Form, can the
  * parameters be set so that every field must be completed or the form will not submit to HR?" On: the exit form is
  * held to `blankBeforeSubmission` at Finalize and "Finalize and send for approval" even while ALL_FIELDS_REQUIRED_ENABLED
@@ -395,6 +404,15 @@ export function promptCacheEnabled(): boolean {
 }
 
 /**
+ * Two retries, and a plain message when the model is overloaded, in
+ * call-claude's path and the agent loop (port from the sibling app, 29 Nov
+ * 2026). Off, the time limit's retry count and the existing failure text.
+ */
+export function modelRetryEnabled(): boolean {
+  return envFlag("MODEL_RETRY_ENABLED");
+}
+
+/**
  * One extraction over the whole conversation fills the form. A field is
  * written only from the manager's words, a later edit replaces it, and a
  * blank required field is asked once. Off, the existing form path is used.
@@ -516,6 +534,22 @@ export function conversationDraftReuseEnabled(): boolean {
  */
 export function draftReuseSameChatOnlyEnabled(): boolean {
   return envFlag("DRAFT_REUSE_SAME_CHAT_ONLY_ENABLED");
+}
+
+/**
+ * DRAFT_REUSE_OWN_ONLY_ENABLED (QA, 25 Oct 2026; rebuilt 6 Nov 2026; default
+ * off): a create from chat reopens an existing draft only when the manager
+ * creating made it (`created_by`). Every lookup that can hand the create
+ * route an existing draft reads only this manager's drafts, in the query
+ * itself, and a create with no acting user reuses nothing. Another manager's
+ * draft for the same employee, form and date is never handed over: a new
+ * draft is filed. It holds whatever DRAFT_REUSE_SAME_CHAT_ONLY_ENABLED and
+ * CROSS_CHAT_DRAFT_DEDUPE_ENABLED say and whatever chat key the browser sends.
+ * Opening or editing a named draft at the same store is not a reuse and is
+ * not changed. Off, every lookup is as it was.
+ */
+export function draftReuseOwnOnlyEnabled(): boolean {
+  return envFlag("DRAFT_REUSE_OWN_ONLY_ENABLED");
 }
 
 /**
@@ -1037,11 +1071,19 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "PRIOR_FORMS_UP_TO_TODAY_ENABLED",
   // FORM_DATE_IS_TODAY (Pau, 24 Nov 2026; default off; same flag in both apps).
   "FORM_DATE_IS_TODAY_ENABLED",
+  // LATEST_INCIDENT_DATE (owner, 29 Nov 2026; default off; same flag in both apps).
+  "LATEST_INCIDENT_DATE_ENABLED",
+  // OPEN_FORMS_IN_CHAT (owner, 29 Nov 2026; default off; same flag in both apps).
+  "OPEN_FORMS_IN_CHAT_ENABLED",
   // Loop port, Phase 2 (ported from the sibling app at QA's direction, 21 Nov 2026; all default off, nothing reads them yet but switch.ts).
   "AGENT_LOOP_ENABLED",
+  // THINKING_HEADROOM (the owner, 29 Nov 2026, the chat latency report; default off; same flag in both apps).
+  "THINKING_HEADROOM_ENABLED",
   "CURRENT_MANUAL_SCOPE_ENABLED",
   "MANUAL_SECTION_DEDUPE_ENABLED",
   "NEAR_MISS_NEVER_SEATED_ENABLED",
+  // PARALLEL_READS (the owner, 29 Nov 2026, the chat latency report; default off; same flag in both apps).
+  "PARALLEL_READS_ENABLED",
   // coding 2: OTHER_POLICY_AGREES and OTHER_NOT_A_POLICY_NAME (ported from the sibling app at QA's direction, 14 Nov 2026; default off).
   "OTHER_POLICY_AGREES_ENABLED",
   "OTHER_NOT_A_POLICY_NAME_ENABLED",
@@ -1143,6 +1185,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "SHARED_LOGIN_NOT_STAFF_ENABLED",
   "STAFF_PICKER_NO_REPEAT_ENABLED",
   "COACHING_FOR_EVERYONE_ENABLED",
+  // COACHING_OBSERVED_SAVED (port from the sibling app; QA's P12, 10 Nov 2026; default off): in the list, as every chat flag.
+  "COACHING_OBSERVED_SAVED_ENABLED",
   "CHAT_RESPONSE_STREAM_ENABLED",
   "TRUNCATION_RETRY_BUDGET_ENABLED",
   "REPORT_NAME_NOT_A_PERSON_ENABLED",
@@ -1178,12 +1222,15 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "PAYROLL_DEDUCT_AMOUNT_ENABLED",
   // Missing from this list since its PR (QA, 7 Nov 2026): forced off with the others.
   "PAYROLL_AMOUNT_SAME_MESSAGE_ENABLED",
+  // PAYROLL_AMOUNT_AFTER_PAYROLL (default off; QA, 12 Nov 2026): in the list, as every chat flag.
+  "PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED",
   "CA_POLICY_RETRIEVAL_ENABLED",
   "CROSS_CHAT_DRAFT_DEDUPE_ENABLED",
   "PRIOR_RECORD_FINAL_ONLY_ENABLED",
   "GLOBAL_STORE_ASK_ENABLED",
   "EDITION_SUPERSESSION_ENABLED",
   "PROMPT_CACHE_ENABLED",
+  "MODEL_RETRY_ENABLED",
   "FORM_FULL_REMAP_ENABLED",
   "FULL_MANUAL_CONTEXT_ENABLED",
   "PLACE_SPAN_GUARD_ENABLED",
@@ -1216,6 +1263,7 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "REMOVE_POLICY_NOT_NAMED_ENABLED",
   "QUESTION_NOT_FORM_ENABLED",
   "DRAFT_REUSE_SAME_CHAT_ONLY_ENABLED",
+  "DRAFT_REUSE_OWN_ONLY_ENABLED",
   "RESIGN_METHOD_FOLLOWUP_ENABLED",
   "FRAMEWORK_UNPIN_ENABLED",
   "CHAT_LONG_MESSAGE_ENABLED",
@@ -1310,6 +1358,7 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "LAST_FIRST_NAME_READ_ENABLED",
   "POLICY_CITATION_CHECK_ENABLED",
   "NEGATED_LATENESS_TOPIC_ENABLED",
+  "FULL_POSITION_TITLE_ENABLED",
   "PRIOR_ACTIONS_NO_SIGNED_ENABLED",
   "REQUEST_LEVEL_NOT_HISTORY_ENABLED",
   // The sibling app's gate fix flags (6 Nov 2026): forced off with the others by flags-off-parity's child run.
@@ -1384,8 +1433,11 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "TITLE_BEFORE_NAME_ENABLED",
   // TITLE_BEFORE_NAME_REPLY_LINES (QA 17o live, 12 Nov 2026; default off).
   "TITLE_BEFORE_NAME_REPLY_LINES_ENABLED",
+  // APPROVER_TITLE_NOT_EMPLOYEE (ported from the sibling app, QA r37 live, 12 Nov 2026; default off).
+  "APPROVER_TITLE_NOT_EMPLOYEE_ENABLED",
   // coding 4: FORMS_ON_FILE_ORDER_MATCH_POSSIBLE (Bubbles 17h live test, QA, 11 Nov 2026; default off).
   "FORMS_ON_FILE_ORDER_MATCH_POSSIBLE_ENABLED",
+  "ACCOUNT_TYPOS_FIXED_ENABLED",
   "TAKE_OFF_STAYS_CARD_ENABLED",
   // coding 4: ACCOUNT_PLACE_LEAD (round 6; default off): forced off with the others.
   "ACCOUNT_PLACE_LEAD_ENABLED",
@@ -1430,6 +1482,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "MADE_ABOUT_UNDATED_TOGETHER_ENABLED",
   // coding 4: MADE_ABOUT_READER_ACCOUNT (QA's live round-9 test, 9 Nov 2026; default off).
   "MADE_ABOUT_READER_ACCOUNT_ENABLED",
+  // MAKE_THAT_UPDATE_ACCOUNT (QA's audit, 10 Nov 2026; default off): in the list, as every chat flag.
+  "MAKE_THAT_UPDATE_ACCOUNT_ENABLED",
   // coding 5: POLICY_TOPIC_INTO_FIELD (QA, a manager's 1★ rating, 10 Nov 2026; default off).
   "POLICY_TOPIC_INTO_FIELD_ENABLED",
   // coding 4: MADE_ABOUT_REWRITE_FINISHES (the sibling app's live round-13 test, 9 Nov 2026; default off).
@@ -1451,6 +1505,11 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "ADD_NOT_REPEATED_SENTENCES_ENABLED",
   // coding 4: CHAT_STAGE_TIMINGS (QA, 9 Nov 2026; default off).
   "CHAT_STAGE_TIMINGS_ENABLED",
+  // CHAT_PARALLEL_LOADS (ported from the sibling app, the owner, 29 Nov 2026; default off): beside the stage timings it was measured with.
+  "CHAT_PARALLEL_LOADS_ENABLED",
+  // coding 5: WOVEN_DOCUMENT_KEEP_OUT, WOVEN_DUPLICATE_CONTENT_HOLD (ported from the sibling app's duplicates, QA, 10 Nov 2026; default off).
+  "WOVEN_DOCUMENT_KEEP_OUT_ENABLED",
+  "WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED",
   // coding 5: WRITE_UP_LEAD_NOT_ACCOUNT (ported from the sibling app's #167, QA's October triage, 10 Nov 2026; default off).
   "WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED",
   "RELATIVE_DAY_NOT_HISTORY_ENABLED",
@@ -1517,6 +1576,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "FUTURE_INCIDENT_DATE_ASK_ENABLED",
   // coding 6: FORMS_GUIDE (B#194 rebuilt; default off).
   "FORMS_GUIDE_ENABLED",
+  // SURNAME_PARTICLES (default off): in the list, as every chat flag.
+  "SURNAME_PARTICLES_ENABLED",
   // coding 5: B3 (QA's backlog, 10 Nov 2026; default off).
   "COPY_PASTE_CLAIM_HONEST_ENABLED",
   "COPY_PASTE_POINTS_TO_CARD_ENABLED",
@@ -2150,6 +2211,16 @@ export function dayWordTyposEnabled(): boolean {
  */
 export function typoReadingCopyEnabled(): boolean {
   return envFlag("TYPO_READING_COPY_ENABLED");
+}
+
+/**
+ * ACCOUNT_TYPOS_FIXED_ENABLED (QA, the sibling app's sanitation report, 10 Nov 2026 18:49Z; port from the sibling app; default off;
+ * same flag in both apps). "not doing th e10 minute sanitaion" went onto the card's Issue line word for word. On, the card
+ * shows the manager's words with obvious slips mended ("the 10-minute sanitation"; `forms/account-spelling.ts`). The stored
+ * messages and the record keep what was typed. Off, as before.
+ */
+export function accountTyposFixedEnabled(): boolean {
+  return envFlag("ACCOUNT_TYPOS_FIXED_ENABLED");
 }
 
 /**
@@ -3286,6 +3357,28 @@ export function policyTopicIntoFieldEnabled(): boolean {
 }
 
 /**
+ * WOVEN_DOCUMENT_KEEP_OUT_ENABLED (ported from the sibling app: QA, 10 Nov 2026, duplicate titles there that Pau
+ * wanted hidden; coding 5; same flag in both apps; default off). An administrator could keep out only a whole Woven
+ * audience, not one document. On: the Content view offers "Keep out" per document, stored beside the audience
+ * decisions (`document:<ref>`); every sync retires it if live and never ingests it while the choice stands; "Undo"
+ * removes the choice (`knowledge-sync/reconcile.ts`, `/api/admin/knowledge-sync/woven/documents`). Off, as before.
+ */
+export function wovenDocumentKeepOutEnabled(): boolean {
+  return envFlag("WOVEN_DOCUMENT_KEEP_OUT_ENABLED");
+}
+
+/**
+ * WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED (ported from the sibling app: QA, 10 Nov 2026, different Woven titles with
+ * identical text all indexed there; coding 5; same flag in both apps; default off). On: a Woven file whose extracted
+ * text matches another live document with a different title is not indexed; it fails with "Same file as <title>" and
+ * the sync lists it under Needs attention, not retried (`ingestion/pipeline.ts`, `knowledge-sync/sink.ts`,
+ * `engine.ts`). The first one indexed stays. Off, as before.
+ */
+export function wovenDuplicateContentHoldEnabled(): boolean {
+  return envFlag("WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED");
+}
+
+/**
  * WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED (ported from the sibling app: QA's October triage of its #167, 10 Nov 2026; coding 5;
  * same flag in both apps; default off). "write up <employee> for cell phone use" gave the Corrective Action card the
  * Issue "write up <employee> for cell phone use", the raw message: the request's verb and the employee's name stayed in.
@@ -3743,6 +3836,18 @@ export function titleOfTheEmployeeEnabled(): boolean {
 }
 
 /**
+ * APPROVER_TITLE_NOT_EMPLOYEE_ENABLED (ported from the sibling app; QA's r37 live check there, 12 Nov 2026; same flag in
+ * both apps; default off). "CA for <A>, probably termination once the DM approves" put District Manager on the card as
+ * the title the manager gave: "DM" there names who approves. On: a title the manager wrote only in a clause about who
+ * approves, signs off or is waited on is not the employee's; the card takes the roster's own position or none, and the
+ * reply's line about the title the manager gave goes (`forms/approver-title.ts`, `ai/title-of-the-employee.ts`). Off,
+ * as before.
+ */
+export function approverTitleNotEmployeeEnabled(): boolean {
+  return envFlag("APPROVER_TITLE_NOT_EMPLOYEE_ENABLED");
+}
+
+/**
  * ROSTER_NAME_IN_CANDIDATE_ENABLED (QA, 5 Nov 2026, R2; found in the sibling
  * app, same flag in both; default off). One employee's story that names their
  * district manager in passing ("When <employee> spoke with District manager
@@ -4061,6 +4166,20 @@ export function placeFromCueEnabled(): boolean {
  */
 export function titleEndsAtLineEnabled(): boolean {
   return envFlag("TITLE_ENDS_AT_LINE_ENABLED");
+}
+
+/**
+ * FULL_POSITION_TITLE_ENABLED (QA task A, 6 Nov 2026; default off). An exit
+ * form typed as lines with the position "Team Member Part Time" got the
+ * Position "Team Member": the title reader (`config/company/job-titles.ts`)
+ * reads the shorter title inside it. With this flag on, when the whole typed
+ * title (a line of its own, or a "Position: …" line) is one of the company's
+ * position names (`forms/staff-picker.ts`, `isCompanyPositionTitle`) and holds
+ * the title the card read, the card keeps the whole position
+ * (`ai/full-position-title.ts`). Off, as before.
+ */
+export function fullPositionTitleEnabled(): boolean {
+  return envFlag("FULL_POSITION_TITLE_ENABLED");
 }
 
 /**
@@ -4847,6 +4966,18 @@ export function madeAboutReaderAccountEnabled(): boolean {
 }
 
 /**
+ * MAKE_THAT_UPDATE_ACCOUNT_ENABLED (coding 6, 10 Nov 2026; default off; a manager's production wording relayed 5 Nov
+ * 2026, no fix flag until QA's audit of 10 Nov): on the open coaching draft, after her account, "i don't see the
+ * details updated in the draft card. Do i need to copy and paste it? or should it be automatically updating?" and
+ * then "make that update" wrote nothing: the reply before it printed nothing to add. On, that "make that update" is
+ * read by every reader of the open draft (Step B's patch reading included) as "make that update: <her latest account
+ * of the employee>" (`forms/form-content-turn.ts`). Off, as before.
+ */
+export function makeThatUpdateAccountEnabled(): boolean {
+  return envFlag("MAKE_THAT_UPDATE_ACCOUNT_ENABLED");
+}
+
+/**
  * MADE_ABOUT_REWRITE_FINISHES_ENABLED (ported from the sibling app: QA's live round-13 test there, 9 Nov 2026; default
  * off; same flag in both apps). On a saved Coaching draft, "make it about leaving the front desk unattended on 11/6/26"
  * ran the made-about revision (Details rewritten), then the reader's own edits were refused, the turn left the patch
@@ -4889,6 +5020,19 @@ export function madeAboutEmptyPatchAnswersSavedEnabled(): boolean {
  */
 export function addAlreadyOnFormSaysSoEnabled(): boolean {
   return envFlag("ADD_ALREADY_ON_FORM_SAYS_SO_ENABLED");
+}
+
+/**
+ * COACHING_OBSERVED_SAVED_ENABLED (coding 6, 10 Nov 2026; default off; QA's
+ * P12, live in both apps). "make me a coaching form for <name> not hitting
+ * October numbers" → Create saved Details of Coaching with no "Observed:", or
+ * an empty one. On: a coaching narrative about to be saved with text but no
+ * heading gets "Observed:" over it; one with no Observed text gets
+ * "Observed:" first, with the manager's own words. An Observed with text is
+ * left as it is. See `forms/coaching-observed-saved.ts`. Off, as before.
+ */
+export function coachingObservedSavedEnabled(): boolean {
+  return envFlag("COACHING_OBSERVED_SAVED_ENABLED");
 }
 
 /**
@@ -5062,6 +5206,19 @@ export function sameRequestOtherPersonEnabled(): boolean {
  */
 export function chatStageTimingsEnabled(): boolean {
   return envFlag("CHAT_STAGE_TIMINGS_ENABLED");
+}
+
+/**
+ * CHAT_PARALLEL_LOADS_ENABLED (ported from the sibling app; QA, 9 Nov 2026, port deferred until this app's stage timings;
+ * the owner, 29 Nov 2026; default off; same flag in both apps). The chat turn's reads that need nothing more of the turn
+ * (the few-shot examples, the cited-manual grounding, the Google-reviews block and the chat data block) start after the
+ * turn's last early return (a pinned rule document that refuses), and the two loads that write (recalled memory, the
+ * long-context summary) start right before the system prompt is built (nothing between there and their awaits can
+ * throw), instead of each being awaited one after another before the answer. Each is awaited where it was with the same
+ * inputs, so the prompt and the reply are the same (`ai/server-ask.ts`). Off, as before.
+ */
+export function chatParallelLoadsEnabled(): boolean {
+  return envFlag("CHAT_PARALLEL_LOADS_ENABLED");
 }
 
 /**
@@ -5321,6 +5478,16 @@ export function revisionArchivedNotOpenEnabled(): boolean {
  */
 export function formInputFidelityEnabled(): boolean {
   return envFlag("FORM_INPUT_FIDELITY_ENABLED");
+}
+
+/**
+ * SURNAME_PARTICLES_ENABLED (QA's audit item 17b, 10 Nov 2026; default off; same flag in both apps). A typed surname
+ * that opens with a particle was cut at it ("maria de la cruz" → "maria de"). On, a first name followed by particles
+ * ("de la", "van der", "von", …) and a surname word reads the whole surname (`forms/surname-particles.ts`, used by the
+ * protected `forms/proposal.ts` reader). Off, as before.
+ */
+export function surnameParticlesEnabled(): boolean {
+  return envFlag("SURNAME_PARTICLES_ENABLED");
 }
 
 /**
@@ -5631,6 +5798,17 @@ export function terminationIntakeEnabled(): boolean {
  */
 export function resentRequestIsYesEnabled(): boolean {
   return envFlag("RESENT_REQUEST_IS_YES_ENABLED");
+}
+
+/**
+ * PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED (coding 6, 12 Nov 2026; default off; QA, Gate-Bubbles-2 on
+ * INTENT_PAYROLL_MANAGER_ONLY). With INTENT_PAYROLL_MANAGER_ONLY on, "…showed up late on october 1, 2026. payroll $25."
+ * and "…payroll of 25.00 dollars" kept no payroll amount: the manager's amount reader read only "deduct(ion) $N" and
+ * "$N … deducted". On: "payroll $N", "payroll of N dollars", "payroll is $N", "payroll: $N" are the stated amount too
+ * (`forms/payroll-deduct-amount.ts`). Off, as before.
+ */
+export function payrollAmountAfterPayrollEnabled(): boolean {
+  return envFlag("PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED");
 }
 
 /**
@@ -6069,6 +6247,19 @@ export function agentLoopEnabled(): boolean {
 }
 
 /**
+ * THINKING_HEADROOM_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * The agent loop thinks (adaptive) inside each step's output allowance: 2,048 tokens on a standard turn. A step that
+ * spent all of it thinking ended "length" with nothing written and was asked again (about 25 s lost, most of the 50 s+
+ * tail). On, every loop call (a step, a step asked again, a hand-back) asks for its answer allowance plus
+ * LOOP_THINKING_HEADROOM_TOKENS, so thinking never uses up the room for the answer. How much the model may think is not
+ * changed (no budget, the same effort); only the ceiling is raised. The trace records each step's thinking tokens.
+ * Off, as before (the agent loop's `run.ts`).
+ */
+export function thinkingHeadroomEnabled(): boolean {
+  return envFlag("THINKING_HEADROOM_ENABLED");
+}
+
+/**
  * CURRENT_MANUAL_SCOPE_ENABLED (same name as the sibling app): after a match, keep the current JBA Policy Manual edition
  * and collapse identical sections (`knowledge/current-manual-scope.ts`). Off, the rows the database returned are used as
  * they are.
@@ -6083,6 +6274,20 @@ export function currentManualScopeEnabled(): boolean {
  */
 export function manualSectionDedupeEnabled(): boolean {
   return envFlag("MANUAL_SECTION_DEDUPE_ENABLED");
+}
+
+/**
+ * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * Independent reads on the agent-loop path run side by side instead of one after another: the turn's setup reads before
+ * the first model call (the chat's loop records, the open form as saved, the form library, the attached files; the
+ * policy manual already ran beside them), and the forms-on-file reader's two independent reads of the caller (forms
+ * visibility, HR approver). The card's on-file reads (prior actions, forms with HR, same-day forms, …) read that caller
+ * once per turn instead of once each (a failed read is never kept). The same reads with the same inputs, awaited where
+ * they were, so a failed read fails as before and the results are the same. Off, as before (the agent loop's `run.ts`
+ * and `tools.ts`, `forms/chat-form-records.ts`).
+ */
+export function parallelReadsEnabled(): boolean {
+  return envFlag("PARALLEL_READS_ENABLED");
 }
 
 /**
@@ -6114,6 +6319,29 @@ export function cardPersonThisRequestEnabled(): boolean {
  */
 export function formDateIsTodayEnabled(): boolean {
   return envFlag("FORM_DATE_IS_TODAY_ENABLED");
+}
+
+/**
+ * LATEST_INCIDENT_DATE (owner, 29 Nov 2026; port from the sibling app; default off; same flag in both apps): two or more
+ * incident dates are never a question. The card is dated with the latest of them ("today", "yesterday" and "last
+ * night" count), the reply says so in one line, and every date stays in the account. The incident's date still dates
+ * the form, so the same-incident and forms-with-HR checks are unchanged. With FORM_DATE_IS_TODAY on, that rule wins.
+ * See `forms/incident-dates.ts` latestIncidentDate and propose_form (`ai/agent-loop/tools.ts`). Off, as before.
+ */
+export function latestIncidentDateEnabled(): boolean {
+  return envFlag("LATEST_INCIDENT_DATE_ENABLED");
+}
+
+/**
+ * OPEN_FORMS_IN_CHAT (owner, 29 Nov 2026; port from the sibling app; default off; same flag in both apps). Every form
+ * created or opened in a chat stays on screen as its own live editor, but the loop was told only of the newest message's
+ * forms, and read_form / edit_form / open_form of an earlier one went through the forms-on-file privacy gates as if the
+ * manager had never opened it. On, the chat sends every form open in it (`openFormInstancesFor`); the loop is told of
+ * each (form, person, state), and reading or editing one of them is working on a form on screen. Each is still
+ * re-checked against the caller's own access. Off, as before.
+ */
+export function openFormsInChatEnabled(): boolean {
+  return envFlag("OPEN_FORMS_IN_CHAT_ENABLED");
 }
 
 /**
@@ -6184,4 +6412,80 @@ export function createFormButtonPicksFormEnabled(): boolean {
  */
 export function answerModeOnLoopEnabled(): boolean {
   return envFlag("ANSWER_MODE_ON_LOOP_ENABLED");
+}
+
+/**
+ * GENERAL_ADVICE (port from the sibling app; the owner, 28 Nov 2026, asked "Should the AI give clearly labelled general
+ * advice when company documents don't cover something? Never for policy, pay or legal.": "yes"; default off): when the
+ * company documents have nothing on a general management question ("how do I run a good team huddle?"), the agent loop
+ * and the chat may give short general advice under "General advice (not from <brand> documents):". Never on company
+ * policy, pay, wages, benefits, scheduling rules, discipline or Corrective Action levels, legal or HR-legal questions
+ * (those say it is not in the documents and point to HR or their manager), never mixed into a cited answer, never on a
+ * form card (`ai/general-advice.ts`). Off, as before: "not in the knowledge base".
+ */
+export function generalAdviceEnabled(): boolean {
+  return envFlag("GENERAL_ADVICE_ENABLED");
+}
+
+/**
+ * ONE_CARD_PER_INCIDENT_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026; default off; same flag in both
+ * apps). "coaching for <P> for closing duties on 11/24 and being late on 11/7 11/12", then "this is seperate": the loop
+ * called propose_form twice in one turn for the same person and form. A reply carries one card, so the second replaced
+ * the first, which was never shown, while the reply began "And here's …". On: a second card this turn for the same person
+ * and form whose account names none of the first card's dates (another incident, read from the two accounts' dates,
+ * never a word list) is refused; the first card stays, and the reply offers the other one next (`agent-loop/tools.ts`).
+ * A re-proposal of the same card is unchanged. Off, as before.
+ */
+export function oneCardPerIncidentEnabled(): boolean {
+  return envFlag("ONE_CARD_PER_INCIDENT_ENABLED");
+}
+
+/**
+ * SAME_INCIDENT_CREATOR_READ_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026; default off; same flag in
+ * both apps). propose_form's same-incident check reads the forms on file as the Forms Register does; Create's own gate
+ * reads them as the form's creator. For a role that may create a Coaching Form but not open the Forms Register (none in
+ * this app's saved permissions today; the sibling app's production has one), the check found nothing, made the card, and Create
+ * then refused it on the card with a question nothing could answer. On: the loop's check reads as Create does (the
+ * form's create permission and the same visibility), so the question is asked in the chat; a manager who may not open
+ * the Forms Register is asked only whether it is a separate incident, here and at Create (`forms/same-incident.ts`).
+ * Off, as before.
+ */
+export function sameIncidentCreatorReadEnabled(): boolean {
+  return envFlag("SAME_INCIDENT_CREATOR_READ_ENABLED");
+}
+
+/**
+ * FORM_NAME_CLOSE_SPELLING_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026; default off; same flag in
+ * both apps): "make me a coching document for <P>" was answered "There's no \"coching document\" form in the library". A
+ * word of a library form's own name typed one slip away reads as that word when the loop checks which form was asked
+ * for (`agent-loop/tools.ts` quoteNamesForm, the shared `forms/typo-match.ts` reader). Off, as before.
+ */
+export function formNameCloseSpellingEnabled(): boolean {
+  return envFlag("FORM_NAME_CLOSE_SPELLING_ENABLED");
+}
+
+/**
+ * OPEN_FORM_STATE_IN_LOOP_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026; default off; same flag in both apps): the
+ * manager finalized <P>'s 11/28 Coaching Form, and the loop went on saying "The Coaching Form for <P> above (dated
+ * 11/28) is still open — press Create", then "you already have an open Coaching Form draft … only one draft per
+ * person/form can be open at a time", and she merged two incidents onto one form. The loop's line named the open form
+ * only by its id. On: it says the saved form's form, person, date and state (finalized: nothing to create, a change goes
+ * on a revising draft; a draft: already created), read from the form, and that there is no one-draft-per-person rule
+ * (`agent-loop/prompt.ts` openFormStateLine). Off, as before.
+ */
+export function openFormStateInLoopEnabled(): boolean {
+  return envFlag("OPEN_FORM_STATE_IN_LOOP_ENABLED");
+}
+
+/**
+ * SEPARATED_CARD_KEEPS_DATE_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026; default off; same flag in both apps): "make a
+ * seperate incident" rebuilt <P>'s closing-duties card, whose account says 11/24 and whose earlier card in this chat was
+ * dated 11/24, with no date: the turn's own words give none, so it said "Dated today — tell me if it was another day."
+ * On: an incident card the model left undated, whose account states exactly one date that the manager typed in this
+ * chat and that this person's earlier card in this chat carried (the server's card record), keeps that date. A date the
+ * manager gives now, or several dates, are unchanged; with FORM_DATE_IS_TODAY on the form is dated today by design.
+ * Off, as before.
+ */
+export function separatedCardKeepsDateEnabled(): boolean {
+  return envFlag("SEPARATED_CARD_KEEPS_DATE_ENABLED");
 }

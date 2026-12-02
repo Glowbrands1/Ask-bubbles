@@ -37,6 +37,7 @@ import { NOT_A_NAME, NOT_A_TYPED_NAME, TYPED_NAME_WORD } from "./name-words";
 import { asksForTeamCoaching } from "./team-subject";
 import { leadingTitleLength } from "./title-before-name";
 import { EXIT_TEMPLATE_KEY } from "./exit-library";
+import { isTerminationLetter } from "./termination-letter";
 import { canonicalWarningWording, editDistance } from "./warning-wording";
 // No cycle: `warning-level.ts` reaches nothing that imports this module (see `warning-wording.ts`).
 import { statedWarningLevel } from "./warning-level";
@@ -1743,7 +1744,6 @@ function pastedLead(text: string): string | null {
   if (rest.length < 80 || !rest.includes("\n") || !PASTED_LIST.test(rest)) return null;
   return lead[1]!;
 }
-const TERMINATION_LETTER = /\byour\s+employment\b[^.?!\n]{0,80}?\b(?:is|has\s+been|will\s+be|was)\s+(?:hereby\s+)?(?:terminated|ended)\b/i;
 
 export function detectTemplateIntent(rawQuestion: string): TemplateIntent {
   if (pastedFormNameNotRequestEnabled()) {
@@ -1808,7 +1808,7 @@ function readTemplateIntent(rawQuestion: string): TemplateIntent {
    * Form, as "exit form for <C>, terminated 11/10/26" is. Only the letter's own sentence — "your employment … is / has
    * been / will be terminated / ended" — never a question about terminating.
    */
-  if (terminationIntakeEnabled() && !question.trim().endsWith("?") && TERMINATION_LETTER.test(question)) {
+  if (terminationIntakeEnabled() && isTerminationLetter(question)) {
     return { kind: "explicit", templateKey: EXIT_TEMPLATE_KEY };
   }
 

@@ -8,7 +8,7 @@ import { useAppStore } from "@/lib/store/app-store";
 import { activityNowIso } from "@/lib/utils/date";
 import { createId } from "@/lib/utils/id";
 import { authorFromSession } from "@/lib/chat/message-author";
-import { activeFormCandidates, activeFormInstanceFor, continuationFor } from "@/lib/forms/proposal-continuation";
+import { activeFormCandidates, activeFormInstanceFor, continuationFor, openFormInstancesFor } from "@/lib/forms/proposal-continuation";
 import { conversationRatingTarget } from "@/lib/feedback/conversation";
 import type { ActivitySurface } from "@/lib/analytics/taxonomy";
 import type { ChatReportContext } from "@/lib/reporting/report-context";
@@ -136,7 +136,11 @@ export function useInlineAsk({ reportContext, onActiveChange, surface }: InlineA
   const ratingTarget = useMemo(() => conversationRatingTarget(thread), [thread]);
 
   const send = useCallback(
-    async (rawText: string) => {
+    async (
+      rawText: string,
+      /* VOICE_INPUT_ENABLED: the text came from the mic (recorded on the trace only). */
+      voice: { inputMode?: "voice"; voiceTraceId?: string; voiceEdited?: boolean } = {},
+    ) => {
       const text = rawText.trim();
       if (!text || busy) return;
 
@@ -214,6 +218,7 @@ export function useInlineAsk({ reportContext, onActiveChange, surface }: InlineA
            * yesterday" can correct it. Revalidated server-side.
            */
           activeFormInstanceId: activeFormInstanceFor(history, text),
+          openFormInstanceIds: openFormInstancesFor(history),
           /*
            * SEVERAL FORMS FROM ONE MESSAGE, and this turn names neither: their
            * ids, so a correction is answered with "which one?" rather than
@@ -228,6 +233,7 @@ export function useInlineAsk({ reportContext, onActiveChange, surface }: InlineA
           reportContext: reportContext ?? null,
           /* Reporting only — see `AskRequest.surface`. */
           surface,
+          ...voice,
           /*
            * NO `todayIso`. The route fills the date from its own clock — the
            * browser used to send the frozen anchor and the route preferred it,
@@ -257,6 +263,7 @@ export function useInlineAsk({ reportContext, onActiveChange, surface }: InlineA
             coverage: response.coverage ?? "not_applicable",
             followUpSuggestions: response.followUpSuggestions,
             formProposal: response.formProposal,
+            reminderProposal: response.reminderProposal,
             ...(response.formProposals && response.formProposals.length > 1
               ? { formProposals: response.formProposals }
               : {}),

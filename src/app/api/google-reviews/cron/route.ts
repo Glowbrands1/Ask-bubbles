@@ -8,6 +8,8 @@ import {
   readGoogleReviewsConfig,
 } from "@/lib/google-reviews/config";
 import { CRON_REQUESTER, outcomeHttpStatus, runGoogleReviewsSync } from "@/lib/google-reviews/sync";
+import { notifyOps } from "@/lib/ops/alerts";
+import { cronThrewAlert, googleReviewsRunAlert } from "@/lib/ops/cron-alerts";
 
 /**
  * GET /api/google-reviews/cron — the scheduled Google Reviews refresh.
@@ -65,6 +67,15 @@ export async function GET(request: Request) {
     return NextResponse.json({ status: "schedule_disabled", reason: `${GOOGLE_REVIEWS_SCHEDULE_ENABLED_ENV} is not on, so the scheduled sync starts nothing. Manual runs are unaffected.` });
   }
 
-  const outcome = await runGoogleReviewsSync({ requestedBy: CRON_REQUESTER, config });
+  let outcome;
+  try {
+    outcome = await runGoogleReviewsSync({ requestedBy: CRON_REQUESTER, config });
+  } catch (error) {
+    await notifyOps(cronThrewAlert("google_reviews", error));
+    throw error;
+  }
+  /* A failed, expired or partial run tells the owner before a manager notices stale reviews (audit, 29 Nov 2026). */
+  const alert = googleReviewsRunAlert(outcome);
+  if (alert) await notifyOps(alert);
   return NextResponse.json(outcome, { status: outcomeHttpStatus(outcome) });
 }

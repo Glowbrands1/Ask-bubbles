@@ -13,6 +13,8 @@ import { CLAUDE_MAX_TOKENS, RETRIEVAL } from "@/lib/config/models";
 import { MissingConfigurationError, liveReadiness } from "@/lib/config/server-env";
 import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
 import { asksOnlyAboutFormsOnFile, isFormListQuestion, isFormRangeQuestion, isFormRecordsQuestion, loadFormRecords } from "@/lib/forms/chat-form-records";
+import { asksHistoryFirstAdvice } from "@/lib/ai/coaching-how-to";
+import { extractEmployeeNames } from "@/lib/forms/proposal";
 import { namesAPerson } from "@/lib/forms/names-a-person";
 import { priorFormsReadingForChat } from "@/lib/forms/prior-forms";
 import { answersFormClarification } from "@/lib/forms/form-clarification";
@@ -46,6 +48,7 @@ import { resolveScopeFor } from "@/lib/reporting/scope/server";
 import type { SourceCitation } from "@/types";
 
 import { markStage } from "./chat-stage-timings";
+import { held } from "./held-promise";
 import { callClaude } from "./call-claude";
 import { glossaryBlock } from "./glossary";
 import { loadChatDataBlock } from "./chat-data-tools";
@@ -65,6 +68,7 @@ import { chatTraceDraft, updateChatTrace } from "./chat-trace-store";
 import {
   chatDataToolsEnabled,
   chatMemoryEnabled,
+  chatParallelLoadsEnabled,
   chatStyleRulesEnabled,
   chatTraceEnabled,
   statedPlanStepsEnabled,
@@ -100,6 +104,7 @@ import {
   coachingCardPolicyEnabled,
   outOfDateIsTheProposalEnabled,
   policyPageOnCardEnabled,
+  generalAdviceEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { gateTexts, searchWithPlan } from "./continuation";
 import { fieldsFromManagerText, mergeConfirmed, retainFieldsInReply } from "./form-field-state";
@@ -118,6 +123,7 @@ import { priorCoachingManagerText } from "./prior-coaching-denial";
 import { rewriteRetrievalQuery } from "./query-rewrite-claude";
 import { followUpOwnQuery } from "./query-rewrite";
 import { matchHybridKnowledge } from "@/lib/knowledge/hybrid-match";
+import { readRowsForBrand } from "@/lib/knowledge/brand-rows";
 import { matchRecallKnowledge } from "@/lib/knowledge/recall-match";
 import { withCardPolicyQuoted, withMappedPolicy } from "./violation-policy";
 import type { RemapManual } from "./remap-incident";
@@ -152,8 +158,10 @@ import {
   extractUsedMarkers,
   stripMarkers,
   isCoachingFrameworkTitle,
+  withGeneralAdviceRule,
   type GroundingChunk,
 } from "./prompts";
+import { ASKS_FOR_WRITING, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "./general-advice";
 import { retrievalPlanFor } from "./retrieval-query";
 import { earlierAnsweredTurn, isReformatTurn, keepEarlierSources } from "./reformat-turn";
 import { slotOnlyRetrievalTopic } from "./slot-only-turn";
@@ -184,6 +192,7 @@ import { withManagerStatedTitle } from "./manager-title";
 import { withReplyMatchesCard } from "./reply-matches-card";
 import { withStarterFollowUp } from "./starter-follow-up";
 import { withTitleOfTheEmployee } from "./title-of-the-employee";
+import { withFullPositionTitle } from "./full-position-title";
 import { withUnderPerformanceExplained } from "./under-performance-explained";
 import { withProposalEditRules } from "./proposal-edit-rules";
 import { cardTurnQuestion, takeOffStaysCard } from "./take-off-stays-card";
@@ -261,10 +270,12 @@ export async function answerQuestion(
   if (aboutTheCard) return aboutTheCard.card ?? aboutTheCard.answer(await answerQuestion({ ...asked, question: aboutTheCard.from }, actor, memory));
   // TITLE_OF_THE_EMPLOYEE_ENABLED: a title the manager attached to another named person is never the card's Position (`ai/title-of-the-employee.ts`).
   // UNDER_PERFORMANCE_EXPLAINED_ENABLED: Under Performance asked for, the Standards of Conduct cited: the reply says why (`ai/under-performance-explained.ts`).
-  const answered = withUnderPerformanceExplained(
+  const titled = withUnderPerformanceExplained(
     await withTitleOfTheEmployee(await answerQuestionAnyPath(asked, actor, memory), asked, () => loadRosterQuiet(actor)),
     asked,
   );
+  // FULL_POSITION_TITLE_ENABLED: a whole typed company position ("Team Member Part Time") is the card's Position, not the shorter title inside it (`ai/full-position-title.ts`).
+  const answered = withFullPositionTitle(titled, asked);
   // CARRIED_PERSON_NOTICE_ENABLED: a card whose person the manager last named before their last six turns says so (`ai/carried-person-notice.ts`).
   const noticed = withCarriedPersonNotice(answered, asked);
   // FORM_NAME_FROM_ROSTER_ENABLED, last: only roster people are the employee or a choice (`forms/roster-only-names.ts`).
@@ -872,6 +883,11 @@ async function answerQuestionCore(
   const readsFormRecords =
     listsForms ||
     pastFormsFirst ||
+    /*
+     * Port of the sibling app (the owner, 28 Nov 2026): coaching or corrective-action advice that names an employee
+     * starts from their forms on file (`coaching-how-to.ts`, HISTORY_FIRST_LINE), so it reads them as a question does.
+     */
+    (asksHistoryFirstAdvice(request.question, request.history) && extractEmployeeNames(request.question).length > 0) ||
     ((isFormRecordsQuestion(request.question) ||
       (formsOnFileDateRangeEnabled() && isFormRangeQuestion(request.question, request.context.todayIso))) &&
       (!crossChatGuard || asksAboutRecords(request.question) || refersBack(request.question, request.history)));
@@ -983,12 +999,15 @@ async function answerQuestionCore(
 
   let rows: MatchedChunkRow[];
   try {
-    const search = (query: string) =>
-      retrievalRecallEnabled()
-        ? matchRecallKnowledge({ query, scopeId: request.scopeId, limit })
-        : hybridSearchEnabled()
-          ? matchHybridKnowledge({ query, scopeId: request.scopeId, limit })
-          : knowledge.match({ query, scopeId: request.scopeId, limit });
+    /* K1 port: the shared manual's rows reach the answer as this company reads them, on every retriever (`brand-rows.ts`). */
+    const search = async (query: string) =>
+      readRowsForBrand(
+        await (retrievalRecallEnabled()
+          ? matchRecallKnowledge({ query, scopeId: request.scopeId, limit })
+          : hybridSearchEnabled()
+            ? matchHybridKnowledge({ query, scopeId: request.scopeId, limit })
+            : knowledge.match({ query, scopeId: request.scopeId, limit })),
+      );
     markStage("retrieval");
     rows = await searchWithPlan(plan, search, limit);
     /*
@@ -1057,6 +1076,17 @@ async function answerQuestionCore(
       coverage: "insufficient",
     };
   }
+
+  /*
+   * CHAT_PARALLEL_LOADS_ENABLED (ported from the sibling app; QA, 9 Nov 2026; the owner, 29 Nov 2026): the reads below
+   * that need nothing more of the turn start here, after its last early return (the pinned rule document that refuses,
+   * above; the direct lookup and a failed search return or throw before it), so every read started is awaited on this
+   * turn and a turn that stops earlier makes none it would not have made. They run alongside the full-manual plan, the
+   * briefing, the summaries and the system prompt instead of one after another before the answer. Each is awaited where
+   * it was, with the same inputs, so the prompt is the same. The two that write (recalled memory, the long-context
+   * summary) start just before the system prompt is built (`turnWrites`).
+   */
+  const reads = chatParallelLoadsEnabled() ? turnReads({ request, actor, knowledge }) : null;
 
   const pinned: RoleGrounding[] = pinnedResults.flatMap(({ result }) =>
     result.ok ? [result.grounding] : [],
@@ -1161,7 +1191,7 @@ async function answerQuestionCore(
    */
   markStage("google_reviews");
   const reviewBlock = googleReviewsInChatEnabled()
-    ? await loadGoogleReviewsChatBlock({ question: request.question, role: actor.role, scope: actor.scope })
+    ? await (reads?.reviews ?? loadGoogleReviewsChatBlock({ question: request.question, role: actor.role, scope: actor.scope }))
     : null;
 
   /*
@@ -1174,6 +1204,11 @@ async function answerQuestionCore(
   const settledSummaries = await summariesPromise;
   const personMemory = await memoryPromise;
   const formRecords = await formRecordsPromise;
+  /*
+   * CHAT_PARALLEL_LOADS_ENABLED: the two loads that write start here, where nothing between their start and their
+   * awaits can throw, and after everything that reads the conversation's memory (`memoryPromise`, above).
+   */
+  const writes = reads ? turnWrites({ request, actor }) : null;
   const formInventoryBlock = settledSummaries.ok
     ? buildFormInventoryBlock(buildFormInventory(settledSummaries.rows, actor))
     : null;
@@ -1184,7 +1219,14 @@ async function answerQuestionCore(
     .map((entry) => entry.documentTitle);
 
   markStage("system_prompt");
-  const system = buildSystemPrompt({
+  /*
+   * GENERAL_ADVICE_ENABLED (port from the sibling app; the owner, 28 Nov 2026): labelled general advice when the
+   * documents have nothing, never on a restricted topic (read from the manager's words this turn and the message
+   * before). Off, the prompt is unchanged.
+   */
+  const generalAdvice = generalAdviceEnabled();
+  const adviceWords = [[...request.history].reverse().find((turn) => turn.role === "user")?.content ?? "", request.question].map((part) => String(part)).join("\n");
+  const builtSystem = buildSystemPrompt({
     assistantName: ACTIVE_BRAND.assistantName,
     brandName: ACTIVE_BRAND.brandName,
     productName: ACTIVE_BRAND.productName,
@@ -1219,8 +1261,8 @@ async function answerQuestionCore(
     openForm: request.openForm ?? null,
     styleRules: chatStyleRulesEnabled(),
     priorCoachingOptional: priorCoachingOptionalEnabled(),
-    recalledMemory: await recalledMemoryBlock(request, actor),
-    fewShotExamples: await loadFewShotBlock(request.question),
+    recalledMemory: await (writes?.recalled ?? recalledMemoryBlock(request, actor)),
+    fewShotExamples: await (reads?.fewShot ?? loadFewShotBlock(request.question)),
     typedName: typedNameEnabled(),
     policyCitation: policyCitationEnabled(),
     printedPageOnly: printedPageOnlyEnabled(),
@@ -1236,24 +1278,28 @@ async function answerQuestionCore(
       : {}),
   });
 
+  const system = generalAdvice ? withGeneralAdviceRule(builtSystem, ACTIVE_BRAND.brandName, restrictedTopic(adviceWords, ACTIVE_BRAND.brandName)) : builtSystem;
+
   markStage("long_context");
   const longContext = longContextEnabled()
-    ? await prepareLongContext({
-        history: request.history,
-        userId: actor.subject ?? null,
-        conversationId: request.conversationId ?? null,
-      })
+    ? await (writes?.longContext ??
+        prepareLongContext({
+          history: request.history,
+          userId: actor.subject ?? null,
+          conversationId: request.conversationId ?? null,
+        }))
     : null;
   markStage("chat_data");
-  const dataAddition = await loadChatDataBlock({
-    enabled: chatDataToolsEnabled(),
-    question: request.question,
-    role: actor.role,
-    breakdown: reportBreakdownEnabled(),
-    reviewsHandled: reviewBlock !== null,
-  });
+  const dataAddition = await (reads?.data ??
+    loadChatDataBlock({
+      enabled: chatDataToolsEnabled(),
+      question: request.question,
+      role: actor.role,
+      breakdown: reportBreakdownEnabled(),
+      reviewsHandled: reviewBlock !== null,
+    }));
   markStage("cited_grounding");
-  const pinnedPolicy = await citedManualGrounding(request, knowledge);
+  const pinnedPolicy = await (reads?.cited ?? citedManualGrounding(request, knowledge));
   const supplementalChunks = grounding;
   const supplementalText =
     useManual && supplementalChunks.length > 0
@@ -1289,8 +1335,14 @@ async function answerQuestionCore(
   });
   const reportData =
     [briefing?.text ?? null, reviewBlock?.text ?? null, deletionsBlock, dataAddition.data].filter((part) => part && part.length > 0).join("\n\n") || null;
+  // The files attached to this question (the composer's attach button), read for the model: `lib/chat/attachments.server.ts`.
+  const attachedFiles = request.attachments && request.attachments.length > 0 ? await import("@/lib/chat/attachments.server") : null;
+  const attachedRead = attachedFiles ? await attachedFiles.readAttachments(request.attachments) : [];
   const claudeBase = {
     system,
+    ...(attachedFiles && attachedRead.length > 0
+      ? { attachments: [...attachedFiles.attachmentAnthropicBlocks(attachedRead), { type: "text" as const, text: attachedFiles.attachmentsLead(attachedRead) }] }
+      : {}),
     reportData,
     formsLibrary: formInventoryBlock,
     verifiedRecords: entities.block,
@@ -1510,7 +1562,40 @@ async function answerQuestionCore(
     question: request.question,
     history: request.history,
     attachedDocumentIds: request.attachedDocumentIds,
+    attachments: request.attachments,
   }).content;
+  /*
+   * GENERAL_ADVICE_ENABLED: the answer's general advice settled by code, as the agent loop's after its hand-back
+   * (`general-advice.ts`): a label on a restricted topic or beside a source card is cut (a restricted topic says "not in
+   * the documents" and HR or their manager), and uncited general advice on a turn with no other data gets the label.
+   */
+  if (generalAdvice) {
+    const verdict = generalAdviceVerdict({
+      reply: content,
+      words: adviceWords,
+      brand: ACTIVE_BRAND.brandName,
+      formTurn: Boolean(request.openForm),
+      sourceTitles: citations.map((citation) => citation.documentTitle),
+      cited: citations.length > 0,
+      searchedOnly: (briefing?.present.length ?? 0) === 0 && formRecords === null && reviewBlock?.figures !== true && !dataAddition.data && !(request.attachments?.length),
+      drafting: ASKS_FOR_WRITING.test(request.question),
+    });
+    content = settledGeneralAdvice(content, verdict, ACTIVE_BRAND.brandName);
+    /*
+     * The owner, 28 Nov 2026 ("ok good" to the same rule for the older chat's unlabelled "as a general approach…"
+     * lines): unlabelled general practice is cut from an answer with source cards, a restricted topic or a form turn
+     * (the cited text and the closing form offer stay), and labelled in an answer that cites nothing (`general-advice.ts`).
+     */
+    content = settledGeneralPractice({
+      reply: content,
+      words: adviceWords,
+      brand: ACTIVE_BRAND.brandName,
+      formTurn: Boolean(request.openForm),
+      sourceTitles: citations.map((citation) => citation.documentTitle),
+      cited: citations.length > 0,
+      drafting: ASKS_FOR_WRITING.test(request.question),
+    });
+  }
   // CA_SALES_POLICY_ENABLED: the Corrective Action offer is added at the turn's one exit (`answerQuestion`, `withCaOffer`).
   return {
     content,
@@ -1809,6 +1894,55 @@ async function loadRosterQuiet(actor: ChatActor) {
   } catch {
     return [];
   }
+}
+
+/**
+ * CHAT_PARALLEL_LOADS_ENABLED: the turn's reads that need nothing more of the turn, started together. The same calls,
+ * with the same inputs, as where they are awaited (`answerQuestionCore`); a rejection is held until that await
+ * (`held-promise.ts`). The chat data block still waits for the Google-reviews block, whose result it reads.
+ */
+function turnReads(input: {
+  readonly request: AskRequest;
+  readonly actor: ChatActor;
+  readonly knowledge: Parameters<typeof citedManualGrounding>[1];
+}) {
+  const { request, actor } = input;
+  const reviews = googleReviewsInChatEnabled()
+    ? held(loadGoogleReviewsChatBlock({ question: request.question, role: actor.role, scope: actor.scope }))
+    : Promise.resolve(null);
+  return {
+    reviews,
+    fewShot: held(loadFewShotBlock(request.question)),
+    data: held(
+      reviews.then((reviewBlock) =>
+        loadChatDataBlock({
+          enabled: chatDataToolsEnabled(),
+          question: request.question,
+          role: actor.role,
+          breakdown: reportBreakdownEnabled(),
+          reviewsHandled: reviewBlock !== null,
+        }),
+      ),
+    ),
+    cited: held(citedManualGrounding(request, input.knowledge)),
+  };
+}
+
+/** CHAT_PARALLEL_LOADS_ENABLED: the two loads that write (recalled memory, the long-context summary), started just before the system prompt. */
+function turnWrites(input: { readonly request: AskRequest; readonly actor: ChatActor }) {
+  const { request, actor } = input;
+  return {
+    recalled: held(recalledMemoryBlock(request, actor)),
+    longContext: longContextEnabled()
+      ? held(
+          prepareLongContext({
+            history: request.history,
+            userId: actor.subject ?? null,
+            conversationId: request.conversationId ?? null,
+          }),
+        )
+      : null,
+  };
 }
 
 async function recalledMemoryBlock(request: AskRequest, actor: ChatActor): Promise<string | null> {

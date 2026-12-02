@@ -63,6 +63,11 @@ const APPLIED = ALL_MIGRATIONS.slice(0, ALL_MIGRATIONS.indexOf(LAST_FEEDBACK_MIG
  *   20261123003000  `activity_unified` leaves out a form still with HR (owner, 23 Nov 2026: "make sure ... people
  *                   dont see what a certain person created"). Reads `form_instances.hr_approval_state`, added by
  *                   20261123002000_forms_hr_approval (text, checked against the four states there).
+ *   20261128001000  five more activity features and categories (L10, Forms Register, AI Training, Google Reviews,
+ *                   Calendar; port from Ask Sunny, 28 Nov 2026). Reads nothing skipped.
+ *   20261128001100  `app_usage_days`, and `activity_unified` counting it plus Forms Register actions, AI Training
+ *                   submissions and Calendar reminders. Reads `ai_training_submissions` (20261118001000_ai_training)
+ *                   and `calendar_reminders` (20261127001000_calendar), stood in with the columns the view reads.
  */
 const LATER_ANALYTICS_MIGRATIONS: readonly { name: string; standIn: string }[] = [
   {
@@ -70,6 +75,18 @@ const LATER_ANALYTICS_MIGRATIONS: readonly { name: string; standIn: string }[] =
     standIn: `alter table public.form_instances add column hr_approval_state text
       check (hr_approval_state in ('pending', 'changes_requested', 'rejected', 'approved'));`,
   },
+  { name: "20261128001000_activity_app_areas", standIn: "" },
+  {
+    name: "20261128001100_app_usage_days",
+    standIn: `create table public.ai_training_submissions (
+        id uuid primary key default gen_random_uuid(), user_subject text not null, created_at timestamptz not null default now());
+      create table public.calendar_reminders (
+        id uuid primary key default gen_random_uuid(), owner_subject text not null, created_at timestamptz not null default now());`,
+  },  /*
+   *   20261130001000  `analytics_hidden_users`, and leader_directory, activity_attributed and feedback_attributed
+   *                   skipping its accounts (Pau, 30 Nov 2026: "hide my name and my test"). Reads nothing skipped.
+   */
+  { name: "20261130001000_analytics_hidden_users", standIn: "" },
 ];
 
 /** Supabase platform objects the earlier migrations reach for. */
@@ -456,6 +473,32 @@ describe("Admin → Analytics counts a form only once HR has approved it", () =>
     }
     await harness.db.query(`update public.form_instances set hr_approval_state = 'approved' where id = '7b1d0c4e-1f2a-4b3c-8d4e-5f6a7b8c9d01'`);
     expect(await forms()).toBe(before + 2);
+  });
+});
+
+describe("Admin → Analytics leaves out hidden accounts (Pau, 30 Nov 2026: \"hide my name and my test\")", () => {
+  it("drops a hidden account from the roster, its activity and its ratings, and brings it all back when unhidden", async () => {
+    const count = async (sql: string, params: unknown[] = []) =>
+      (await harness.db.query<{ n: number }>(sql, params)).rows[0]!.n;
+    const roster = () => count(`select count(*)::int as n from public.leader_directory where user_id = $1`, [PEOPLE.admin.id]);
+    const activity = () => count(`select count(*)::int as n from public.activity_attributed where actor_user_id = $1`, [PEOPLE.admin.id]);
+    const ratings = () => count(`select count(*)::int as n from public.feedback_attributed where user_id = $1`, [PEOPLE.admin.id]);
+
+    const before = { roster: await roster(), activity: await activity(), ratings: await ratings() };
+    expect(before.roster).toBe(1);
+    expect(before.activity).toBeGreaterThan(0);
+    expect(before.ratings).toBeGreaterThan(0);
+
+    await harness.db.query(`insert into public.analytics_hidden_users (user_id, reason) values ($1, 'test account')`, [PEOPLE.admin.id]);
+    expect(await roster()).toBe(0);
+    expect(await activity()).toBe(0);
+    expect(await ratings()).toBe(0);
+    // Nothing is deleted: the account and its ratings are still there.
+    expect(await count(`select count(*)::int as n from public.app_users where id = $1`, [PEOPLE.admin.id])).toBe(1);
+    expect(await count(`select count(*)::int as n from public.assistant_feedback where user_id = $1`, [PEOPLE.admin.id])).toBe(before.ratings);
+
+    await harness.db.query(`delete from public.analytics_hidden_users where user_id = $1`, [PEOPLE.admin.id]);
+    expect({ roster: await roster(), activity: await activity(), ratings: await ratings() }).toEqual(before);
   });
 });
 

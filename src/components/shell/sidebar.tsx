@@ -11,7 +11,10 @@ import { useSession } from "@/lib/session/session-context";
 import { cn } from "@/lib/utils/cn";
 import { GlobalSearch } from "./global-search";
 import { AppSwitcher } from "./app-switcher";
-import { NAV_SECTIONS, isActivePath } from "./navigation";
+import { isActivePath, visibleNavSections } from "./navigation";
+import { useWhatsNewVisible } from "@/features/whats-new/whats-new-access";
+import { useWhatsNewUnseen } from "@/features/whats-new/whats-new-seen";
+import { whatsNewFor } from "@/config/whats-new";
 import { UserMenu } from "./user-menu";
 import { NotificationBell } from "@/features/notifications/notification-bell";
 import type { BellData } from "@/lib/notifications/types";
@@ -51,7 +54,7 @@ export function SidebarNav({
   bell?: BellData | null;
 }) {
   const pathname = usePathname();
-  const { can, isAdmin, role } = useSession();
+  const { can, isAdmin, role, user } = useSession();
   /* The brand mark goes where this role starts, which is not Home for every role. */
   const homeHref = defaultLandingForRole(role);
 
@@ -61,20 +64,11 @@ export function SidebarNav({
    * demo's role switcher previews exactly what each role will see. The rail is
    * not the boundary — the page guards and the API are.
    */
-  const sections = NAV_SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.filter((item) => {
-      if (section.admin && !isAdmin) return false;
-      /*
-       * Checked ALONGSIDE the section flag and BEFORE the demo bypass, for the
-       * same reason: who administers the platform is a fixed decision rather
-       * than a guess the preview is standing down on.
-       */
-      if (item.adminOnly && !isAdmin) return false;
-      if (!item.permission) return true;
-      return can(item.permission);
-    }),
-  })).filter((section) => section.items.length > 0);
+  const whatsNewVisible = useWhatsNewVisible();
+  // The newest What's New entry this person may see; the entry wiggles with a "New" dot until they open the page.
+  const whatsNewLatest = whatsNewVisible ? (whatsNewFor(role, (_role, permission) => can(permission))[0]?.date ?? null) : null;
+  const whatsNewUnseen = useWhatsNewUnseen(user?.id ?? "", whatsNewLatest, pathname === "/whats-new");
+  const sections = visibleNavSections({ can, isAdmin, whatsNewVisible });
   if (meetingTabs.length > 0) {
     const meetings = { id: "meetings", label: "Meetings", items: meetingTabs.map((t) => ({ label: t.label, href: t.href, icon: CalendarCheck })) };
     const after = sections.findIndex((s) => s.id === "assistant");
@@ -149,6 +143,8 @@ export function SidebarNav({
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "group relative flex items-center gap-3 rounded-[var(--radius-sm)] text-[14px] transition-colors",
+                      item.whatsNew && "whats-new-glitter",
+                      item.whatsNew && whatsNewUnseen && "whats-new-shake",
                       isCollapsed ? "justify-center px-0 py-2.5" : "px-3 py-[9px]",
                       /*
                        * THE CURRENT PAGE IS THE TOKYO GREEN PILL with Charcoal
@@ -168,6 +164,8 @@ export function SidebarNav({
                       )}
                       aria-hidden
                     />
+                    {/* The third glitter sparkle (`.whats-new-glitter` in globals.css; the owner, 28 Nov 2026). */}
+                    {item.whatsNew ? <span aria-hidden className="whats-new-glitter-third" /> : null}
                     {!isCollapsed ? (
                       <span className="truncate">{item.label}</span>
                     ) : (
@@ -196,6 +194,16 @@ export function SidebarNav({
                       >
                         {overdueFollowUps}
                         <span className="sr-only"> overdue follow-ups</span>
+                      </span>
+                    ) : null}
+                    {item.whatsNew && whatsNewUnseen ? (
+                      <span
+                        className={cn(
+                          "whats-new-dot shrink-0 rounded-full bg-followup-attention text-[9px] font-black tracking-wide text-followup-attention-foreground uppercase",
+                          isCollapsed ? "absolute top-1.5 right-1.5 size-2" : "ml-auto px-1.5 py-0.5 leading-none",
+                        )}
+                      >
+                        {isCollapsed ? <span className="sr-only">New updates</span> : <>New<span className="sr-only"> updates</span></>}
                       </span>
                     ) : null}
                     {!isCollapsed && section.admin ? (

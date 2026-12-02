@@ -233,6 +233,29 @@ describe("provisioning", () => {
   });
 });
 
+/*
+ * Pau, 28 Nov 2026: "Ok duplicate check". A manager had an account under a personal email; Woven has the work email,
+ * so the sync would have created a second one. Invented people.
+ */
+describe("an unlinked account with the same name holds the create", () => {
+  it("same name under another email → FLAG_SAME_NAME_ACCOUNT, nothing created (case, spacing and accents ignored)", () => {
+    const lm = employee({ name: "Marisol Quenby", emailAddress: "marisol.quenby@work.example" });
+    const accent = employee({ name: "José Arland", emailAddress: "jose.arland@work.example" });
+    const rows = plan([lm, accent], [account({ email: "marisolq@personal.example", displayName: "  marisol  QUENBY " }), account({ email: "ja@personal.example", displayName: "Jose Arland" })]);
+    expect(rowOf(rows, lm).actions).toEqual(["FLAG_SAME_NAME_ACCOUNT"]);
+    expect(rowOf(rows, lm).reasons).toContain("account_with_same_name_exists");
+    expect(rowOf(rows, accent).actions).toEqual(["FLAG_SAME_NAME_ACCOUNT"]);
+    expect(mutating(rows)).toEqual([]);
+  });
+
+  it("a same-name account linked to someone else, or disabled, does not hold the create", () => {
+    const other = employee({ name: "Taryn Welde" });
+    const e = employee({ name: "Taryn Welde", emailAddress: "taryn.new@work.example" });
+    const rows = plan([other, e], [linkedTo(other, { displayName: "Taryn Welde" }), account({ displayName: "Taryn Welde", status: "disabled" })]);
+    expect(rowOf(rows, e).actions).toEqual(["CREATE_USER"]);
+  });
+});
+
 describe("identity and linking", () => {
   it("19. an existing manually-created account with the same email → FLAG_LINK_REVIEW, no new account, nothing changed", () => {
     const e = employee({ emailAddress: "manager@gmail.com", primaryWovenLocationId: LOC.liberty });
@@ -455,6 +478,147 @@ describe("termination", () => {
   });
 });
 
+/*
+ * Owner, 28 Nov 2026: "make this automatic for both sunny and bubble". In
+ * production an assistant manager terminated in Woven on 26 Oct still had an
+ * active account that was never linked (its email matches the Woven record).
+ * The sibling links such an account by email while the person is Active and
+ * disables it on Terminated; here the same email-discovery rule is applied at
+ * the moment of termination, for the disable only.
+ */
+describe("termination of an unlinked account matched by exact email", () => {
+  const terminatedAm = (over: Partial<PlannerEmployee> = {}) =>
+    employee({ employmentStatus: "terminated", terminationDate: "2026-10-26", positionId: POS.asm, positionName: "Assistant Manager", ...over });
+
+  it("one Woven employee, one unclassified location-level account, same email (any case) → DISABLE_TERMINATED", () => {
+    const e = terminatedAm({ emailAddress: "Former.Assistant@Gmail.com" });
+    const unlinked = account({ email: "former.assistant@gmail.com", role: "assistant_manager" });
+    const rows = plan([e], [unlinked]);
+    const row = rowOf(rows, e);
+    expect(row.actions).toEqual(["DISABLE_TERMINATED"]);
+    expect(row.account).toMatchObject({ appUserId: unlinked.appUserId, via: "email_candidate" });
+    expect(row.appUserId).toBe(unlinked.appUserId);
+    expect(row.reasons).toEqual(["terminated_in_woven", "single_exact_email_match"]);
+    expect(row.before).toEqual({ status: "active" });
+    expect(row.after).toEqual({
+      status: "disabled",
+      auth_ban: true,
+      sessions_revoked: true,
+      terminated_on: "2026-10-26",
+      link: "termination_email_match",
+    });
+    /* The account appears once: not again as an unexplained account. */
+    expect(rows.filter((r) => r.appUserId === unlinked.appUserId)).toHaveLength(1);
+  });
+
+  it("team members and location managers too (WOVEN_AUTO_PROVISION_ROLES), and an invited account", () => {
+    const tm = terminatedAm({ positionId: POS.tm });
+    const lm = terminatedAm({ positionId: POS.lm });
+    const rows = plan([tm, lm], [account({ email: tm.emailAddress!, role: "employee", status: "invited" }), account({ email: lm.emailAddress!, role: "location_manager" })]);
+    expect(rowOf(rows, tm).actions).toEqual(["DISABLE_TERMINATED"]);
+    expect(rowOf(rows, lm).actions).toEqual(["DISABLE_TERMINATED"]);
+  });
+
+  it("an administrative or protected account with that email is never disabled", () => {
+    const a = terminatedAm();
+    const b = terminatedAm();
+    const rows = plan(
+      [a, b],
+      [
+        account({ email: a.emailAddress!, role: "admin", scopeLevel: "global", primaryAreaId: null }),
+        account({ email: b.emailAddress!, role: "assistant_manager", override: { role: "assistant_manager", scopeLevel: "location", externalEmployeeId: null } }),
+      ],
+    );
+    for (const e of [a, b]) {
+      expect(rowOf(rows, e).actions).toEqual(["FLAG_PROTECTED_ACCOUNT"]);
+      expect(rowOf(rows, e).reasons).toContain("terminated_in_woven_protected_account");
+    }
+    expect(mutating(rows)).toEqual([]);
+  });
+
+  it("an account marked not Woven-managed, or linked to another employee, is never disabled by email", () => {
+    const a = terminatedAm();
+    const b = terminatedAm();
+    const other = employee();
+    const rows = plan(
+      [a, b, other],
+      [
+        account({ email: a.emailAddress!, role: "assistant_manager", management: "not_woven_managed" }),
+        account({ email: b.emailAddress!, role: "assistant_manager", management: "woven_linked", linkedExternalEmployeeId: other.externalEmployeeId, managedStatus: true }),
+      ],
+    );
+    expect(rowOf(rows, a).actions).toEqual(["FLAG_NOT_WOVEN_MANAGED"]);
+    expect(rowOf(rows, b).actions).toEqual(["FLAG_DUPLICATE_EMAIL"]);
+    expect(rows.flatMap((r) => r.actions)).not.toContain("DISABLE_TERMINATED");
+  });
+
+  it("a different email, a shared Woven email, or two accounts: nothing is disabled", () => {
+    const differs = terminatedAm({ emailAddress: "someone@gmail.com" });
+    const sharedA = terminatedAm({ emailAddress: "shared@gmail.com" });
+    const sharedB = employee({ emailAddress: "shared@gmail.com" });
+    const rows = plan(
+      [differs, sharedA, sharedB],
+      [account({ email: "someone.else@gmail.com", role: "assistant_manager" }), account({ email: "shared@gmail.com", role: "assistant_manager" })],
+    );
+    expect(rowOf(rows, differs).actions).toEqual(["NO_CHANGE"]);
+    expect(rowOf(rows, sharedA).actions).toEqual(["FLAG_DUPLICATE_EMAIL"]);
+    expect(rows.flatMap((r) => r.actions)).not.toContain("DISABLE_TERMINATED");
+  });
+
+  it("status not read this run, a role above location level, or an unconfirmed Woven position: held for a person", () => {
+    const stale = terminatedAm({ missingSyncCount: 1 });
+    const dm = terminatedAm({ positionId: POS.dm });
+    const unmapped = terminatedAm({ positionId: POS.ops });
+    const rows = plan(
+      [stale, dm, unmapped],
+      [
+        account({ email: stale.emailAddress!, role: "assistant_manager" }),
+        account({ email: dm.emailAddress!, role: "district_manager", scopeLevel: "district", primaryAreaId: "dist-1" }),
+        account({ email: unmapped.emailAddress!, role: "assistant_manager" }),
+      ],
+    );
+    expect(rowOf(rows, stale).actions).toEqual(["FLAG_LINK_REVIEW"]);
+    expect(rowOf(rows, dm).actions).toEqual(["FLAG_LINK_REVIEW"]);
+    expect(rowOf(rows, dm).reasons).toContain("terminated_email_match_status_not_woven_managed");
+    expect(rowOf(rows, unmapped).actions).toEqual(["FLAG_LINK_REVIEW"]);
+    expect(mutating(rows)).toEqual([]);
+  });
+
+  it("an account already disabled by hand is not touched again", () => {
+    const e = terminatedAm();
+    const row = rowOf(plan([e], [account({ email: e.emailAddress!, role: "assistant_manager", status: "disabled" })]), e);
+    expect(row.actions).toEqual(["FLAG_LINK_REVIEW"]);
+    expect(row.reasons).toContain("account_already_disabled");
+  });
+
+  it("an ACTIVE employee's email match is still only proposed for review — unchanged", () => {
+    const e = employee({ positionId: POS.asm });
+    expect(rowOf(plan([e], [account({ email: e.emailAddress!, role: "assistant_manager" })]), e).actions).toEqual(["FLAG_LINK_REVIEW"]);
+  });
+
+  it("after the disable stores the link and revokes, the next plan does nothing (idempotent)", () => {
+    const e = terminatedAm();
+    const unlinked = account({ email: e.emailAddress!, role: "assistant_manager" });
+    const after: PlannerAccount = {
+      ...unlinked,
+      status: "disabled",
+      management: "woven_linked",
+      linkedExternalEmployeeId: e.externalEmployeeId,
+      linkMethod: "termination_email_match",
+      managedStatus: true,
+      terminatedAt: "2026-11-28T12:00:00Z",
+      accessRevokedAt: "2026-11-28T12:00:00Z",
+    };
+    const row = rowOf(plan([e], [after]), e);
+    expect(row.actions).toEqual(["NO_CHANGE"]);
+    expect(row.reasons).toContain("access_already_revoked");
+    /* Disabled but the auth revocation did not complete: proposed again, through the link. */
+    const partial = rowOf(plan([e], [{ ...after, accessRevokedAt: null }]), e);
+    expect(partial.actions).toEqual(["DISABLE_TERMINATED"]);
+    expect(partial.account?.via).toBe("link");
+  });
+});
+
 describe("rehire", () => {
   it("16. revoked because Woven said Terminated, now Active again → FLAG_REHIRE_REVIEW only; never re-enabled", () => {
     const e = employee({ primaryWovenLocationId: LOC.liberty, positionId: POS.asm });
@@ -599,9 +763,37 @@ describe("the mass-change guards", () => {
 
 describe("the vocabulary matches the database", () => {
   it("every action is in the employee_access_actions CHECK constraint, and nothing else is", () => {
-    const sql = readFileSync("supabase/migrations/20261002002000_woven_account_links.sql", "utf8");
-    const block = sql.slice(sql.indexOf("action                text not null check (action in ("));
+    /*
+     * The latest definition of the constraint. Changed on purpose (28 Nov 2026): it was the links migration's inline
+     * check; 20261128004000 adds FLAG_SAME_NAME_ACCOUNT ("Ok duplicate check").
+     */
+    const sql = readFileSync("supabase/migrations/20261128004000_woven_same_name_account_flag.sql", "utf8");
+    const block = sql.slice(sql.indexOf("add constraint employee_access_actions_action_check"));
     const listed = [...block.slice(0, block.indexOf("))")).matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort();
     expect(listed).toEqual([...ACCESS_ACTIONS].sort());
+  });
+});
+
+/*
+ * Pau, 28 Nov 2026: "we need to add District manager also, just not corporate". With WOVEN_POSITION_SYNC_ENABLED a
+ * District Manager without an account gets one, at the scope the approved mapping gives (every store today). Off: as
+ * before.
+ */
+describe("District Managers (WOVEN_POSITION_SYNC_ENABLED)", () => {
+  const everyStore = [{ ...positions.find((p) => p.role === "district_manager")!, scopeLevel: "global" as const }];
+  const dm = () => employee({ positionId: POS.dm, positionName: "District Manager", hasAllLocationAccess: true });
+  const rowFor = (createDistrictManagers: boolean) => {
+    const e = dm();
+    return planAccess({ employees: [e], positions: everyStore, locations, accounts: [], createDistrictManagers }).find((r) => r.externalEmployeeId === e.externalEmployeeId)!;
+  };
+
+  it("on: CREATE_USER as district_manager at every store, even with Woven's all-location access", () => {
+    const r = rowFor(true);
+    expect(r.actions[0]).toBe("CREATE_USER");
+    expect(r.after).toMatchObject({ role: "district_manager", scope_level: "global", scope_primary_area_id: null });
+  });
+
+  it("off: not created, as before", () => {
+    expect(rowFor(false).actions).not.toContain("CREATE_USER");
   });
 });

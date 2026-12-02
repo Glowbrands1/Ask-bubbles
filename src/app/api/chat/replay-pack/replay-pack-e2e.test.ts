@@ -63,6 +63,9 @@ const store: FakeStore = {
   form_hr_reminder_sends: [],
   app_notifications: [],
   app_users: [],
+  // The Calendar (26 Nov 2026, migration 20261127001000): personal reminders and the Hub read's nonces.
+  calendar_reminders: [],
+  calendar_partner_nonces: [],
 } as unknown as FakeStore;
 
 // Production builds with it (NEXT_PUBLIC_, read once when the role table loads): an Assistant Manager may create forms.
@@ -99,6 +102,8 @@ vi.mock("@/lib/knowledge/full-manual-load", async (importOriginal) => {
 const state = vi.hoisted(() => ({
   /** POLICY_CARRY_RETRIEVAL (#180 rebuilt, 12 Nov 2026): every knowledge search's query, in order (`searches`). */
   knowledgeQueries: [] as string[],
+  /** What the knowledge search returns this case (`knowledgeHas`; port of the sibling app's helper, 26 Nov 2026); none by default. */
+  knowledgeRows: [] as Record<string, unknown>[],
   /** What the slot model reads on the next turns (`slotsRead`), as a production trace shows it. */
   /** Chunks the pinned manual also has, when a case sets them (`manualAlsoHas`); none by default. */
   manualExtra: [] as Record<string, unknown>[],
@@ -117,6 +122,8 @@ const state = vi.hoisted(() => ({
   chatModelCalls: 0,
   /** The FORMS ON FILE block the answering model was last given (`lastFormRecords`). */
   lastFormRecords: "",
+  /** The attached files the answering model was last given (`lastAttachments`). */
+  lastAttachments: [] as unknown[],
   /** The REPORT DATA and the system prompt the answering model was last given (`lastReportData`, `lastSystem`). */
   lastReportData: "",
   lastSystem: "",
@@ -203,7 +210,7 @@ vi.mock("@/lib/forms/form-patch-call", () => ({
  * `t.failSavesOf` (ported from the sibling app, QA, 9 Nov 2026): a save of the form's values that includes the named
  * field returns an error, as a failed database write would, so a case can make a turn throw part-way.
  */
-const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null }));
+const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, formsOnFile: false as false | "all" | "history" }));
 
 /*
  * `t.draftWriteCarries` (coding 6, 10 Nov 2026; DRAFT_WRITE_NEVER_SILENT_ENABLED): the draft route's next write through
@@ -222,6 +229,36 @@ vi.mock("@/lib/forms/form-write", async (importOriginal) => {
     }) as typeof actual.draftWrite,
   };
 });
+/*
+ * `t.formsOnFileFail` (silent-failure audit, 29 Nov 2026, finding 6): from now on, every Forms Register read BY AN
+ * EMPLOYEE'S NAME (`listInstances` with employeeNameWords: its `.or()` on employee_name) answers an error, as a database
+ * blip does; every other read of the register works. The fake's queries chain by returning themselves. "history": only
+ * the reads of a person's whole history fail (no form-date filter); a read of one day's forms (the same-incident check)
+ * still works.
+ */
+function failingByName(builder: Record<string, unknown>, which: "all" | "history"): Record<string, unknown> {
+  let byName = false;
+  let dated = false;
+  const wrapped: Record<string, unknown> = new Proxy(builder, {
+    get(inner, key) {
+      const member = Reflect.get(inner, key, inner);
+      if (key === "then") {
+        const failed = byName && (which === "all" || !dated);
+        if (!failed) return (member as (...args: unknown[]) => unknown).bind(inner);
+        return (onfulfilled?: (value: unknown) => unknown, onrejected?: (reason: unknown) => unknown) =>
+          Promise.resolve({ data: null, error: { message: "replay fault: the Forms Register is unavailable" } }).then(onfulfilled, onrejected);
+      }
+      if (typeof member !== "function") return member;
+      return (...args: unknown[]) => {
+        if (key === "or" && String(args[0]).includes("employee_name")) byName = true;
+        if ((key === "gte" || key === "lte") && args[0] === "form_date") dated = true;
+        const result = (member as (...a: unknown[]) => unknown).apply(inner, args);
+        return result === inner ? wrapped : result;
+      };
+    },
+  });
+  return wrapped;
+}
 function withFaults<T>(client: T): T {
   return new Proxy(client as object, {
     get(target, prop, receiver) {
@@ -229,6 +266,7 @@ function withFaults<T>(client: T): T {
       if (prop !== "from" || typeof value !== "function") return value;
       return (table: string) => {
         const builder = (value as (name: string) => Record<string, unknown>).call(target, table);
+        if (table === "form_instance_overview" && faults.formsOnFile) return failingByName(builder, faults.formsOnFile);
         if (table !== "form_instance_values" || !faults.field) return builder;
         const upsert = builder.upsert as ((rows: unknown, options?: unknown) => unknown) | undefined;
         if (typeof upsert !== "function") return builder;
@@ -327,9 +365,10 @@ vi.mock("@/lib/ai/call-claude", () => ({
       usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
     };
   },
-  callClaude: async (input?: { system?: string; reportData?: string | null; formRecords?: string | null; formEditTool?: { data: string; onToolUse: (call: unknown) => void } | null }) => {
+  callClaude: async (input?: { system?: string; reportData?: string | null; formRecords?: string | null; attachments?: readonly unknown[]; formEditTool?: { data: string; onToolUse: (call: unknown) => void } | null }) => {
     state.chatModelCalls += 1;
     state.lastFormRecords = String(input?.formRecords ?? "");
+    state.lastAttachments = [...(input?.attachments ?? [])];
     state.lastReportData = String(input?.reportData ?? "");
     state.lastSystem = String(input?.system ?? "");
     if (input?.formEditTool) {
@@ -458,7 +497,7 @@ vi.mock("@/lib/knowledge/providers/supabase", () => ({
     }
     async match(query?: { query?: unknown }) {
       state.knowledgeQueries.push(String(query?.query ?? ""));
-      return [];
+      return state.knowledgeRows;
     }
     async fetchRoleGrounding(role: { id: string }) {
       return {
@@ -512,7 +551,7 @@ vi.mock("@/lib/knowledge/recall-match", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/knowledge/recall-match")>()),
   matchRecallKnowledge: async (input?: { query?: unknown }) => {
     state.knowledgeQueries.push(String(input?.query ?? ""));
-    return [];
+    return state.knowledgeRows;
   },
 }));
 
@@ -605,12 +644,17 @@ vi.mock("@/lib/forms/employee-roster", async (importOriginal) => {
           : {}),
       })),
     // The turn's roster limit (`withRosterLimit`), as production's loadScopedRoster applies it.
-    // AGENT_LOOP_ENABLED: find_staff reads the roster here too (`appConfig().roster.readScoped`); `t.rosterFails()` makes it fail, as a directory outage would.
+    /*
+     * `t.rosterFails()`: a directory outage, as production has it (E1, owner's review, 28 Nov 2026). The scoped roster
+     * reader never throws: it gives an empty roster, and the read's outcome says "unavailable". This stand-in used to
+     * throw instead, which production never does, so the outage's "not on your staff list" reply was never seen here.
+     */
     loadScopedRoster: async (scope: AccessScope | null) => {
-      if (loop.rosterFails) throw new Error("The employee directory could not be read.");
+      if (loop.rosterFails) return [];
       return actual.withinRosterLimit(actual.scopeRoster(state.directory as never, scope));
     },
-    loadScopedRosterResult: async (scope: AccessScope | null) => rosterResultFor(actual.scopeRoster, state.directory as never, scope),
+    loadScopedRosterResult: async (scope: AccessScope | null) =>
+      loop.rosterFails ? { status: "unavailable" as const } : rosterResultFor(actual.scopeRoster, state.directory as never, scope),
   };
 });
 
@@ -718,6 +762,8 @@ class Thread {
   readonly messages: ChatMessage[] = [];
   proposal: ChatFormProposal | null = null;
   instanceId: string | null = null;
+  /** Every form created or opened in this thread, newest first, as the browser sends it (`openFormInstancesFor`). */
+  openInstanceIds: string[] = [];
   private sequence = 0;
   private offeredCopy: OfferedCopy | undefined;
   // A well-formed client id, so the route keeps the intake state between turns (`isClientConversationId`).
@@ -727,6 +773,12 @@ class Thread {
   constructor(options: { readonly conversationId?: string; readonly idPrefix?: string } = {}) {
     this.conversationId = options.conversationId ?? createId("conv");
     this.idPrefix = options.idPrefix ?? "m";
+  }
+
+  /** A form now open in this thread: first in the list, as the browser's newest form is. */
+  private opened(id: string): string {
+    this.openInstanceIds = [id, ...this.openInstanceIds.filter((other) => other !== id)];
+    return id;
   }
 
   async say(question: string, reading: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Promise<Answer> {
@@ -755,6 +807,7 @@ class Thread {
           // As the browser does: the card on screen, or the intake still asking (`continuationFor`).
           ...(!this.instanceId && continuationFor(this.messages) ? { continueProposalTemplateKey: continuationFor(this.messages)!.templateKey } : {}),
           ...(this.instanceId ? { activeFormInstanceId: this.instanceId } : {}),
+          ...(this.openInstanceIds.length > 0 ? { openFormInstanceIds: this.openInstanceIds.slice(0, 6) } : {}),
           // As the browser does (`ClaudeProvider`): the copy the last answer offered (SAME_FORM_COPY_NEW_PERSON_ENABLED).
           ...(pendingCopy ? { pendingCopyFromInstanceId: pendingCopy } : {}),
           // ANSWER_MODE_ON_LOOP (26 Nov 2026): other fields the browser can send, e.g. the answer mode (`mode: "quick"`).
@@ -785,7 +838,7 @@ class Thread {
     );
     if (payload.pendingCopy) this.offeredCopy = { fromInstanceId: payload.pendingCopy.fromInstanceId, answer: payload.content };
     if (payload.formProposal) this.proposal = payload.formProposal;
-    if (payload.formOpened) this.instanceId = toUuid(payload.formOpened.instanceId);
+    if (payload.formOpened) this.instanceId = this.opened(toUuid(payload.formOpened.instanceId));
     record.turns.push({
       question,
       reply: payload.content ?? "",
@@ -806,7 +859,7 @@ class Thread {
   async create(store?: string): Promise<string> {
     expect(this.proposal, "no card to create from").not.toBeNull();
     const result = await createInlineForm({ proposal: store ? { ...this.proposal!, locationId: store } : this.proposal!, messages: this.messages, call, onCreated: () => {} });
-    this.instanceId = toUuid(result.reference.instanceId);
+    this.instanceId = this.opened(toUuid(result.reference.instanceId));
     return this.instanceId;
   }
 
@@ -815,7 +868,7 @@ class Thread {
     const message = [...this.messages].reverse().find((entry) => entry.formProposal?.employeeName === employeeName);
     expect(message?.formProposal, `no card for ${employeeName} to create from`).toBeTruthy();
     const result = await createInlineForm({ proposal: store ? { ...message!.formProposal!, locationId: store } : message!.formProposal!, messages: this.messages, call, onCreated: () => {} });
-    this.instanceId = toUuid(result.reference.instanceId);
+    this.instanceId = this.opened(toUuid(result.reference.instanceId));
     return this.instanceId;
   }
 
@@ -852,6 +905,7 @@ beforeEach(async () => {
   store.form_instances = new JoiningRows() as never;
   state.slotReading = "none";
   state.lastFormRecords = "";
+  state.lastAttachments = [];
   state.lastReportData = "";
   state.lastSystem = "";
   fullManual.document = null;
@@ -860,6 +914,7 @@ beforeEach(async () => {
   state.manualExtra = [];
   state.manualBase = null;
   state.knowledgeQueries = [];
+  state.knowledgeRows = [];
   state.reading = {};
   state.draft = { values: {} };
   state.revision = { values: {} };
@@ -872,6 +927,7 @@ beforeEach(async () => {
   patchScript.cardCalls = 0;
   faults.field = null;
   faults.strayDraftField = null;
+  faults.formsOnFile = false;
   state.directory = [
     { id: "e-1", firstName: "Quinn", lastName: "Marlowe", preferredFirstName: null, employmentStatus: "active", locationIds: ["loc-66"], positionName: null },
     { id: "e-2", firstName: "Dale", lastName: "Ferris", preferredFirstName: null, employmentStatus: "active", locationIds: ["loc-66"], positionName: null },
@@ -1032,6 +1088,9 @@ function context(): ReplayContext {
       state.directory = rows as never;
     },
     searches: () => [...state.knowledgeQueries],
+    knowledgeHas: (rows) => {
+      state.knowledgeRows = [...rows];
+    },
     fullManual: (document) => {
       fullManual.document = document;
     },
@@ -1086,6 +1145,7 @@ function context(): ReplayContext {
     calls: () => ({ chat: state.chatModelCalls, draft: state.draftCalls, revision: state.revisionCalls, tool: state.toolCalls, patch: patchScript.calls }),
     forms: () => store.form_instances as never,
     lastFormRecords: () => state.lastFormRecords,
+    lastAttachments: () => state.lastAttachments,
     lastReportData: () => state.lastReportData,
     lastSystem: () => state.lastSystem,
     draftPrompts: () => [...draftAsked],
@@ -1155,6 +1215,9 @@ function context(): ReplayContext {
     },
     rosterFails: () => {
       loop.rosterFails = true;
+    },
+    formsOnFileFail: (on = true, which = "all") => {
+      faults.formsOnFile = on ? which : false;
     },
     formsAllStoreAccess: (mode = "all") => {
       store.forms_all_store_access!.push({ app_user_id: "qa-manager", visibility_mode: mode, revoked_at: null });

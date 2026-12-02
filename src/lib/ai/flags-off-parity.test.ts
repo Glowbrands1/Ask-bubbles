@@ -157,12 +157,30 @@ const PROTECTED = [
  * OTHER_NOT_A_POLICY_NAME_ENABLED (default off); off, the names are read as before. ca-action-plan.ts is already
  * excluded below.
  *
+ * The user (Pau) approved, under Pau's standing approval via QA, 11 Nov 2026, in
+ * src/lib/ai/form-proposal.ts, exactly: the import
+ * `import { cardAccountText } from "@/lib/forms/account-spelling";` and the
+ * card's Issue line wrapped as
+ * `stated.push(`**Issue:** ${cardAccountText(proposal.issue, proposal.employeeName)}`)`
+ * with its comment (port from Ask Sunny b206494f: the card's account keeps the
+ * manager's words with obvious slips mended). Behind ACCOUNT_TYPOS_FIXED_ENABLED,
+ * default off; off, cardAccountText returns its input and the card is as before.
+ *
  * Under Pau's standing approval for protected-file edits (relayed by QA, 14 Nov 2026, for Gate-Bubbles-5's #892
  * probes, QA's ruling (b)), in src/lib/ai/form-proposal.ts, exactly the lines of
  * docs/patches/other-beside-described-form-proposal.patch: the import `withoutCleaningDuty`, and at the start of
  * namedPolicyFor a cleaning duty beside a second described offense reads that offense from the account without the duty
  * (marked `besideOther`). Behind OTHER_POLICY_AGREES_ENABLED (default off here); off, as before. form-proposal.ts is
  * already excluded below.
+ *
+ * The user (Pau) approved on 10 Nov 2026, via QA ("ok surname particles"), in
+ * src/lib/forms/proposal.ts, both apps, exactly the lines of
+ * docs/patches/surname-particles.patch: the import of `particleSurname`
+ * ("./surname-particles"), and in readTypedName a particle surname after a
+ * first name ("de la vega") taken as one part, its extra words skipped and
+ * counted in the middle-name and whole-reply checks. Behind
+ * SURNAME_PARTICLES_ENABLED, default off; off, particleSurname is null and
+ * the reader is as before. proposal.ts is already excluded.
  */
 const APPROVED_PROTECTED_EDITS = [
   ":(exclude)src/lib/forms/location-scope.ts",
@@ -203,6 +221,13 @@ const ALLOWED_UI = [
   // gains a section scoped to `.training-prose` and `.training-callout-*`.
   "src/app/(app)/ai-training/",
   "src/features/ai-training/",
+  // WHAT'S NEW and the AI-READABLE PAGES list (Paulyne, 26 Nov 2026, both apps; QA, 24 Nov 2026, could not find the list
+  // of pages the AI can read): two new pages and their screens only, with one rail entry each (navigation.ts, listed
+  // below). Read-only lists from typed config; no existing page, chat or form behaviour changes, no flag involved.
+  "src/app/(app)/whats-new/",
+  "src/features/whats-new/",
+  "src/app/(app)/admin/ai-readable-pages/",
+  "src/features/admin/ai-readable-pages-screen.tsx",
   // IN-APP BELL (Pau, 23 Nov 2026: "port the notification bell to Bubbles", for the HR form approval; port from Ask
   // Sunny 30cac4c): a new bell component and its mark-read action. It renders only for someone with a notification:
   // in the rail on desktop (sidebar.tsx), in the top bar on phones (app-shell.tsx), read by the (app) layout; all
@@ -224,6 +249,37 @@ const ALLOWED_UI = [
   // saved): a Home address column whose button asks Woven for one person's address on click. Admin page only.
   "src/features/admin/woven/directory-table.tsx",
   "src/features/admin/woven/address-button.tsx",
+  // THE CALENDAR (Pau, 26 Nov 2026, both apps: one calendar with the Leadership Hub, "+ New event" and the chat's
+  // reminder card): a new page and its own components, reached only from the new Calendar entry. No existing screen
+  // changes; the chat bubble mounts the reminder card only when an answer carries one.
+  "src/app/(app)/calendar/page.tsx",
+  // ANALYTICS BY AREA AND BY PERSON (Pau, 28 Nov 2026, both apps: "add usage for the L10 all meetings and the form
+  // monitoring as well pls, and list all users per name ... not just by title", "also add ai training", "add google
+  // reviews too and calendar"): the admin Analytics page gains "Usage by person" and the area split, and the Google
+  // Reviews page records a day of use after it is sent (as L10, Forms Register, AI Training and Calendar do, already
+  // listed). Nothing rendered changes on the Reviews page; no chat or form behaviour changes, no flag involved.
+  "src/app/(app)/reviews/page.tsx",
+  "src/features/admin/analytics/analytics-screen.tsx",
+  "src/features/admin/analytics/tables.tsx",
+  // ...and "Usage by person" folds away (Pau, 30 Nov 2026: "make this collapsable"): a new admin-only component.
+  "src/features/admin/analytics/collapsible-section.tsx",
+  // ...and the table itself shows the first 10 people with "Show all" (Pau, 30 Nov 2026: "minimize or show more").
+  "src/features/admin/analytics/people-usage-table.tsx",
+  "src/features/calendar/calendar-view.tsx",
+  "src/features/calendar/new-event.tsx",
+  "src/features/calendar/reminder-card.tsx",
+  // WHO OWNS A FORM'S FOLLOW-UP (the owner, 27 Nov 2026, approved "ok to all"; port from Ask Sunny): the owner control
+  // under a follow-up date in the Forms Register's row and on the form. Shown only on a form with an open follow-up; it
+  // reads and writes through its own route, whose checks decide. No chat behaviour changes.
+  "src/features/forms/follow-up-owner-picker.tsx",
+  // THE FLOATING CALENDAR (port from the sibling app; the owner, 27 Nov 2026: "can we make the calendar pop up and be
+  // resizable so anytime we go in other tabs it stays there"): a launcher button and a window over the app, mounted in the
+  // layout, showing the Calendar page's own view. No chat or form behaviour changes.
+  "src/features/calendar/calendar-popup.tsx",
+  // The named account sees every address without clicking (Pau, 26 Nov 2026: "for my access only"; WOVEN_ADDRESS_LIST_EMAILS):
+  // the Woven page passes the yes/no down to the directory. Admin page only.
+  "src/app/(app)/admin/integrations/woven/[view]/page.tsx",
+  "src/features/admin/woven/woven-view-screen.tsx",
   "src/features/forms/hr-approval-panel.tsx",
   "src/features/forms/hr-approval-screen.tsx",
   "src/app/(app)/forms/hr-approval/",
@@ -242,6 +298,9 @@ const ALLOWED_UI = [
   // ...and its one sidebar entry, with the rail tests that list what an Employee sees.
   "src/components/shell/navigation.ts",
   "src/components/shell/navigation.test.ts",
+  // WOVEN_DOCUMENT_KEEP_OUT_ENABLED (QA, 10 Nov 2026): the Content tab's per-document "Keep out" button, rendered only
+  // when the content route says the flag is on; off, the tab renders exactly as before.
+  "src/features/admin/woven-knowledge/woven-knowledge-content.tsx",
   // NEXT_PUBLIC_REPLY_QUOTE_LINES_ENABLED (#839, QA's Bubbles 17p live check; QA round 17r, 13 Nov 2026): a run of "> "
   // lines in a reply is shown as a quote, a line each. Off, the renderer is unchanged.
   "src/components/rich-text.tsx",
@@ -271,6 +330,10 @@ const ALLOWED_UI = [
   "src/features/admin/permissions-matrix.tsx",
   "src/features/chat/message-bubble.tsx",
   "src/features/chat/composer.tsx",
+  // PHONE DENSITY (the owner, 27 Nov 2026: "can u compact the apps in phone view pls eveyrthing is too large"; port of
+  // Ask Sunny 1d93d6c): the page frame and page titles take tighter gutters and a 22px title below 640px only. Every
+  // class from `sm` up is unchanged, so desktop renders as before; no chat, form or AI behaviour changes.
+  "src/components/ui/layout.tsx",
   "src/features/chat/inline-form.tsx",
   // The exit form's notice dates (Pau, 25 Nov 2026: "dates can NOT be entered into the Date that notice was given and
   // Date that notice was fulfilled fields UNLESS Submitted & Fulfilled Notice box is checked"; port from Ask Sunny): the
@@ -310,6 +373,43 @@ const ALLOWED_UI = [
   "src/app/privacy/page.tsx",
   "src/features/public/public-page.tsx",
   "src/features/auth/login-screen.tsx",
+  /*
+   * VOICE INPUT (the owner, 27 Nov 2026, VOICE_INPUT_ENABLED, default off, plus the VOICE_INPUT_USERS pilot list): one
+   * shared mic component (src/features/voice/) in every AI chat box — the composer, chat-screen, the (app) layout and the
+   * L10 assistant are listed above; the Overview ask band and the report ask bar are below. Off, or for anyone not on the
+   * list, `VoiceControl` renders its children only and the boxes render and send exactly as before.
+   */
+  "src/features/voice/",
+  "src/features/dashboard/ask-band.tsx",
+  "src/features/reports/ask-about-report.tsx",
+  /*
+   * WOVEN AUTO-DISABLE OF TERMINATED ACCOUNTS (owner, 28 Nov 2026: "make this automatic for both sunny and bubble"):
+   * the admin-only Access Preview tab names the new `apply` access mode in its read-only notice (one prop type and one
+   * label). Admin page only; no chat or form behaviour changes. WOVEN_ACCESS_MODE unset or "shadow", it reads as before.
+   * THE LAST APPLY RUN AND THE GUARD BANNER (owner, 29 Nov 2026, both apps: background jobs must stop failing silently):
+   * the tab shows the latest apply run as it really went and a refused WOVEN_ACCESS_APPLY_ACTIONS, and its guard banner
+   * no longer says "would apply nothing" while disables apply (the guards counting only actions this app never applies
+   * are listed apart). Admin page only, display only; woven-view-screen.tsx (listed above) passes the values down.
+   */
+  "src/features/admin/woven/access-preview.tsx",
+  /*
+   * WHAT'S NEW BADGES AND RED NOTES (Pau, 28 Nov 2026, both apps: "add a bubble HR ONLY in red", "make a note and
+   * highlight in red"): the page draws an entry's optional audience badge and note, and hides Before when an entry has
+   * none. What's New page only; no chat or form behaviour changes.
+   * A PAGE THE ANSWER NAMES IS A LINK (Pau, 28 Nov 2026, both apps: "make sure if sunny or bubble direct them to a page,
+   * make sure its clickable"): RichText (listed above) links a page's name, or a [label](/path) to it, only when the page
+   * is one this person's own sidebar shows (`src/lib/navigation/page-links.ts`); the chat bubble (above) and the Home
+   * answer sheet pass the person's pages. Without them RichText renders as before. Display only: answers do not change.
+   */
+  "src/features/whats-new/whats-new-screen.tsx",
+  "src/features/dashboard/answer-sheet.tsx",
+  /*
+   * FEEDBACK STATUS MENU CLOSES ON PICK (owner-approved re-land, 28 Nov 2026; port of the sibling app's fix): the
+   * admin-only feedback queue closes its Status menu once a status is chosen and shows the list is updating; the shared
+   * filter menu gains the close-on-pick it needs. Admin pages only; no chat or form behaviour changes.
+   */
+  "src/features/admin/analytics/feedback-queue.tsx",
+  "src/features/reports/filter-menu.tsx",
 ];
 
 /*

@@ -307,6 +307,23 @@ export function activeFormCandidates(
 }
 
 /**
+ * OPEN_FORMS_IN_CHAT_ENABLED (owner, 29 Nov 2026; port from the sibling app): every form created or opened in this
+ * conversation, newest first, by instance id, at most six — every message's forms, not only the latest message's
+ * (`activeFormCandidates`). Each stays on screen as its own live editor. Ids only; the server re-checks each.
+ */
+export function openFormInstancesFor(messages: readonly ChatMessage[]): string[] {
+  const ids: string[] = [];
+  for (let index = messages.length - 1; index >= 0 && ids.length < 6; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== "assistant" || message.error) continue;
+    for (const ref of instanceRefsOf(message)) {
+      if (ids.length < 6 && !ids.includes(ref.instanceId)) ids.push(ref.instanceId);
+    }
+  }
+  return ids;
+}
+
+/**
  * SAME_FORM_COPY_NEW_PERSON_ENABLED, in the browser: the copy an answer
  * offered, remembered beside that answer's text. Sent with the next turn only
  * — when the last answer in the thread is still that one — so any other answer

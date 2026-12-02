@@ -3,7 +3,7 @@ import "server-only";
 import type { AuthenticatedIdentity } from "@/lib/auth/types";
 
 import type { FormsActor } from "./access";
-import { resolveFormsVisibility } from "./forms-visibility";
+import { resolveFormsVisibilityChecked } from "./forms-visibility";
 import { resolveHrApprover } from "./hr-approval-approvers";
 import { authorizedLocationIds } from "./location-scope";
 
@@ -27,13 +27,16 @@ export interface PageFormsAccess {
   locationIds: string[] | null;
   noStore: boolean;
   ownCreatedBy: string | null;
+  /** A visibility lookup failed (audit, 29 Nov 2026): the page says its list may be missing forms. */
+  visibilityIncomplete: boolean;
 }
 
 export async function pageFormsAccess(
   identity: AuthenticatedIdentity | null,
 ): Promise<PageFormsAccess> {
-  const visibility =
-    identity?.verified === true ? await resolveFormsVisibility(identity) : null;
+  const checked = identity?.verified === true ? await resolveFormsVisibilityChecked(identity) : null;
+  const visibility = checked ? checked.scope : null;
+  const visibilityIncomplete = checked?.incomplete === true;
   const actor: FormsActor = {
     id: identity?.subject ?? "preview",
     role: identity?.role ?? null,
@@ -41,10 +44,11 @@ export async function pageFormsAccess(
     scope: identity?.scope ?? null,
     visibility,
     hrApprover: identity?.verified === true ? await resolveHrApprover(identity.subject) : false,
+    ...(visibilityIncomplete ? { visibilityIncomplete: true } : {}),
   };
   if (!visibility || visibility.level === "global") {
-    return { actor, locationIds: null, noStore: false, ownCreatedBy: null };
+    return { actor, locationIds: null, noStore: false, ownCreatedBy: null, visibilityIncomplete };
   }
   const locationIds = authorizedLocationIds(visibility);
-  return { actor, locationIds, noStore: locationIds.length === 0, ownCreatedBy: actor.id };
+  return { actor, locationIds, noStore: locationIds.length === 0, ownCreatedBy: actor.id, visibilityIncomplete };
 }

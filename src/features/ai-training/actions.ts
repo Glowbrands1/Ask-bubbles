@@ -11,6 +11,7 @@ import {
   deleteModule,
   getLessonById,
   importRows,
+  loadEverythingForSync,
   loadSyncBundle,
   moveLesson,
   reviewSubmission,
@@ -23,9 +24,12 @@ import {
 import type { LessonStatus, SubmissionStatus } from "@/lib/ai-training/types";
 import { authorizeRequest } from "@/lib/auth/server";
 import type { AuthenticatedIdentity } from "@/lib/auth/types";
+import { announceNewLessons } from "@/lib/ai-training/announce.server";
 import { canEditAiTraining } from "@/lib/ai-training/editors";
+import { aiTrainingNotifyEmails, submissionNotifications } from "@/lib/ai-training/notify";
+import { createNotifications } from "@/lib/notifications/repository";
 import { cleanNewModuleTitle } from "@/lib/ai-training/module-name";
-import { publishAfterSave, syncConfig } from "@/lib/ai-training/sync";
+import { bulkOutcome, hubSyncConfig, publishAfterSaveToTargets, publishEverything, syncTargets } from "@/lib/ai-training/sync";
 
 /**
  * AI TRAINING'S SERVER FUNCTIONS.
@@ -43,12 +47,21 @@ import { publishAfterSave, syncConfig } from "@/lib/ai-training/sync";
  * administrator needs to read.
  */
 
-/** `warning`: saved here, but something after the save (publishing to the other app) did not work. */
+/** `warning`: saved here, but something after the save (publishing to the other app or the Leadership Hub) did not work; one line per target. */
 export type ActionResult<T = undefined> = { ok: true; value?: T; warning?: string } | { ok: false; message: string };
 
-/** Publishes the just-saved rows to the other app when the editor asked; a warning or nothing. */
-function publish(identity: AuthenticatedIdentity, asked: boolean | undefined, target: Parameters<typeof loadSyncBundle>[0]) {
-  return publishAfterSave({ publish: asked, cfg: syncConfig(), actorEmail: identity.email, load: () => loadSyncBundle(target) });
+/** Which targets the editor ticked: the sibling app's box and the Leadership Hub's. */
+interface PublishChoice {
+  other: boolean | undefined;
+  hub: boolean | undefined;
+}
+
+/**
+ * Publishes the just-saved rows to each target the editor ticked (and is set
+ * up); a warning per target that failed, or nothing. One failing never stops the other.
+ */
+function publish(identity: AuthenticatedIdentity, asked: PublishChoice, target: Parameters<typeof loadSyncBundle>[0]) {
+  return publishAfterSaveToTargets({ asked, targets: syncTargets(), actorEmail: identity.email, load: () => loadSyncBundle(target) });
 }
 
 async function caller(): Promise<AuthenticatedIdentity> {
@@ -133,9 +146,30 @@ export async function submitLessonResponse(input: {
       body,
       linkUrl,
     });
+    await notifyReviewers(identity, found.title);
     refresh();
     return undefined;
   });
+}
+
+/**
+ * The bell for the people on `AI_TRAINING_NOTIFY_EMAILS`. The submission is
+ * already saved: a failed notification is logged, never reported to the person
+ * submitting as a failed submission.
+ */
+async function notifyReviewers(identity: AuthenticatedIdentity, lessonTitle: string): Promise<void> {
+  try {
+    await createNotifications(
+      submissionNotifications({
+        recipients: aiTrainingNotifyEmails(),
+        submitterName: identity.displayName,
+        submitterEmail: identity.email,
+        lessonTitle,
+      }),
+    );
+  } catch (error) {
+    console.error("[ai-training] submission saved, but the reviewers' notification was not:", error);
+  }
 }
 
 export async function editMySubmission(input: {
@@ -176,6 +210,8 @@ export async function saveLessonAction(input: {
   newModuleTitle?: string | null;
   /** The "Also publish to <other app>" box. */
   publishToOther?: boolean;
+  /** The "Also publish to Leadership Hub" box. */
+  publishToHub?: boolean;
 }): Promise<ActionResult<{ lessonId: string; moduleId: string | null }>> {
   return attemptSave(async () => {
     const identity = await administrator();
@@ -201,18 +237,22 @@ export async function saveLessonAction(input: {
       weekNumber: week ? Number(week) : null,
       status: input.status,
     };
+    const lessonId = input.id ? id(input.id, "lesson") : null;
+    // Published here before? Then saving it again does not tell everyone again (announce.ts).
+    const publishedBefore = lessonId ? !!(await getLessonById(lessonId))?.publishedAt : false;
     let saved: string;
     try {
-      saved = await saveLesson(input.id ? id(input.id, "lesson") : null, lessonInput);
+      saved = await saveLesson(lessonId, lessonInput);
     } catch (error) {
       // Undo the module made for this lesson, so fixing the lesson and saving again does not clash with it.
       if (createdModuleId) await deleteModule(createdModuleId).catch(() => undefined);
       throw error;
     }
+    if (input.status === "published" && !publishedBefore) await announceNewLessons([saved], identity.email);
     refresh();
     return {
       value: { lessonId: saved, moduleId },
-      warning: await publish(identity, input.publishToOther, { lessonId: saved }),
+      warning: await publish(identity, { other: input.publishToOther, hub: input.publishToHub }, { lessonId: saved }),
     };
   });
 }
@@ -230,6 +270,7 @@ export async function setLessonStatusAction(
   lessonId: string,
   status: LessonStatus,
   publishToOther?: boolean,
+  publishToHub?: boolean,
 ): Promise<ActionResult> {
   return attemptSave(async () => {
     const identity = await administrator();
@@ -237,8 +278,9 @@ export async function setLessonStatusAction(
     if (!found) throw new Error("That lesson no longer exists.");
     if (status !== "draft" && status !== "published") throw new Error("Unknown status.");
     await saveLesson(found.id, { ...found, status });
+    if (status === "published" && !found.publishedAt) await announceNewLessons([found.id], identity.email);
     refresh();
-    return { value: undefined, warning: await publish(identity, publishToOther, { lessonId: found.id }) };
+    return { value: undefined, warning: await publish(identity, { other: publishToOther, hub: publishToHub }, { lessonId: found.id }) };
   });
 }
 
@@ -258,6 +300,7 @@ export async function saveModuleAction(input: {
   title: string;
   adminOnly: boolean;
   publishToOther?: boolean;
+  publishToHub?: boolean;
 }): Promise<ActionResult> {
   return attemptSave(async () => {
     const identity = await administrator();
@@ -269,7 +312,7 @@ export async function saveModuleAction(input: {
       adminOnly: input.adminOnly === true,
     });
     refresh();
-    return { value: undefined, warning: await publish(identity, input.publishToOther, { moduleId }) };
+    return { value: undefined, warning: await publish(identity, { other: input.publishToOther, hub: input.publishToHub }, { moduleId }) };
   });
 }
 
@@ -288,6 +331,7 @@ export async function savePageAction(input: {
   title: string;
   bodyMd: string;
   publishToOther?: boolean;
+  publishToHub?: boolean;
 }): Promise<ActionResult> {
   return attemptSave(async () => {
     const identity = await administrator();
@@ -295,7 +339,26 @@ export async function savePageAction(input: {
     if (typeof input.bodyMd !== "string" || input.bodyMd.length > 500_000) throw new Error("The page is too long.");
     await savePage(input.key, textField(input.title, "Title", 300), input.bodyMd);
     refresh();
-    return { value: undefined, warning: await publish(identity, input.publishToOther, { pageKey: input.key }) };
+    return { value: undefined, warning: await publish(identity, { other: input.publishToOther, hub: input.publishToHub }, { pageKey: input.key }) };
+  });
+}
+
+/**
+ * "PUBLISH EVERYTHING TO LEADERSHIP HUB": every track, module, lesson (drafts
+ * included, status as it is) and page, in several requests each well under the
+ * receiver's size limit (`planBulkBundles`). The editors only, like every other
+ * edit. Returns what the editor reads: "Published N lessons to Leadership Hub."
+ * or, as a failure, the first refusal.
+ */
+export async function publishEverythingToHubAction(): Promise<ActionResult<string>> {
+  return attempt(async () => {
+    const identity = await administrator();
+    const cfg = hubSyncConfig();
+    if (!cfg) throw new Error("Publishing to the Leadership Hub is not set up.");
+    const result = await publishEverything({ rows: await loadEverythingForSync(), actorEmail: identity.email, cfg });
+    const said = bulkOutcome(result, cfg.otherAppName);
+    if (!result.ok) throw new Error(said);
+    return said;
   });
 }
 

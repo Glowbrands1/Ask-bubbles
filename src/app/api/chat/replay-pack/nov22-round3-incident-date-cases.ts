@@ -1,5 +1,7 @@
 import { expect, vi } from "vitest";
 
+import { latestIncidentDateEnabled } from "@/lib/config/chat-quality-flags";
+
 import type { DirectoryRow, ReplayCase, ReplayContext } from "./cases";
 import { LOOP_STAFF } from "./loop-roster";
 import { evidenceFrom, headingWith, lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loop-stand-in";
@@ -144,6 +146,14 @@ export const NOV22_ROUND3_INCIDENT_DATE_CASES: ReplayCase[] = [
       }));
       const thread = t.thread();
       await thread.say(T1);
+      /*
+       * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): QA's ruling (1) is superseded on purpose: two dates are no
+       * longer asked about, so the card is dated 10/15, the latest, and Create is offered. Off, as QA ruled.
+       */
+      if (latestIncidentDateEnabled()) {
+        expect(thread.proposal?.formDate ?? null, "the card is not dated 10/15, the latest date").toBe("2026-10-15");
+        return;
+      }
       expect(thread.proposal?.formDate ?? null, "a date was chosen for the manager").toBeNull();
       expect((thread.proposal as { supportsInlineDraft?: boolean } | null)?.supportsInlineDraft, "Create is offered while the date is asked").toBe(false);
     },

@@ -15,6 +15,8 @@ import { salesExceptionSuffix, withSalesException } from "./ca-sales-prompt-line
 import { MANAGER_NAME_RULE } from "./manager-name-guard";
 import { CROSS_CHAT_REPLY_RULE } from "@/lib/chat/cross-chat-guard";
 import { CHAT_STYLE_RULES } from "./chat-style-rules";
+import { withCoachingHowTo } from "./coaching-how-to";
+import { generalAdviceLabel, generalAdviceRuleLine, type RestrictedTopic } from "./general-advice";
 import { PRIOR_COACHING_OPTIONAL_RULES } from "./prior-coaching-optional";
 import { RETRIEVED_NOT_SHARED_NOTE, RETRIEVED_NOT_SHARED_RULE } from "./sources-not-shared";
 import type { AskContext, OpenFormSummary } from "./types";
@@ -542,7 +544,7 @@ ${noMatch ? `${noMatch}\n\n` : ""}TONE
 
 ${ASSISTANT_TONE} ${MODE_INSTRUCTION[mode]}
 
-${ASSISTANT_VOICE_RULES}`, input.frameworkGeneralSections === true);
+${ASSISTANT_VOICE_RULES}`, input.frameworkGeneralSections === true, locationNoun);
   }
 
   // Flag on: one static prefix. User, store, date, answer mode, the open
@@ -607,6 +609,7 @@ ${ASSISTANT_VOICE_RULES}`;
   return withFrameworkGeneralSections(
     `${staticPrompt}\n\n${DYNAMIC_PROMPT_MARKER}\n${dynamicPrompt}`,
     input.frameworkGeneralSections === true,
+    locationNoun,
   );
 }
 
@@ -758,9 +761,11 @@ const UNCOVERED_RULE =
 export const FRAMEWORK_GENERAL_SECTIONS_RULE =
   "- WHEN THE COACHING FRAMEWORK IS AMONG THE SOURCES, A PEOPLE ISSUE IT DOES NOT NAME IS STILL COVERED BY ITS GENERAL SECTIONS: root cause identification, the difference between performance issues and behavior issues, and the coaching conversation structure. Answer from those sections and cite them by their markers. Say only that no section names this exact issue; do not say the knowledge base does not have it.";
 
-function withFrameworkGeneralSections(prompt: string, on: boolean): string {
-  if (!on || !prompt.includes(UNCOVERED_RULE)) return prompt;
-  return prompt.split(UNCOVERED_RULE).join(`${UNCOVERED_RULE}\n${FRAMEWORK_GENERAL_SECTIONS_RULE}`);
+function withFrameworkGeneralSections(prompt: string, on: boolean, place: string): string {
+  /* Port of the sibling app, 26 Nov 2026: coaching how-to answers carry an outline, a quoted script and a checklist, as in the agent loop's rules book. */
+  const coached = withCoachingHowTo(prompt, place);
+  if (!on || !coached.includes(UNCOVERED_RULE)) return coached;
+  return coached.split(UNCOVERED_RULE).join(`${UNCOVERED_RULE}\n${FRAMEWORK_GENERAL_SECTIONS_RULE}`);
 }
 
 /** The coaching framework, read from a source's title. */
@@ -819,4 +824,31 @@ function stripMarkersTidily(answer: string): string {
     .join("\n")
     .replace(/[^\S\n]{2,}/g, " ")
     .trim();
+}
+
+/** The no-match line's general-guidance clause, as the prompt writes it. */
+const NO_MATCH_GENERAL = "Say so directly, offer general guidance only if it genuinely helps, and label it as general.";
+
+/**
+ * GENERAL_ADVICE_ENABLED (port from the sibling app; the owner, 28 Nov 2026: labelled general advice when the documents
+ * have nothing; "Never for policy, pay or legal."). The general advice rule follows the uncovered-question rule, with this
+ * question's restricted topic, and the no-match line's "offer general guidance … label it as general" (which named no
+ * topic it must never touch) defers to it. Off, the prompt is unchanged.
+ */
+export function withGeneralAdviceRule(prompt: string, brand: string, topic: RestrictedTopic | null): string {
+  const ruled = prompt.includes(UNCOVERED_RULE) ? prompt.split(UNCOVERED_RULE).join(`${UNCOVERED_RULE}\n- ${generalAdviceRuleLine(brand, topic)}`) : `${prompt}\n\n- ${generalAdviceRuleLine(brand, topic)}`;
+  const deferred = ruled.split(NO_MATCH_GENERAL).join(`Say so directly. General advice only as the general advice rule allows: under "${generalAdviceLabel(brand)}", and never on ${topic ? "this question" : "a restricted topic"}.`);
+  return deferred.replace(GENERAL_GUIDANCE_PHRASE, () => generalGuidanceUnderLabel(brand, topic));
+}
+
+/**
+ * The statement taxonomy's "General guidance" kind, as the prompt writes it (any brand): its own judgement was marked
+ * only by "a phrase like 'as a general approach'", so a cited policy answer could carry general practice with no label
+ * (the owner, 28 Nov 2026: "ok good" to the labelled general advice rule for those lines too).
+ */
+const GENERAL_GUIDANCE_PHRASE = /make it obvious they are general practice rather than [^\n]{1,80}? policy\. A phrase like "as a general approach" is enough\./;
+
+function generalGuidanceUnderLabel(brand: string, topic: RestrictedTopic | null): string {
+  const never = topic ? "never on this question" : "never on company policy, pay, benefits, scheduling rules, discipline or legal questions";
+  return `give such guidance only under the line "${generalAdviceLabel(brand)}" exactly, never in an answer that cites a policy or document (one with a [p.N] or [S#] marker), and ${never}. Otherwise leave it out.`;
 }

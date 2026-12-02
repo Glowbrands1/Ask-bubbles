@@ -1654,6 +1654,11 @@
   --training-callout-purple: #f6f3f9;
   --training-callout-pink: #faf1f5;
   --training-callout-red: #fdebec;
+  /* The lesson page's blocks (lesson-screen.tsx): Objective on the Magnolia
+     tint, Learn on the Beast tint, Submit on the band's Tokyo Green. One colour
+     per block, on every lesson; Charcoal text on each. */
+  --training-objective-bg: var(--bcs-info-tint);
+  --training-learn-bg: var(--bcs-warn-tint);
 }
 
 @layer components {
@@ -1715,4 +1720,168 @@
   .training-callout-purple { background: var(--training-callout-purple); }
   .training-callout-pink { background: var(--training-callout-pink); }
   .training-callout-red { background: var(--training-callout-red); }
+
+  /* The objective sentence, set large at the top of the lesson. */
+  .training-prose.training-objective { font-size: 1.2rem; line-height: 1.4; font-weight: 700; color: var(--foreground); }
+  .training-prose.training-objective p { margin: 0.25rem 0; }
+  .training-prose.training-objective .training-callout { font-size: 15px; font-weight: 400; line-height: 1.7; }
+
+  /* Lesson text inside a card: no stray space above the first line or below the last. */
+  .training-prose.training-tight > :first-child { margin-top: 0; }
+  .training-prose.training-tight > :last-child { margin-bottom: 0; }
+
+  /* Lesson text on the Submit block, which sits on the band (Tokyo Green; everything on it is Charcoal). */
+  .training-prose.training-prose-band { color: var(--band-prompt-foreground); }
+  .training-prose-band strong,
+  .training-prose-band .training-h1,
+  .training-prose-band .training-h2,
+  .training-prose-band .training-h3,
+  .training-prose-band a { color: var(--band-foreground); }
+  .training-prose-band code { background: var(--band-tile); }
+  .training-prose-band blockquote { color: var(--band-chip-foreground); border-left-color: var(--band-pill-border); }
+}
+
+/*
+ * PHONE DENSITY (27 Nov 2026, from the owner on a phone: "can u compact the apps in phone view pls
+ * eveyrthing is too large"). Below 640px every Tailwind spacing step (padding, gaps, margins, sizes)
+ * is 12% smaller, so cards, bars and rows take less of a small screen; desktop and tablet are unchanged.
+ * Form fields stay at 16px on phones: iOS zooms the whole page into any field under 16px when tapped.
+ * Unlayered on purpose, so it wins over the utilities layer.
+ */
+@media (max-width: 639px) {
+  :root {
+    --spacing: 0.22rem;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/*
+ * WHAT'S NEW, WHEN SOMETHING IS NEW (the owner, 27 Nov 2026: "create an animation for whats new when something is new
+ * like the shaking and can u create a glitter effect on the button show preview").
+ *
+ * .whats-new-shake: the sidebar's What's New entry while there is an entry this person has not seen
+ * (`useWhatsNewUnseen`): a short wiggle every few seconds, like the Forms Register's pending-HR button. Transform only, so
+ * nothing around it moves. .whats-new-dot is the "New" dot on it, placed absolutely (no layout shift).
+ *
+ * .whats-new-sparkle: the "Show me" link on What's New: two small four-point sparkles that twinkle at its corners, in
+ * the app's own primary and accent. Pseudo-elements only (no layout shift, nothing for a screen reader).
+ *
+ * Under reduced motion: no wiggle, no twinkle; the dot stays, still.
+ */
+@keyframes whats-new-shake {
+  0%, 14%, 100% { transform: rotate(0); }
+  2% { transform: rotate(-4deg); }
+  4% { transform: rotate(4deg); }
+  6% { transform: rotate(-3deg); }
+  8% { transform: rotate(3deg); }
+  10% { transform: rotate(-1deg); }
+}
+.whats-new-shake > svg:first-child {
+  transform-origin: 50% 20%;
+  animation: whats-new-shake 5s ease-in-out infinite;
+}
+.whats-new-dot {
+  box-shadow: 0 0 0 2px var(--sidebar, var(--background));
+}
+
+@keyframes whats-new-twinkle {
+  0%, 100% { opacity: 0.2; transform: scale(0.5) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.1) rotate(45deg); }
+}
+.whats-new-sparkle {
+  position: relative;
+}
+.whats-new-sparkle::before,
+.whats-new-sparkle::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: 12px;
+  height: 12px;
+  background: var(--primary);
+  filter: drop-shadow(0 0 2px var(--primary));
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  animation: whats-new-twinkle 1.8s ease-in-out infinite;
+}
+.whats-new-sparkle::before {
+  top: -8px;
+  right: -14px;
+}
+.whats-new-sparkle::after {
+  bottom: -5px;
+  left: -12px;
+  width: 9px;
+  height: 9px;
+  background: var(--accent);
+  filter: drop-shadow(0 0 2px var(--accent));
+  animation-delay: 0.9s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .whats-new-shake > svg:first-child,
+  .whats-new-sparkle::before,
+  .whats-new-sparkle::after {
+    animation: none;
+  }
+  .whats-new-sparkle::before,
+  .whats-new-sparkle::after {
+    opacity: 0;
+  }
+}
+
+/*
+ * .whats-new-glitter: the sidebar's What's New button (the owner, 28 Nov 2026: "can u add glitters animation here
+ * too?"). Three small four-point sparkles twinkle in turn over the button: in the app's accent on the grey rail, and
+ * white on the selected pill (which is the accent colour), each with a soft glow so it shows on either. The same twinkle as the "Show me"
+ * sparkles. Pseudo-elements and one empty span (aria-hidden): no layout shift, nothing for a screen reader.
+ * Under reduced motion they are not shown.
+ */
+.whats-new-glitter::before,
+.whats-new-glitter::after,
+.whats-new-glitter-third {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 1px rgb(0 0 0 / 0.35));
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  opacity: 0;
+  animation: whats-new-twinkle 2.4s ease-in-out infinite;
+}
+.whats-new-glitter[aria-current="page"]::before,
+.whats-new-glitter[aria-current="page"]::after,
+.whats-new-glitter[aria-current="page"] > .whats-new-glitter-third {
+  background: #fff;
+  filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.9)) drop-shadow(0 0 1px rgb(0 0 0 / 0.3));
+}
+.whats-new-glitter::before {
+  top: 4px;
+  right: 14px;
+}
+.whats-new-glitter::after {
+  bottom: 5px;
+  right: 30px;
+  width: 6px;
+  height: 6px;
+  animation-delay: 0.8s;
+}
+.whats-new-glitter-third {
+  top: 5px;
+  left: 6px;
+  width: 6px;
+  height: 6px;
+  animation-delay: 1.6s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .whats-new-glitter::before,
+  .whats-new-glitter::after,
+  .whats-new-glitter-third {
+    animation: none;
+    opacity: 0;
+  }
 }

@@ -13,6 +13,7 @@ import { formatLongDate, greetingForHour } from "@/lib/utils/date";
 import { businessHour, businessToday } from "@/lib/business-date";
 import { formatNumber } from "@/lib/utils/format";
 import { useInlineAsk } from "@/features/chat/use-inline-ask";
+import { useVoiceDraft, VoiceButton, VoiceControl, VoiceNotice } from "@/features/voice/voice-button";
 import { AnswerSheet } from "./answer-sheet";
 import { ConversationRating } from "@/features/chat/conversation-rating";
 import type { AnswerMode, ChatMessage } from "@/types";
@@ -144,11 +145,14 @@ export function AskBand({
     recordFeedback,
   } = useInlineAsk({ onActiveChange, surface: "overview" });
 
+  /* VOICE_INPUT_ENABLED: what the mic put in the box, so Send can say so (`useVoiceDraft`). */
+  const voice = useVoiceDraft();
+
   const submit = useCallback(
-    (text: string) => {
+    (text: string, fields: Parameters<typeof send>[1] = {}) => {
       setValue("");
       setFocused(false);
-      void send(text);
+      void send(text, fields);
     },
     [send],
   );
@@ -264,7 +268,7 @@ export function AskBand({
           )}
           </div>
           {/* The approved rounded hand-lettered greeting (option 2). */}
-          <h1 className="display-lettering text-[31px] text-band-foreground sm:text-[48px]">
+          <h1 className="display-lettering text-[24px] text-band-foreground sm:text-[48px]">
             {greeting}, {greetingName}
           </h1>
         </div>
@@ -273,10 +277,18 @@ export function AskBand({
         <AskCard
           inputRef={inputRef}
           value={value}
-          onChange={setValue}
+          onChange={(next) => {
+            voice.forgetIfEmpty(next);
+            setValue(next);
+          }}
+          conversationId={conversationId}
+          onVoiceText={(text, traceId) => {
+            setValue((current) => voice.land(current, text, traceId));
+            inputRef.current?.focus();
+          }}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          onSubmit={() => submit(value)}
+          onSubmit={() => submit(value, voice.take(value))}
           /*
            * X CLEARS THE SMALLEST THING FIRST: a half-typed question if there
            * is one, otherwise the whole inline exchange. Reversing that would
@@ -414,10 +426,15 @@ function AskCard({
   prompts,
   onPrompt,
   resettable,
+  conversationId,
+  onVoiceText,
 }: {
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (next: string) => void;
+  /** VOICE_INPUT_ENABLED: this thread's id (spelling hints from its own history) and where a transcript lands. */
+  conversationId?: string | null;
+  onVoiceText?: (text: string, traceId: string) => void;
   onFocus: () => void;
   onBlur: () => void;
   onSubmit: () => void;
@@ -446,6 +463,7 @@ function AskCard({
   const showPlaceholderBlock = !typing && !resettable && value.length === 0;
 
   return (
+    <VoiceControl surface="overview" conversationId={conversationId} disabled={busy} onText={(text, traceId) => onVoiceText?.(text, traceId)}>
     <div className="max-w-[820px]">
       {/*
         THE INVITATION sits on the band above the bar, at cold start only — a
@@ -512,6 +530,9 @@ function AskCard({
           </button>
         ) : null}
 
+        {/* VOICE_INPUT_ENABLED: the mic, beside the ask button. Nothing when voice is off. */}
+        <VoiceButton className="size-11" timerClassName="text-foreground" />
+
         <button
           type="button"
           onClick={onSubmit}
@@ -523,10 +544,13 @@ function AskCard({
         </button>
       </div>
 
+      {/* VOICE_INPUT_ENABLED: voice's notices, directly under the bar. */}
+      <VoiceNotice className="mt-2 text-band-foreground" />
+
       {/* Suggestions sit under the bar, on the band, and stay reachable while
           typing. */}
       {prompts.length > 0 ? (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-2.5 flex flex-wrap gap-1.5 sm:mt-3 sm:gap-2">
           {prompts.map((prompt) => (
             <button
               key={prompt}
@@ -538,7 +562,7 @@ function AskCard({
                 event.preventDefault();
                 onPrompt(prompt);
               }}
-              className="rounded-full bg-band-chip-surface px-3.5 py-1.5 text-left text-[13px] font-medium text-band-chip-foreground transition-colors hover:bg-surface disabled:opacity-50"
+              className="rounded-[14px] bg-band-chip-surface px-2.5 py-1 text-left text-[12px] leading-snug font-medium sm:rounded-full sm:px-3.5 sm:py-1.5 sm:text-[13px] text-band-chip-foreground transition-colors hover:bg-surface disabled:opacity-50"
             >
               {prompt}
             </button>
@@ -546,5 +570,6 @@ function AskCard({
         </div>
       ) : null}
     </div>
+    </VoiceControl>
   );
 }

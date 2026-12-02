@@ -34,7 +34,7 @@ import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { authorizedSalonIds, PLACE_LEVEL, readSalonMentions, rosterSalonName, salonStreet } from "./places";
-import type { DirectoryRosterRow } from "@/lib/forms/employee-roster";
+import { withinRosterLimit, type DirectoryRosterRow } from "@/lib/forms/employee-roster";
 import { inlineDraftVariantKey, supportsInlineDraft } from "@/lib/forms/inline-draft";
 import { authorizeInstance, InstanceNotVisibleError, instanceListFilterFor, visibleInstances } from "@/lib/forms/instance-scope";
 import { applyAssistantRevision, deleteInstance, listInstances } from "@/lib/forms/instances";
@@ -42,7 +42,9 @@ import { countFormsOnFile } from "@/lib/forms/forms-on-file-counts";
 import {
   cardPersonThisRequestEnabled,
   formDateIsTodayEnabled,
+  latestIncidentDateEnabled,
   statedPlanStepsEnabled,
+  terminationIntakeEnabled,
   currentManualScopeEnabled,
   formEditPlainWordsEnabled,
   formEditSingleWriterEnabled,
@@ -52,11 +54,18 @@ import {
   manualSectionDedupeEnabled,
   retrievalRecallEnabled,
   priorFormsUpToTodayEnabled,
+  priorOnFileOnCardEnabled,
   typedEmployeeEveryCardEnabled,
   adminCardAsksSalonEnabled,
   loopCardCitesConductLineEnabled,
+  oneCardPerIncidentEnabled,
+  formNameCloseSpellingEnabled,
+  separatedCardKeepsDateEnabled,
+  parallelReadsEnabled,
 } from "@/lib/config/chat-quality-flags";
+import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
+import { isTerminationLetter } from "@/lib/forms/termination-letter";
 import { formDateGiven } from "@/lib/forms/incident-dates";
 import type { AskResponse } from "@/lib/ai/types";
 import { findManualSection, manualSectionHeadings, type ManualChunk } from "@/lib/forms/official-policy-manual";
@@ -81,6 +90,7 @@ import { RETRIEVAL } from "@/lib/config/models";
 import { manualScopeFetchLimit, scopeToCurrentManual } from "@/lib/knowledge/current-manual-scope";
 import { matchHybridKnowledge } from "@/lib/knowledge/hybrid-match";
 import { matchRecallKnowledge } from "@/lib/knowledge/recall-match";
+import { readRowsForBrand } from "@/lib/knowledge/brand-rows";
 import { rowToCitation, type MatchedChunkRow } from "@/lib/knowledge/mappers";
 import { conductLineCitation, topicHeadings, withConductLinePage } from "@/lib/forms/specific-policy-topics";
 import { formatManualCitation } from "@/lib/ai/policy-citation-fields";
@@ -145,6 +155,11 @@ export interface ToolContext {
   /** The form open on the manager's screen, if any: read_form of it is never gated. */
   readonly openFormId?: string | null;
   /**
+   * OPEN_FORMS_IN_CHAT_ENABLED: the other forms open further up this chat, each re-read under the caller's access
+   * (`run.ts`). Reading, editing or opening one of them is working on a form on screen, never a form on file.
+   */
+  readonly chatOpenFormIds?: readonly string[];
+  /**
    * PR 2 (the card record): the card the last reply showed, not yet created, read from the server's record. Its person's
    * forms are this conversation's (privacy gate).
    */
@@ -180,6 +195,35 @@ export interface TurnReads {
   manual?: Promise<ManualRead>;
   /** The manual read's time and whether its sections were reused (same document and version), for the trace: numbers only. */
   manualRead?: { ms: number; cached: boolean };
+  /** PARALLEL_READS_ENABLED: the caller as the forms on file are read under them, once for the turn (`turnFormsActor`). */
+  formsActor?: Promise<FormsActor | null>;
+}
+
+/**
+ * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026; the chat latency report: propose_form's reads one after another): the
+ * caller as the Forms Register reads under them (`chatFormsActor`: their forms visibility and HR-approver status), read
+ * once for the turn and shared by every read of the forms on file (a card's prior actions, its forms with HR, its
+ * same-day forms, find_past_forms, …), instead of the same reads again before each. The same call with the same input
+ * (the signed-in caller), so the same result. A failed read is never kept: the next reader reads again, as it would
+ * have. Off, or outside a turn, each reader reads it itself, as before.
+ */
+export function turnFormsActor(context: Pick<ToolContext, "actor" | "turn">): Promise<FormsActor | null> {
+  const turn = context.turn;
+  if (!turn || !parallelReadsEnabled()) return chatFormsActor(context.actor);
+  if (!turn.formsActor) {
+    const read = chatFormsActor(context.actor);
+    turn.formsActor = read;
+    read.then(
+      (result) => {
+        // A visibility that came back incomplete is a partial failure: never kept for the turn, as a failed read is not.
+        if (result?.visibilityIncomplete && turn.formsActor === read) turn.formsActor = undefined;
+      },
+      () => {
+        if (turn.formsActor === read) turn.formsActor = undefined;
+      },
+    );
+  }
+  return turn.formsActor;
 }
 
 /** The recorded name questions and the roster, for `confirmed-spelling.ts`. */
@@ -370,9 +414,11 @@ export function offRosterNameQuestion(name: string): string {
 }
 
 /** What the model says its exit_evidence quote is (fix batch item 1); null when it said nothing or something else. */
-export type ExitEvidenceKind = "asks_for_exit_form" | "yes_to_exit_offer" | "resignation_told";
+/* termination_letter: TERMINATION_INTAKE_ENABLED only; off, it is no kind, as before. */
+export type ExitEvidenceKind = "asks_for_exit_form" | "yes_to_exit_offer" | "resignation_told" | "termination_letter";
 export function exitEvidenceKind(value: unknown): ExitEvidenceKind | null {
   const kind = value && typeof value === "object" ? (value as { kind?: unknown }).kind : null;
+  if (kind === "termination_letter") return terminationIntakeEnabled() ? kind : null;
   return kind === "asks_for_exit_form" || kind === "yes_to_exit_offer" || kind === "resignation_told" ? kind : null;
 }
 
@@ -475,7 +521,17 @@ export function quoteNamesForm(text: string, template: { readonly name: string; 
   const initials = names.map((name) => name.split(/\s+/)).filter((parts) => parts.length > 1).map((parts) => parts.map((part) => part[0]).join(""));
   /* Whole words, any case and spacing (holdsPhrase needs 3 characters, and "CA" is two). */
   const said = ` ${foldName(withoutMessageIdTags(spaced(text))).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
-  return [...new Set([...names, ...initials])].some((name) => said.includes(` ${foldName(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `));
+  const holds = (words: string) => [...new Set([...names, ...initials])].some((name) => words.includes(` ${foldName(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `));
+  if (holds(said)) return true;
+  /*
+   * FORM_NAME_CLOSE_SPELLING_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): "make me a coching
+   * document for <P>" was answered "There's no \"coching document\" form in the library". A word of the form's own name
+   * typed one slip away ("coching") reads as that word, by the shared typo reader (`forms/typo-match.ts`: 5 letters or
+   * more, the same first letter, the only name word that close). Off, as before.
+   */
+  if (!formNameCloseSpellingEnabled()) return false;
+  const nameWords = [...new Set(names.flatMap((name) => foldName(name).toLowerCase().split(/[^\p{L}]+/u)).filter((word) => word.length >= 5))];
+  return nameWords.length > 0 && holds(correctedText(said, nameWords).text);
 }
 
 /**
@@ -511,6 +567,9 @@ export const LEVEL_QUESTION = "Which is it: Verbal Warning, Written Warning or T
  * 2026, item B). The reply ends with it (`replyMustAsk`), and the next turn recognises its own offer by this shape.
  */
 export const nextPersonOffer = (form: string, first: string) => `Want me to make the ${form} for ${first} next?`;
+/** ONE_CARD_PER_INCIDENT_ENABLED: the offer of the same person's card for another incident ("… for 11/7 and 11/12 next?"). */
+export const anotherIncidentOffer = (form: string, first: string, dates: readonly string[]) =>
+  `Want me to make a separate ${form} for ${first} for ${dates.length > 1 ? `${dates.slice(0, -1).join(", ")} and ${dates.at(-1)}` : dates[0]} next?`;
 const NEXT_PERSON_OFFER = /Want me to make the [^\n?]+ for [^\n?]+ next\?\s*$/;
 
 /**
@@ -540,6 +599,31 @@ function notTheOfferAnswer(check: AnswerEvidence, context: ToolContext, roster?:
   const current = check.turnId === (context.questionMessageId || CURRENT_MESSAGE_ID);
   if (current && roster && answeredNameQuestions(nameQuestionView(context, roster)).some((asked) => asked.latest)) return { ok: false, reason: "answer_to_name_question" };
   return check;
+}
+
+/**
+ * new_form_evidence quoting an earlier message of THIS request (the ask) whose quote names this form, with this card's
+ * person named by the manager in that message or a later one (the answer to "who is this form for?"). This request:
+ * after the chat's last card and after the last manager turn that names a roster person other than this one
+ * (`requestStart`). Names only; the manager's words are never read for meaning.
+ */
+function newFormAskedThisRequest(context: ToolContext, evidence: unknown, template: { readonly name: string; readonly shortName?: string | null }, employee: { readonly id?: string | null; readonly name: string }, roster: readonly RosterEmployee[]): boolean {
+  const turns = identifiedTurns(context.history as ChatMessage[], context.question, context.questionMessageId);
+  const check = verifyEvidence(evidence, turns);
+  if (!check.ok || !quoteNamesForm(readEvidence(evidence)?.quote ?? "", template)) return false;
+  const rosterNames = roster.flatMap(fullNamesOf);
+  const row = employee.id ? roster.find((person) => person.id === employee.id) : undefined;
+  const own = row ? [...fullNamesOf(row), row.firstName, row.preferredFirstName ?? ""].map((name) => name.trim()).filter(Boolean) : [employee.name];
+  const namesThis = (text: string) => own.some((name) => holdsPhrase(withoutMessageIdTags(text), name));
+  const namesAnother = (text: string) => {
+    const clean = withoutMessageIdTags(text);
+    if (namesThis(clean)) return false;
+    return roster.filter((person) => person.id !== row?.id).some((person) => fullNamesOf(person).some((full) => mentionsPerson(clean, full, rosterNames)));
+  };
+  const cards = [...(context.cardRecords ?? []), ...(context.earlierCard ? [context.earlierCard] : [])];
+  const start = requestStart({ turns, namesAnother, cardMessageIds: cards.map((card) => card.messageId) });
+  if (check.turn.index <= start) return false;
+  return turns.some((turn) => turn.role === "user" && turn.index >= check.turn.index && namesThis(turn.content));
 }
 
 /** The card on screen is this person's card on this form (by roster id, else by name). */
@@ -1134,6 +1218,8 @@ const NOT_ASKED = "Forms on file are looked at only when the manager asks about 
 /** What the turn's tools produced for the reply: the card and the edit, when there were any. */
 export interface ToolEffects {
   proposal: ChatFormProposal | null;
+  /** propose_reminder's card this turn (the Calendar): shown to the manager, saved only when they press Add to calendar. */
+  reminderProposal?: import("./data-tools").ReminderProposal | null;
   /** Pau's round 3 (U35 run a): propose_form already sent back a call that would drop the card on screen's account. */
   cardAccountAsked?: boolean;
   /** Pau's round 3 (U21 T7): propose_form already sent back a call that would drop the card on screen's prior actions. */
@@ -1230,14 +1316,66 @@ export function untrusted(text: string): { untrusted_text: string } {
 
 /* ------------------------------------------------------------- roster --- */
 
+/**
+ * Port of the sibling app. The one employee the manager's words name, for the coaching / corrective-action advice check (the owner, 28 Nov 2026:
+ * that advice starts from the person's forms on file). From this manager's roster: a full name (legal or preferred) in
+ * any case, or a first or preferred name no one else on the roster has, typed with a capital and not as the first word
+ * (an everyday word such as "will" or "grace" names nobody). A last name alone never names anyone here ("how long").
+ * With no roster to read (a district or region login), a capitalised name as typed. Null for nobody or several people.
+ */
+export async function namedEmployee(scope: AccessScope, text: string): Promise<string | null> {
+  const read = await rosterFor(scope);
+  if (read.kind !== "read") {
+    const typed = extractEmployeeNames(text);
+    return typed.length === 1 ? typed[0]! : null;
+  }
+  const said = withRosterPossessives(text, read.roster);
+  const rosterNames = [...new Set(read.roster.flatMap((row) => [displayName(row), ...fullNamesOf(row)]))];
+  const capitalised = new Set(
+    said
+      .split(/[^\p{L}'’-]+/u)
+      .slice(1)
+      .map((part) => part.replace(/['’]s$/i, ""))
+      .filter((part) => /^\p{Lu}/u.test(part)),
+  );
+  const firsts = (row: RosterEmployee) => [row.firstName, row.preferredFirstName ?? ""].map((name) => name.trim()).filter(Boolean);
+  const byFirst = (row: RosterEmployee) =>
+    firsts(row).some((name) => capitalised.has(name) && !read.roster.some((other) => other.id !== row.id && firsts(other).some((theirs) => theirs.toLowerCase() === name.toLowerCase())));
+  const named = read.roster.filter((row) => fullNamesOf(row).some((full) => mentionsPerson(said, full, rosterNames)) || byFirst(row));
+  return named.length === 1 ? displayName(named[0]!) : null;
+}
+
 type RosterRead = { readonly kind: "read"; readonly roster: readonly RosterEmployee[] } | { readonly kind: "unchecked" } | { readonly kind: "failed" };
+
+/**
+ * E1 (owner's review, 28 Nov 2026): a roster read that fails or runs past this is a failed read, never an empty roster.
+ */
+export const ROSTER_READ_BUDGET_MS = 8_000;
 
 async function rosterFor(scope: AccessScope): Promise<RosterRead> {
   /* Pau's decision 7 (this app, 21 Nov 2026): a district or region login reads the roster of all its stores. */
+  /*
+   * E1 (owner's review, 28 Nov 2026): the scoped roster reader never throws (a directory outage must not stop a form), so
+   * an outage came back as an empty roster, and find_staff and propose_form told the manager the person "isn't on your
+   * staff list". The read's own outcome is read instead: "unavailable" (or no answer within the budget) is a failed read,
+   * which says the staff list could not be checked. A district or region whose area names no store this app knows
+   * ("area_scope": nothing to check against) is unchecked, so the name is used as typed and never called off the list.
+   */
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return { kind: "read", roster: await appConfig().roster.readScoped(scope) };
+    const result = await Promise.race([
+      appConfig().roster.readScopedResult(scope),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ROSTER_READ_BUDGET_MS);
+      }),
+    ]);
+    if (!result || result.status === "unavailable") return { kind: "failed" };
+    if (result.status === "not_checked" && result.reason === "area_scope") return { kind: "unchecked" };
+    return { kind: "read", roster: result.status === "ok" ? withinRosterLimit(result.roster) : [] };
   } catch {
     return { kind: "failed" };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
@@ -1255,25 +1393,94 @@ export function __setAgentLoopDirectoryForTests(read: (() => Promise<readonly Di
 
 export async function inactiveMatch(scope: AccessScope, typed: string): Promise<string | null> {
   const row = await inactiveMatchRow(scope, typed);
-  return row ? `${row.preferredFirstName?.trim() || row.firstName!.trim()} ${row.lastName!.trim()}` : null;
+  return row ? formerName(row) : null;
 }
 
-/** The one former employee in the login's scope the typed full name is (`inactiveMatch`), with their Woven stores. */
+/** The one former employee in the login's scope the typed name is (`formerEmployeeMatch`), with their Woven stores. */
 async function inactiveMatchRow(scope: AccessScope, typed: string): Promise<DirectoryRosterRow | null> {
+  const found = await formerEmployeeMatch(scope, typed);
+  return found.kind === "one" ? found.row : null;
+}
+
+/** A former employee's name as the reply says it: preferred first name, else first, and last. */
+function formerName(row: DirectoryRosterRow): string {
+  return `${row.preferredFirstName?.trim() || row.firstName!.trim()} ${row.lastName!.trim()}`;
+}
+
+/**
+ * What a typed name is among the former employees in the login's scope (E3): one person, several to ask about, or none.
+ */
+export type FormerMatch =
+  | { readonly kind: "none" }
+  | { readonly kind: "one"; readonly row: DirectoryRosterRow; readonly name: string }
+  | { readonly kind: "ask"; readonly rows: readonly DirectoryRosterRow[]; readonly names: readonly string[]; readonly askExactly: string };
+
+/**
+ * E3 (owner's review, 28 Nov 2026): a former (terminated) employee was found only when the manager typed the exact full
+ * name; an active one gets near-miss, first-name and accent-tolerant matching. A former employee now gets the same
+ * matching the active roster does (`loopNameMatch`, the app's own name check): an exact full name (any case, accents and
+ * apostrophes typed another way, any word order) is that person; a close spelling, a first name alone or a surname
+ * initial is ASKED ("Did you mean …?"), as it is for the active roster; and when more than one former employee fits,
+ * the manager is asked which. Never picked silently.
+ */
+export function formerMatchIn(rows: readonly DirectoryRosterRow[], typed: string): FormerMatch {
   const wanted = words(typed);
-  if (wanted.length < 2) return null;
+  if (wanted.length === 0 || rows.length === 0) return { kind: "none" };
+  const people = rows.filter((row) => row.firstName && row.lastName);
+  // Every typed word a whole word of the name, in any order (the rule before E3, now on folded names).
+  const whole = people.filter((row) => {
+    const own = words([row.firstName, row.preferredFirstName ?? "", row.lastName].join(" "));
+    return wanted.every((word) => own.includes(word));
+  });
+  if (wanted.length >= 2 && whole.length === 1) return { kind: "one", row: whole[0]!, name: formerName(whole[0]!) };
+  let candidates: DirectoryRosterRow[] = whole.length > 1 ? whole : [];
+  if (candidates.length === 0) {
+    const roster: RosterEmployee[] = people.map((row) => ({ id: row.id, firstName: row.firstName!, lastName: row.lastName!, preferredFirstName: row.preferredFirstName ?? null, locationIds: row.locationIds }));
+    const match = loopNameMatch(typed, roster);
+    if (match.kind === "exact") {
+      const row = people.find((entry) => entry.id === match.employee.id)!;
+      return { kind: "one", row, name: formerName(row) };
+    }
+    candidates = match.kind === "confirm" ? match.candidates.map((candidate) => people.find((entry) => entry.id === candidate.employee.id)!).filter(Boolean) : [];
+    if (candidates.length === 0 && whole.length === 1) candidates = whole;
+  }
+  if (candidates.length === 0) return { kind: "none" };
+  /* Two former employees with one name are told apart by their store, as find_staff tells two active ones apart. */
+  const labelled = candidates.map((row) => {
+    const shared = candidates.filter((other) => formerName(other).toLowerCase() === formerName(row).toLowerCase()).length > 1;
+    const store = shared && row.locationIds[0] ? salonLabel(row.locationIds[0]) : null;
+    return store ? `${formerName(row)} at ${store}` : formerName(row);
+  });
+  const names = [...new Set(labelled)];
+  const bold = names.map((name) => `**${name}**`);
+  const askExactly = names.length === 1
+    ? `Did you mean **${names[0]}**? ${names[0]} shows as no longer active in ${staffSystem()}. Reply "yes" to use **${names[0]}**, or give me the full name.`
+    : `Which former employee is this for: ${bold.length <= 2 ? bold.join(" or ") : `${bold.slice(0, -1).join(", ")} or ${bold.at(-1)}`}? Each shows as no longer active in ${staffSystem()}.`;
+  return { kind: "ask", rows: candidates, names, askExactly };
+}
+
+/** `formerMatchIn` over the former employees the login could see while they were active; none on a read failure. */
+export async function formerEmployeeMatch(scope: AccessScope, typed: string): Promise<FormerMatch> {
+  if (words(typed).length === 0) return { kind: "none" };
   try {
     // Every place in the login's scope (a district or region: all of its stores; Pau's decision 7); global: all.
     const allowed = scope.level === "global" ? null : new Set((await import("./places")).authorizedSalonIds(scope));
     const rows = (await (directoryForTests ?? appConfig().roster.readDirectory)()).filter((row) => row.employmentStatus === "terminated" && row.firstName && row.lastName && (!allowed || row.locationIds.some((id) => allowed.has(id))));
-    const hits = rows.filter((row) => {
-      const own = words([row.firstName, row.preferredFirstName ?? "", row.lastName].join(" "));
-      return wanted.every((word) => own.includes(word));
-    });
-    return hits.length === 1 ? hits[0]! : null;
+    return formerMatchIn(rows, typed);
   } catch {
-    return null;
+    return { kind: "none" };
   }
+}
+
+/** find_staff's and propose_form's answer when the typed name fits former employees that must be asked about (E3). */
+function formerEmployeeQuestion(typed: string, found: Extract<FormerMatch, { kind: "ask" }>): ToolResult {
+  return {
+    reason_code: "former_employee_to_confirm",
+    matches: [],
+    former_employees: found.names,
+    ask_exactly: found.askExactly,
+    note: `"${typed}" is nobody on the active staff list, and ${found.names.length === 1 ? "is close to a former employee" : `fits ${found.names.length} former employees`} (no longer active in ${staffSystem()}). Ask the manager, in these words: ${found.askExactly} Never choose one yourself. When the manager answers with one of these names (or "yes"), call find_staff again with that full name.`,
+  };
 }
 
 /** The one line a former employee's card says (the rules book's inactive_in_woven line, QA's live re-test B8). */
@@ -1281,7 +1488,8 @@ export function inactiveLine(name: string): string {
   return `**${name}** shows as no longer active in ${staffSystem()}; I've used the name as you typed it.`;
 }
 
-const ROSTER_FAILED = "The staff roster could not be loaded just now, so nobody could be looked up. Say so to the manager; do not guess a name.";
+/* E1: a failed read is never "not on the staff list": the list could not be checked. */
+const ROSTER_FAILED = "The staff list could not be checked just now (the roster did not load), so nobody could be looked up. Tell the manager the staff list couldn't be checked right now and to try again in a moment. Never say the person is not on the staff list, and do not guess a name.";
 const ROSTER_UNCHECKED = "This login covers a district or region, so the roster cannot be searched here. Use the name exactly as the manager typed it.";
 
 /** Item 27: `typed` is whole words of `name`, in order ("ann" in "Ann Sato", "sato" in "Ann Sato"; never "ann" in "Maryann"). */
@@ -1500,10 +1708,20 @@ const ALSO_ASK_ACCOUNT = "If so, tell me what happened.";
 export const FIND_STAFF_LIMIT = 10;
 
 export async function findStaff(context: ToolContext, input: { name?: unknown; person_evidence?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
-  const typed = typeof input.name === "string" ? withoutJobTitle(input.name) : "";
-  if (typed === "") return { reason_code: "missing_input", error: "Give the name to look for." };
+  const titleless = typeof input.name === "string" ? withoutJobTitle(input.name) : "";
+  if (titleless === "" && !(typeof input.name === "string" && input.name.trim() !== "")) return { reason_code: "missing_input", error: "Give the name to look for." };
   if (effects) effects.staffLookedUp = true;
   const read = await rosterFor(context.actor.scope);
+  /*
+   * TYPED_EMPLOYEE_EVERY_CARD_ENABLED (port of the sibling app's find_staff fix; its owner's scope list from QA's
+   * comparison, 26 Nov 2026, item A): "Test Employee" the manager typed as the person was looked up as "Test" (its last
+   * word read as a job title) and find_staff answered that it is no person's name and to ask who the form is for.
+   * propose_form already keeps the full name (#1149); find_staff now looks it up whole too.
+   */
+  const typedEmployee = typedEmployeeEveryCardEnabled() && typeof input.name === "string" && read.kind === "read" ? typedEmployeeName(requestTurnsText(context, read.roster)) : null;
+  const passedWhole = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim().toLowerCase() : "";
+  const typed = typedEmployee && [typedEmployee.toLowerCase(), typedEmployee.split(" ")[0]!.toLowerCase(), "employee"].includes(passedWhole) ? typedEmployee : titleless;
+  if (typed === "") return { reason_code: "missing_input", error: "Give the name to look for." };
   if (read.kind === "failed") return { reason_code: "roster_failed", error: ROSTER_FAILED };
   if (read.kind === "unchecked") return { unchecked: true, note: ROSTER_UNCHECKED };
   /*
@@ -1691,6 +1909,10 @@ export async function findStaff(context: ToolContext, input: { name?: unknown; p
       const holdsName = named.ok && !isJobTitlePhrase(typed) && holdsPhrase(String((input.person_evidence as { quote: string }).quote), typed);
       if (holdsName) {
         const shown = typed.replace(/\s+/g, " ").trim();
+        /* E3: a first name alone, or a name the off-roster reading does not take, can still be a former employee: asked. */
+        const former = await formerEmployeeMatch(context.actor.scope, shown);
+        if (former.kind === "ask") return formerEmployeeQuestion(shown, former);
+        if (former.kind === "one") return { reason_code: "not_on_roster", matches: [], not_on_roster: shown, inactive_in_woven: former.name, note: `${shown} is a former employee: found in ${staffSystem()} as no longer active (${former.name}). Propose the card now with employee_name "${shown}" as typed, and say only that ${shown} shows as no longer active, as the rules book's Card replies teach.` };
         /*
          * The answer bridge (QA's ruling, 16 Nov 2026; Pau: every answer is used): this offer asks for the full name, so it
          * is recorded like a Did-you-mean, and a full name given in the next message confirms <shown> as that person.
@@ -1720,7 +1942,10 @@ export async function findStaff(context: ToolContext, input: { name?: unknown; p
      * gets the card at once with the typed name, and the reply says it is not on the Woven staff list. A person at a
      * salon outside the manager's scope is read the same way (the roster is scoped): their existence is never shown.
      */
-    const inactive = await inactiveMatch(context.actor.scope, person);
+    /* E3: a former employee is matched as the active roster is; several, or a close spelling, are asked about. */
+    const former = await formerEmployeeMatch(context.actor.scope, person);
+    if (former.kind === "ask") return formerEmployeeQuestion(person, former);
+    const inactive = former.kind === "one" ? former.name : null;
     /* QA's live re-test B8: a former employee is found in Woven as no longer active, never "not on the staff list" too. */
     if (inactive) return { reason_code: "not_on_roster", matches: [], not_on_roster: person, inactive_in_woven: inactive, note: `${person} is a former employee: found in ${staffSystem()} as no longer active. Propose the card now with employee_name "${person}" as typed, and say only that ${person} shows as no longer active, as the rules book's Card replies teach.` };
     return { reason_code: "not_on_roster", matches: [], not_on_roster: person, staff_list: context.actor.scope.level === PLACE_LEVEL ? `your ${locationWord()}'s` : "the", note: `Not on the ${staffSystem()} staff list. Propose the card now with employee_name "${person}" as typed, and say so as the rules book's Card replies teach.` };
@@ -2031,7 +2256,7 @@ async function findFormsInPeriod(context: ToolContext, input: { form?: unknown; 
   const range = formDateRangeFromInput(input.date_from, input.date_to, today);
   const kind = typeof input.form === "string" ? formKindFromText(input.form) : null;
   if (!range && !kind) return { reason_code: "missing_input", error: "Give the employee's name, or the period (date_from, date_to) or kind of form asked about." };
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be listed.` };
   try {
@@ -2096,7 +2321,7 @@ async function findFormsByTopic(context: ToolContext, input: { form?: unknown; d
   const today = context.today || businessToday();
   const range = formDateRangeFromInput(input.date_from, input.date_to, today);
   const kind = typeof input.form === "string" ? formKindFromText(input.form) : null;
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be searched.` };
   try {
@@ -2179,7 +2404,7 @@ export async function findPastForms(context: ToolContext, input: { employee_name
     const typedClose = cardIsClose ? await closeSpellingOfRoster(context, effects, typed) : null;
     if (typedClose) return typedClose;
   }
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be listed.` };
   /*
@@ -2474,7 +2699,7 @@ function sameAccount(formAccount: string, cardAccount: string): boolean {
 export async function readForm(context: ToolContext, input: { instance_id?: unknown; forms_on_file_evidence?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
   const id = typeof input.instance_id === "string" ? input.instance_id.trim() : "";
   if (id === "") return { reason_code: "missing_input", error: "Give the form's instance_id (from find_past_forms or the open form)." };
-  if (id !== context.openFormId) {
+  if (id !== context.openFormId && !(context.chatOpenFormIds ?? []).includes(id)) {
     const refused = await formOnFileRefusal(context, id, input.forms_on_file_evidence);
     if (refused) return refused;
   }
@@ -2691,6 +2916,42 @@ async function readingNotes(wording: string): Promise<{ reading_notes?: string }
 
 /* The card's date and edit_form's form_date are read by the shared date reader (batch E, E13/E14: `./dates`). */
 export { monthDayToIso } from "./dates";
+
+/**
+ * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026; port from the sibling app): what the reply says, once, about a card
+ * dated with the latest of several dates.
+ */
+export function latestDateLine(iso: string): string {
+  const [year, month, day] = iso.split("-");
+  return `Dated ${month}/${day}/${year}, the latest date you gave; say if you want another date.`;
+}
+
+/**
+ * * LATEST_INCIDENT_DATE_ENABLED, live check (29 Nov 2026, sibling app): when the model dates the card with the
+ * named incident's day, the reply offered one of the other dates and dropped the rest ("say if you want 11/7" for 11/7
+ * and 11/12). This line names every other date the manager gave.
+ */
+export function chosenDateLine(iso: string, others: readonly string[]): string {
+  const us = (value: string) => {
+    const [year, month, day] = value.split("-");
+    return `${month}/${day}/${year}`;
+  };
+  const rest = others.map(us);
+  const offer = rest.length > 1 ? `${rest.slice(0, -1).join(", ")} or ${rest.at(-1)}` : rest[0];
+  return offer ? `Dated ${us(iso)} (when it happened); say if you want ${offer}.` : `Dated ${us(iso)} (when it happened).`;
+}
+
+/**
+ * FORM_DATE_IS_TODAY_ENABLED (Pau, 29 Nov 2026; port from the sibling app): what the reply says about the form's date,
+ * once. The form is dated the day it is written; the dates the manager gave stay in what happened, and none of them is
+ * asked about.
+ */
+export function formDatedTodayLine(datesGiven: number): string {
+  if (datesGiven === 0) return "The form is dated today, the day it's written.";
+  return datesGiven === 1
+    ? "The form is dated today, the day it's written; the date you gave stays in what happened."
+    : "The form is dated today, the day it's written; the dates you gave stay in what happened.";
+}
 
 /**
  * The incident's dates as the manager wrote them, one per day, leaving out dates of earlier steps (prior actions)
@@ -3010,7 +3271,7 @@ function fullNameTakenAsTyped(context: ToolContext, roster: readonly RosterEmplo
 async function askWhoFor(context: ToolContext, template: { key: string; name: string }, effects: ToolEffects): Promise<ToolResult> {
   const ask = (await policyQuestion(context, template.name)) ?? `Who is this ${template.name} for?`;
   effects.personAsked = { templateKey: template.key };
-  return { reason_code: "missing_input", error: "Nobody is named for this form yet. End your reply with ask_exactly, exactly, once.", ask_exactly: ask };
+  return { reason_code: "missing_input", error: "Nobody is named for this form yet. End your reply with ask_exactly, exactly, once. When the manager names the person, look them up with find_staff and pass its employee_id.", ask_exactly: ask };
 }
 
 /** fix-name, live s10: the message being answered now confirms, in answer to a recorded name question, the roster person this typed name is. */
@@ -3212,6 +3473,51 @@ async function closeSpellingOfRoster(context: ToolContext, effects: ToolEffects 
   };
 }
 
+/*
+ * A FAILED READ IS NOT "NO PRIOR ACTIONS" (audit, 29 Nov 2026). The Forms Register read used to turn any error into an
+ * empty list, so the card had no prior actions, the model was not told, and Create and Finalize wrote "N/A" into the
+ * frozen record (the level could be chosen too low from it). `unread` says the forms on file could not be read: the
+ * propose_form result says so (FORMS_ON_FILE_UNAVAILABLE) and the card tells Create (`priorFormsUnread`), so nothing calls
+ * the history empty. A login that may not read the Forms Register reads nothing, as before, and is not `unread`.
+ */
+export interface PriorsOnFileRead {
+  readonly forms: PriorOnFile[];
+  readonly unread: boolean;
+}
+
+/**
+ * Every Forms Register read of this file by name: the rows, or null when the read failed (logged as
+ * `agent_loop.prior_forms_read_failed`). Only the prior-actions reader turns null into `unread`; the others (this
+ * manager's forms with HR, the edit-asked check, the exit forms on file, the stores of the forms on file) feed no Prior
+ * actions and no level, so they keep their empty fallback, now logged.
+ */
+async function formsOnFileRows(actor: FormsActor, nameWords: readonly string[], reader: string): Promise<Awaited<ReturnType<typeof listInstances>> | null> {
+  try {
+    return await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: [...nameWords] });
+  } catch (error) {
+    formsOnFileReadFailed(reader, error);
+    return null;
+  }
+}
+
+function formsOnFileReadFailed(reader: string, error: unknown): void {
+  console.error(JSON.stringify({ event: "agent_loop.prior_forms_read_failed", level: "error", reader, reason: error instanceof Error ? error.message : String(error) }));
+}
+
+/** What propose_form tells the model when the forms on file could not be read (audit, 29 Nov 2026; as E1's ROSTER_FAILED). */
+export const FORMS_ON_FILE_UNAVAILABLE =
+  "This person's forms on file could not be read just now (the Forms Register did not load), so it is not known whether they have any prior coaching or corrective actions. Tell the manager with say_exactly, on its own line: you couldn't check their forms on file right now, and they should check Prior actions before finalizing. Never say there are no prior actions, never write N/A or \"first occurrence\", and never choose a first-time level because no history was found.";
+
+/** The reply's line when the same-incident check could not read the forms on file (`same_incident_unchecked`). */
+export function sameIncidentUncheckedLine(name: string, formName: string): string {
+  return `I couldn't check whether ${name} already has a ${formName.replace(/\s+Form$/i, "")} for that date, so I haven't made the card yet. Please try again in a moment, or tell me if this is a separate incident.`;
+}
+
+/** The line the reply says (FORMS_ON_FILE_UNAVAILABLE). */
+export function formsOnFileUnreadLine(name: string): string {
+  return `I couldn't check ${name}'s forms on file just now, so I can't say whether there are prior coaching or corrective actions. Please check Prior actions before you finalize.`;
+}
+
 /** One finalized form on file for this person, as a Corrective Action card's prior actions name it (item 22). */
 export interface PriorOnFile {
   readonly form: string;
@@ -3236,9 +3542,17 @@ export interface PriorOnFile {
  * screen, as a re-proposal often gives none); with no incident date at all, on or before today, as before. Only finalized forms count (a draft
  * is never a prior step).
  */
-async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], today: string, before: string | null = null): Promise<PriorOnFile[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
-  if (!actor) return [];
+async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], today: string, before: string | null = null): Promise<PriorsOnFileRead> {
+  let actor: FormsActor | null | undefined;
+  try {
+    actor = await turnFormsActor(context);
+  } catch (error) {
+    formsOnFileReadFailed("prior_actions", error);
+    return { forms: [], unread: true };
+  }
+  if (!actor) return { forms: [], unread: false };
+  // The store list behind the read failed in part (audit, 29 Nov 2026): what it finds may be missing forms.
+  if (actor.visibilityIncomplete === true) return { forms: [], unread: true };
   const keys = appConfig().formKeys;
   const kinds = new Set([keys.corrective, keys.coaching, keys.followUpCoaching]);
   const names = fullNamesOf(person);
@@ -3250,7 +3564,9 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
    * be other Paulynes in store, or Kim or Mary"): another roster person there, or a former employee with a form there
    * under a fuller name. Then it is not attributed to either. A form with no store recorded is checked against everyone.
    */
-  const listed = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const read = await formsOnFileRows(actor, nameWords, "prior_actions");
+  if (!read) return { forms: [], unread: true };
+  const listed = visibleInstances(actor, read);
   const firstNameShared = (row: (typeof listed)[number]) => {
     const word = row.employeeName.trim();
     if (word.split(/\s+/).length !== 1) return false;
@@ -3267,7 +3583,7 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
     .sort((a, b) => (a.formDate ?? "").localeCompare(b.formDate ?? "") || a.createdAt.localeCompare(b.createdAt))
     .slice(-10);
   const levelName: Record<string, string> = { verbal: "Verbal Warning", written: "Written Warning", termination: "Termination" };
-  return Promise.all(rows.map(async (row) => {
+  const forms = await Promise.all(rows.map(async (row) => {
     const level = row.templateKey === keys.corrective
       ? await authorizeInstance(context.request, row.id, "view")
         .then(({ loaded }) => (loaded.values.find((value) => value.fieldKey === "warning_type")?.checked ?? []).map((key) => levelName[key] ?? key).join(", ") || null)
@@ -3276,11 +3592,28 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
     const hr = withHr(row);
     return { form: row.templateName, level, date: row.formDate ?? null, ...(hr ? { withHr: hr } : {}) };
   }));
+  return { forms, unread: false };
 }
 
 /* Pau's review (24 Nov 2026 PHT, via QA): this person's form of this kind on file for one date (`same-incident.ts`), by roster id as find_past_forms reads them. The open form being edited is not another one. */
-async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string): Promise<SameDayOnFile[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+/* Null when the forms on file could not be read (audit, 29 Nov 2026): the card is held, never made unchecked. */
+async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string, createPermission?: string): Promise<SameDayOnFile[] | null> {
+  let actor: FormsActor | null;
+  try {
+    actor = await turnFormsActor(context);
+    /*
+     * SAME_INCIDENT_CREATOR_READ_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): a manager whose
+     * role may not open the Forms Register reads, for this check only, as Create's gate does (the form's create
+     * permission), so the question Create would ask on the card is asked here in the chat. A failed read is "could not
+     * check", as above. Off, as before: no Forms Register, nothing read.
+     */
+    if (!actor && createPermission && (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled()) {
+      actor = await (await import("@/lib/forms/chat-form-records")).chatFormCreatorActor(context.actor, createPermission);
+    }
+  } catch (error) {
+    formsOnFileReadFailed("same_incident", error);
+    return null;
+  }
   if (!actor) return [];
   const names = fullNamesOf(person);
   return formsOnFileSameDay(actor, {
@@ -3315,11 +3648,11 @@ export interface FormWithHr {
 }
 
 async function ownFormsWithHr(context: ToolContext, names: readonly string[]): Promise<FormWithHr[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (!actor || names.length === 0) return [];
   const { isCreatorOrSender } = await import("@/lib/forms/hr-approval-rules");
   const nameWords = [...new Set(names.flatMap(candidateNameWords))];
-  const listed = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const listed = visibleInstances(actor, (await formsOnFileRows(actor, nameWords, "forms_with_hr")) ?? []);
   const rows = listed
     .filter((row) => row.status === "draft" && (row.hrApprovalState === "pending" || row.hrApprovalState === "changes_requested"))
     .filter((row) => isCreatorOrSender({ id: context.actor.subject }, row) && names.some((full) => samePerson(full, row.employeeName)))
@@ -3370,7 +3703,8 @@ export function priorsOnFileLine(priors: readonly PriorOnFile[]): string {
     const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
     return found ? `${found[2]}/${found[3]}/${found[1]}` : "date not recorded";
   };
-  return priors.map((prior) => `${prior.form}${prior.level ? `, ${prior.level}` : ""}${prior.withHr ? `, ${prior.withHr}` : ""} — ${usDay(prior.date)}`).join("; ");
+  // Each line says what the form is (Pau, 26 Nov 2026: "also say if its a draft and finalized").
+  return priors.map((prior) => `${prior.form}${prior.level ? `, ${prior.level}` : ""}, ${prior.withHr ?? "finalized"} — ${usDay(prior.date)}`).join("; ");
 }
 
 /**
@@ -3437,11 +3771,11 @@ async function editAskedFormsOnFile(context: ToolContext, effects: ToolEffects, 
   const answersNameQuestion = answeredNameQuestions(nameQuestionView(context, roster)).some((asked) => asked.latest);
   const asked = [context.question, ...(answersNameQuestion && managerSaid.length > 0 ? [managerSaid.at(-1)!] : [])];
   if (!asked.some((said) => mayAskToReopen(said, true))) return null;
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+  const actor = await turnFormsActor(context).catch(() => undefined);
   if (!actor) return null;
   const names = fullNamesOf(person);
   const nameWords = [...new Set(names.flatMap(candidateNameWords))];
-  const onFile = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []))
+  const onFile = visibleInstances(actor, (await formsOnFileRows(actor, nameWords, "edit_asked")) ?? [])
     .filter((row) => row.templateKey === template.key && (names.some((full) => samePerson(full, row.employeeName)) || sameRosterPerson(row.employeeName, displayName(person), roster)));
   if (onFile.length === 0) return null;
   const cardForm = shown.templateName ?? "card";
@@ -3567,11 +3901,11 @@ export const exitOnFileMark = (formName: string): string => `already has a ${for
  * cannot be read for this manager.
  */
 async function exitFormsOnFile(context: ToolContext, name: string, exitKey: string): Promise<{ status: string; date: string; store: string | null }[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => null);
+  const actor = await turnFormsActor(context).catch(() => null);
   if (!actor) return [];
   const nameWords = candidateNameWords(name);
   if (nameWords.length === 0) return [];
-  const rows = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const rows = visibleInstances(actor, (await formsOnFileRows(actor, nameWords, "exit_forms")) ?? []);
   const mdy = (iso: string) => (/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso) ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : iso);
   return rows
     .filter((row) => row.templateKey === exitKey && row.status !== "revised" && samePerson(row.employeeName, name))
@@ -3584,11 +3918,11 @@ async function exitFormsOnFile(context: ToolContext, name: string, exitKey: stri
  * at, as the Forms Register lists them for this login (any form, not a revised one), each once.
  */
 async function formsOnFileStores(context: ToolContext, name: string): Promise<{ id: string; name: string }[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => null);
+  const actor = await turnFormsActor(context).catch(() => null);
   if (!actor) return [];
   const nameWords = candidateNameWords(name);
   if (nameWords.length === 0) return [];
-  const rows = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const rows = visibleInstances(actor, (await formsOnFileRows(actor, nameWords, "forms_on_file_stores")) ?? []);
   const found = new Map<string, string>();
   for (const row of rows) {
     if (row.status === "revised" || !row.locationId || !samePerson(row.employeeName, name)) continue;
@@ -4443,7 +4777,16 @@ export async function proposeForm(
    * above); a person named inside the account is never a reason. The reply keeps the first card and asks nothing new
    * unless the manager says who.
    */
-  if (cardPersonThisRequestEnabled() && !asksNewForm && nameCorrectedFrom === null) {
+  /*
+   * THE ASK AND THE ANSWER ARE ONE REQUEST (production, 26 Nov 2026: with one person's exit draft open, "exit form <M>"
+   * got "who is this exit form for?", and the answer "<B>", then "yes" to "is this exit form for <B>, as a new
+   * request?", were each refused person_change_not_asked): new_form_evidence counted only this message's words, so the
+   * message that asked for the form and the one that named the person never met. An earlier message counts when it is
+   * in THIS request (after the chat's last card and after the last turn naming another roster person: `requestStart`),
+   * its quote names this form (`quoteNamesForm`), and a manager turn from it on names this card's person.
+   */
+  const asksNewFormThisRequest = !asksNewForm && cardPersonThisRequestEnabled() && read.kind === "read" && newFormAskedThisRequest(context, input.new_form_evidence, template, employee, read.roster);
+  if (cardPersonThisRequestEnabled() && !asksNewForm && !asksNewFormThisRequest && nameCorrectedFrom === null) {
     // The card on screen, else this chat's latest card (the rules book already asks for new_form_evidence on "a new request after an earlier card").
     const shown = context.cardOnScreen ?? context.earlierCard ?? null;
     const shownIsOther = Boolean(shown && (shown.employeeKey && employee.id ? shown.employeeKey !== personKey(employee.id) : shown.nameKey ? shown.nameKey !== personKey(employee.name) : false));
@@ -4475,7 +4818,7 @@ export async function proposeForm(
     })();
     if ((shownIsOther || draftIsOther) && !ownRequest) {
       return {
-        reason_code: "person_change_not_asked", error: `A card or draft for another person is open, and the manager did not ask for another form or say the form is for ${employee.name}. A person named inside an account (who told, who messaged, who reported) is not the form's person. Keep the open card or draft for its person and put what the manager said on it with edit_form; make a card for ${employee.name} only if the manager asks for another form for them (new_form_evidence).`,
+        reason_code: "person_change_not_asked", error: `A card or draft for another person is open, and the manager did not ask for another form or say the form is for ${employee.name}. A person named inside an account (who told, who messaged, who reported) is not the form's person. Keep the open card or draft for its person and put what the manager said on it with edit_form; make a card for ${employee.name} only if the manager asks for another form for them (new_form_evidence). When an earlier message of this request asked for this form and this message says who it is for (the answer to "who is this form for?"), new_form_evidence may quote that earlier message.`,
       };
     }
   }
@@ -4574,8 +4917,12 @@ export async function proposeForm(
    * record: its form and person keys, never its text, QA's c163) is the card asked for. With no account from the model the
    * card goes back once, to be proposed with that card's account as the chat shows it, with this person's name;
    * copied_from_card says it came from that card. A level and a payroll answer are never copied.
+   *
+   * ONLY A FORM WITH AN ACCOUNT HAS ONE TO CARRY (port from the sibling app; production there, 26 Nov 2026: "make the exit
+   * form for <B> instead of <A>" answered "the system expects an account from <A>'s original card to transfer"). An exit
+   * form holds no account, so the hand-back is for the account forms; <B>'s exit card is made from this request.
    */
-  const sameCardOf = sameCardAsked
+  const sameCardOf = sameCardAsked && ACCOUNT_FORMS.has(key)
     ? ([...(context.cardRecords ?? [])].reverse().find((record) => record.templateKey === key) ?? null)
     : null;
   const sameCardOther = Boolean(sameCardOf && (employee.id ? sameCardOf.employeeKey !== personKey(employee.id) : sameCardOf.nameKey !== personKey(employee.name)));
@@ -4837,7 +5184,17 @@ export async function proposeForm(
     const offerRecord = context.exitOffered ?? null;
     const offeredThisPerson = Boolean(offerRecord && ((employee.id && offerRecord.employeeKey === personKey(employee.id)) || offerRecord.nameKey === personKey(employee.name)));
     const answersOffer = kind === "yes_to_exit_offer" && check.ok && check.turn.index === turns.length - 1 && turns[turns.length - 2]?.role === "assistant" && offeredThisPerson;
-    if (kind !== "asks_for_exit_form" && !answersOffer) {
+    /*
+     * TERMINATION_INTAKE_ENABLED (QA's 17k live test, 12 Nov 2026): a termination letter the manager pasted, written to
+     * the person, is their record of the separation and asks for the exit form. The quote must be the letter's own
+     * sentence that ends the employment, never a question about terminating (`forms/termination-letter.ts`).
+     */
+    const fromLetter = kind === "termination_letter" && check.ok && isTerminationLetter(readEvidence(input.exit_evidence)?.quote ?? "");
+    if (kind === "termination_letter" && !fromLetter) {
+      if (effects) effects.exitOffered = offered;
+      return { exit_not_stated: true, reason_code: "exit_not_stated", evidence: "not_a_termination_letter", ask_exactly: offer, note: "exit_evidence kind termination_letter quotes the pasted letter's own sentence that ends the employment (\"Your employment with … is terminated …\"); these words are not one. Make no card: say what you understood in a few words and end the reply with ask_exactly." };
+    }
+    if (kind !== "asks_for_exit_form" && !answersOffer && !fromLetter) {
       if (effects) effects.exitOffered = offered;
       return { exit_not_stated: true, reason_code: "exit_not_stated", evidence: kind === null ? "exit_kind_missing" : "exit_offer_not_answered", ask_exactly: offer, note: "exit_evidence needs its kind: asks_for_exit_form (the manager's words ask for the exit form or its paperwork), yes_to_exit_offer (this message says yes to your offer of it, right after you asked), or resignation_told (a resignation told, no ask: make no card and end the reply with ask_exactly)." };
     }
@@ -5317,6 +5674,34 @@ export async function proposeForm(
   const dateKept = ACCOUNT_FORMS.has(template.key) && !date && !asksNewForm && latestDates.length === 0 && ownCard?.incidentDate && (datesGiven.length === 0 || datesGiven.some((given) => monthDayToIso(given, today) === ownCard.incidentDate)) ? ownCard.incidentDate : null;
   if (dateKept) date = dateKept;
   /*
+   * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026; port from the sibling app): two or more incident dates, none
+   * chosen, are never a question: the card is dated with the latest ("today", "yesterday" and "last night" count;
+   * `latestIncidentDate`), the reply says so once (dated_latest), and every date stays in the account. Never with
+   * FORM_DATE_IS_TODAY on (that dates it today).
+   */
+  const latestChosen = !date && ACCOUNT_FORMS.has(template.key) && datesGiven.length > 1 && !formDateIsTodayEnabled() && latestIncidentDateEnabled()
+    ? (await import("@/lib/forms/incident-dates")).latestIncidentDate(datesGiven.map((given) => monthDayToIso(given, today)), requestWords, today)
+    : null;
+  if (latestChosen) date = latestChosen;
+  /* The named incident's day, chosen by the model among several dates: every other date is offered (dated_chosen). */
+  const chosenOthers = !latestChosen && date && ACCOUNT_FORMS.has(template.key) && datesGiven.length > 1 && !formDateIsTodayEnabled() && latestIncidentDateEnabled()
+    ? [...new Set(datesGiven.map((given) => monthDayToIso(given, today)))].filter((iso): iso is string => Boolean(iso) && iso !== date).sort()
+    : [];
+  /*
+   * SEPARATED_CARD_KEEPS_DATE_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): "make a seperate incident" rebuilt <P>'s
+   * closing-duties card ("… on 11/24/26") with no date, and it was dated today. An incident card left undated by this
+   * turn, whose own account states exactly one date that the manager typed in this chat and that this person's earlier
+   * card in this chat carried (the server's card record, never the reply's text), keeps it. Not with a date said now,
+   * nor several dates (those are asked), nor with FORM_DATE_IS_TODAY on (dated today by design).
+   */
+  if (!date && ACCOUNT_FORMS.has(template.key) && latestDates.length === 0 && datesGiven.length === 0 && !formDateIsTodayEnabled() && separatedCardKeepsDateEnabled()) {
+    const accountDates = [...new Set(incidentDates(typeof input.what_happened === "string" ? input.what_happened : "", null).map((given) => monthDayToIso(given, today)))];
+    const only = accountDates.length === 1 ? accountDates[0]! : null;
+    const typed = only !== null && incidentDates(managerTurns(context), null).some((given) => monthDayToIso(given, today) === only);
+    const ownEarlier = only !== null && (context.cardRecords ?? []).some((record) => record.incidentDate === only && (employee.id ? record.employeeKey === personKey(employee.id) : !record.employeeKey && record.nameKey === personKey(employee.name)));
+    if (only && typed && ownEarlier && only <= today) date = only;
+  }
+  /*
    * A COPY KEEPS THE DATE OF THE FORM IT COPIES (QA's ruling, 22 Nov 2026, Bubbles round 3, U16: "create a verbal CA for
    * <P> with all the same information given" after a form on file was opened). When this turn read this person's form
    * on file and the card's account is that form's account (its words, not a word list), the card takes that form's date,
@@ -5528,7 +5913,10 @@ export async function proposeForm(
    */
   const rosterPerson = caOnlyFields && employee.id && read.kind === "read" ? read.roster.find((row) => row.id === employee.id) ?? null : null;
   const onFileBefore = date ?? (effects.proposal && effects.proposal.employeeName === employee.name ? effects.proposal.formDate ?? null : null) ?? ownCard?.incidentDate ?? null;
-  const priorsOnFile = rosterPerson ? await finalizedPriorsOnFile(context, rosterPerson, read.kind === "read" ? read.roster : [], today, priorFormsUpToTodayEnabled() ? null : formDatedToday ? givenFormDate ?? today : onFileBefore) : [];
+  const priorsRead = rosterPerson ? await finalizedPriorsOnFile(context, rosterPerson, read.kind === "read" ? read.roster : [], today, priorFormsUpToTodayEnabled() ? null : formDatedToday ? givenFormDate ?? today : onFileBefore) : { forms: [], unread: false };
+  const priorsOnFile = priorsRead.forms;
+  /* The forms on file could not be read (audit, 29 Nov 2026): the history is unknown, never empty (FORMS_ON_FILE_UNAVAILABLE). */
+  const priorFormsUnread = priorsRead.unread;
   const onFileLine = priorsOnFile.length > 0 ? priorsOnFileLine(priorsOnFile) : null;
   /*
    * PAU'S RULING (23 Nov 2026, via QA; a manager did not like it): the forms on file are never added to Prior actions on
@@ -5577,7 +5965,20 @@ export async function proposeForm(
     })
     : [];
   const priorParts = priorActionsRead ? [...(onFileBeside.length > 0 ? [priorsOnFileLine(onFileBeside)] : []), priorActionsRead, ...listedSteps] : [];
-  const priorActions = priorActionsRead ? priorParts.join(priorActionsRead.includes("\n") ? "\n" : "; ").slice(0, 600) : null;
+  const priorActionsStated = priorActionsRead ? priorParts.join(priorActionsRead.includes("\n") ? "\n" : "; ").slice(0, 600) : null;
+  /*
+   * THE FORMS ON FILE GO ON THE CARD (Pau, 26 Nov 2026, port from the sibling app: "Ai saw prior forms but i need them here";
+   * PRIOR_ON_FILE_ON_CARD_ENABLED). This person's forms on file (finalized, or a draft with HR) are added to Prior actions
+   * on their own, after the manager's own steps, each saying what it is, never twice for a date a kept step already has.
+   * They are never "as you said": the manager's quote does not hold their dates. Off, they are offered, as before.
+   */
+  const statedDates = priorActionsStated ? readDates(priorActionsStated) : [];
+  const onFileToAdd = !priorOnFileOnCardEnabled() ? [] : priorsOnFile.filter((prior) => {
+    const iso = onFileDateOf(prior);
+    if (iso === null) return true;
+    return !statedDates.some((held) => sameDate(held, { month: Number(iso.slice(5, 7)), day: Number(iso.slice(8, 10)), year: Number(iso.slice(0, 4)) }));
+  });
+  const priorActions = [priorActionsStated, onFileToAdd.length > 0 ? priorsOnFileLine(onFileToAdd) : null].filter((part): part is string => Boolean(part)).join("; ").slice(0, 600) || null;
   /*
    * THE CARD ON SCREEN KEEPS ITS PRIOR ACTIONS (Pau's round 3, U21 T7; QA, 22 Nov 2026): "add the direct policy from the
    * official manual that goes with this" re-proposed Briony's card with the new policy and no prior_actions, and the card's
@@ -5600,7 +6001,8 @@ export async function proposeForm(
    * U09 / U21: a prior step on this card's Prior actions is never this incident's account (`accountWithoutPriorSteps`).
    * Only the steps the card keeps: a sentence leaves the Observation only when Prior actions holds it, so nothing is lost.
    */
-  if (whatHappened && priorActions) whatHappened = accountWithoutPriorSteps(whatHappened, priorActions, date);
+  // Only the manager's own steps leave the account; a form on file added above is never a sentence of it.
+  if (whatHappened && priorActionsStated) whatHappened = accountWithoutPriorSteps(whatHappened, priorActionsStated, date);
   /*
    * QA's live re-test (21 Nov 2026, item 18): the prior actions the forms on file filled were read back "…, as you said"
    * (the manager never said them). Prior actions are the manager's statement only when their words state the steps
@@ -5828,11 +6230,18 @@ export async function proposeForm(
    * the stated last day, is always kept; today only when no date was stated.
    */
   const askedExitTermination = template.key === appConfig().formKeys.exit && input.exit_type === "termination";
+  /*
+   * Pau's ruling (24 Nov 2026, via QA): "effective immediately for termination - should be dated today". A termination
+   * is dated the date the manager's words state as its own ("effective 11/20", "termination date 11/28", "fired her on
+   * 11/12": `statedTerminationDates`); the model's effective_date counts only when it is one of those. Never a no-show date, never the last day
+   * worked (item 7: that is its own line); with none stated ("effective immediately"), today, said in one line.
+   */
   const exitTermination = askedExitTermination && (await import("@/lib/forms/termination-word")).saysTerminationWord(ownRequestWords)
     ? await (async () => {
-        const effective = lockedExitDate(input.effective_date, requestWords, today);
-        const lastDay = effective ? null : (await import("@/lib/forms/exit-facts")).readExitFacts(requestWords, today).lastDayWorked;
-        return { date: effective ?? lastDay ?? today, dated_today: !effective && !lastDay };
+        const stated = (await import("@/lib/forms/exit-facts")).statedTerminationDates(requestWords, today);
+        const asked = lockedExitDate(input.effective_date, requestWords, today);
+        const effective = asked && stated.includes(asked) ? asked : stated.length === 1 ? stated[0]! : null;
+        return { date: effective ?? today, dated_today: !effective };
       })()
     : null;
   /*
@@ -6087,6 +6496,8 @@ export async function proposeForm(
     ...(exitMethod ? { exitMethod: exitMethod.label, exitMethodQuote: exitMethod.quote } : {}),
     ...(exitReason ? { exitReason: exitReason.text, exitReasonQuote: exitReason.quote } : {}),
     ...(priorActions ? { priorActions } : {}),
+    // Create never saves this card's blank prior actions as "N/A" (audit, 29 Nov 2026).
+    ...(priorFormsUnread ? { priorFormsUnread: true as const } : {}),
     ...(coachingTopic ? { coachingTopic } : {}),
     ...(earlierNames.length > 0 ? { earlierNames } : {}),
     ...(planSteps.length > 0 ? { planSteps } : {}),
@@ -6380,9 +6791,26 @@ export async function proposeForm(
     : undefined;
   const sameDayDate = card.formDate ?? copiedFrom?.formDate ?? null;
   if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !(onScreenSameDay && card.formDate) && !separateStated) {
-    const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate);
+    const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate, template.requiredPermission);
+    /*
+     * THE FORMS ON FILE COULD NOT BE READ (silent-failure audit, 29 Nov 2026): whether this incident already has a form is
+     * unknown, so the card is not made (the guard used to let it through). Said plainly; a separate incident the manager
+     * states still builds it.
+     */
+    if (onFile === null) {
+      const ask = sameIncidentUncheckedLine(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name);
+      effects.replyMustAsk = ask;
+      return {
+        reason_code: "same_incident_unchecked",
+        error: `The forms on file could not be read just now, so it is not known whether ${employee.name} already has this form for ${sameDayDate}. The card was not made. Tell the manager with say_exactly, exactly; never say there is no form on file. If they say this is a separate incident, propose the card again with separate_incident_evidence (their words); otherwise try again on their next message.`,
+        say_exactly: ask,
+      };
+    }
     if (onFile.length > 0) {
-      const ask = sameDayOnFileQuestion(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name, onFile);
+      /* SAME_INCIDENT_CREATOR_READ_ENABLED: a manager who may not open the Forms Register is never offered to open the form. */
+      const creatorRead = (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
+      const mayOpen = creatorRead ? (await import("@/lib/forms/chat-form-records")).mayOpenFormsOnFile(context.actor.role) : true;
+      const ask = sameDayOnFileQuestion(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name, onFile, creatorRead ? { mayOpen } : {});
       effects.replyMustAsk = ask;
       effects.sameIncidentAsked = { templateKey: template.key, employeeKey: personKey(employee.id!), date: sameDayDate };
       return {
@@ -6404,6 +6832,30 @@ export async function proposeForm(
     const offer = nextPersonOffer(card.templateName ?? template.name, next);
     effects.replyMustAsk = offer;
     return { ...refused, reason_code: "one_card", error: `${refused.error} Describe only the card on screen, never say both cards are ready, and end your reply with exactly: ${offer}`, ask_exactly: offer };
+  }
+  /*
+   * ONE_CARD_PER_INCIDENT_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): "coaching for <P> for
+   * closing duties on 11/24 and being late on 11/7 11/12", then "this is seperate", and the loop proposed one card and
+   * then the other in one turn. A reply carries one card: the second replaced the first, and the reply began "And here's
+   * …". The same person and form, a card already set this turn, and an account whose dates share none of that card's
+   * (both accounts dated): another incident. It is refused here, where nothing awaits between the check and the set, as
+   * another person's card is; the first card stays and the reply offers the other one. A re-proposal of the same card
+   * (the same dates, or an undated account) is unchanged.
+   */
+  if (effects.proposal && oneCardPerIncidentEnabled()) {
+    const shownDates = new Set(incidentDates(effects.proposal.issue ?? "", null).map((given) => monthDayToIso(given, today)));
+    /* The model's own account for this card (a kept account on screen would hide the other incident's dates). */
+    const theseGiven = incidentDates(typeof input.what_happened === "string" && input.what_happened.trim() ? input.what_happened : card.issue ?? "", null);
+    const theseDates = theseGiven.map((given) => monthDayToIso(given, today));
+    if (shownDates.size > 0 && theseDates.length > 0 && theseDates.every((iso) => !shownDates.has(iso))) {
+      const first = (card.employeeName ?? employee.name).split(/\s+/)[0] || employee.name;
+      const offer = anotherIncidentOffer(card.templateName ?? template.name, first, theseGiven);
+      effects.replyMustAsk = offer;
+      return {
+        reason_code: "one_card_another_incident", error: `A ${card.templateName ?? template.name} card for ${effects.proposal.employeeName ?? first} (another incident) is already shown in this reply, and a reply carries one card. Describe only the card on screen, never say both cards are ready, and end your reply with exactly: ${offer} Propose this one when the manager says yes.`,
+        ask_exactly: offer,
+      };
+    }
   }
   /* U22: read back from the card's final account (shortened names included), so the reply's line matches it. */
   if (card.exitReadBack) card.exitReadBack = (await import("./exit-read-back")).exitReadBack({ dateLines: await exitDateLines(requestWords, today, Boolean(exitTermination)), account: card.issue ?? null, termination: Boolean(exitTermination), detailLines: await exitDetailReadLines(requestWords, today, Boolean(exitTermination), card.exitReason) });
@@ -6546,7 +6998,7 @@ export async function proposeForm(
      */
     ...(levelNotGiven ? { level_not_given: { option: levelNotGiven, note: `This card has no warning level, and the manager's message names the form's ${levelNotGiven === "written" ? "Written" : "Verbal"} Warning option. If it states THIS form's level, propose the card again with warning_level ${levelNotGiven} and level_evidence quoting those words; if it is history ("written up before"), leave the level unset.` } } : {}),
     ...(level || payroll || (priorActions && priorStated)
-      ? { stated: { ...(level ? { warning_level: level } : {}), ...(payroll ? { payroll_deduct: payroll } : {}), ...(payroll === "yes" && amount ? { payroll_amount: `$${amount.replace(/^\$/, "")}` } : {}), ...(priorActions && priorStated ? { prior_actions: priorActions } : {}) } }
+      ? { stated: { ...(level ? { warning_level: level } : {}), ...(payroll ? { payroll_deduct: payroll } : {}), ...(payroll === "yes" && amount ? { payroll_amount: `$${amount.replace(/^\$/, "")}` } : {}), ...(priorActionsStated && priorStated ? { prior_actions: priorActionsStated } : {}) } }
       : {}),
     /*
      * QA's live finding (16 Nov 2026): "as you said" only for what THIS message stated. The level and payroll whose
@@ -6556,12 +7008,21 @@ export async function proposeForm(
     ...(statedThisTurn.length > 0 ? { stated_this_turn: statedThisTurn } : {}),
     /* AMOUNT_UNKNOWN_ACK (batch H1): "I don't know the amount" leaves it blank for the manager, said once, never asked again. */
     ...(corrective && payroll === "yes" && !amount ? (saysAmountUnknown(context.question, context.history, { amountOpen: true }) ? { payroll_amount_unknown: true } : { payroll_amount_unset: true }) : {}),
-    ...(datesGiven.length > 1 ? { dates_given: datesGiven, ...(date ? { date_chosen: date } : {}) } : {}),
+    /*
+     * FORM_DATE_IS_TODAY_ENABLED (Pau, 29 Nov 2026: "Yes form is today, make sure ai not get confuse whe manager mention
+     * alot of dates"; port from the sibling app): the form is dated the day it is written, so the dates are no question.
+     * dates_given (which asks "Which date goes on the form?") is never sent; form_dated_today says the form's date once and
+     * keeps every date in what happened. Off, as before.
+     */
+    ...(datesGiven.length > 1 && !formDatedToday ? { dates_given: datesGiven, ...(date ? { date_chosen: date } : {}) } : {}),
+    ...(latestChosen && (card.formDate ?? null) === latestChosen ? { dated_latest: { date: latestChosen, dates: datesGiven, say_exactly: latestDateLine(latestChosen) } } : {}),
+    ...(chosenOthers.length && (card.formDate ?? null) === date ? { dated_chosen: { date, other_dates: chosenOthers, say_exactly: chosenDateLine(date!, chosenOthers) } } : {}),
+    ...(formDatedToday && (card.formDate ?? today) === today ? { form_dated_today: { incident_dates: datesGiven, say_exactly: formDatedTodayLine(datesGiven.length) } } : {}),
     /*
      * Batch G (G16): this chat already asked which date; a second ask is never made (the rules book: use the best reading).
      * #1055's follow-up (QA, 20 Nov 2026): known from the card records ("form_date" asked), never by reading the replies.
      */
-    ...(datesGiven.length > 1 && (context.cardRecords ?? []).some((record) => record.asked.includes("form_date")) ? { dates_asked_before: true } : {}),
+    ...(datesGiven.length > 1 && !formDatedToday && (context.cardRecords ?? []).some((record) => record.asked.includes("form_date")) ? { dates_asked_before: true } : {}),
     /* Item 25 (see `attendanceUnsaid`): the card is made; the reply asks the kind once, beside it, and never again. */
     ...(attendanceUnsaid
       ? {
@@ -6606,13 +7067,14 @@ export async function proposeForm(
      * Pau's ruling (23 Nov 2026): the forms on file are offered, never added. ask_exactly is the one line the reply ends
      * with; on the manager's yes (or when they name one), propose again with prior_actions holding it.
      */
-    ...(priorsOnFile.length > 0 ? { prior_on_file: { forms: priorsOnFile, line: onFileLine, on_card: false, ...(onFileOffer ? { ask_exactly: onFileOffer } : {}) } } : {}),
+    ...(priorFormsUnread ? { forms_on_file_unavailable: { note: FORMS_ON_FILE_UNAVAILABLE, say_exactly: formsOnFileUnreadLine(card.employeeName ?? employee.name) } } : {}),
+    ...(priorsOnFile.length > 0 ? { prior_on_file: { forms: priorsOnFile, line: onFileLine, on_card: onFileToAdd.length > 0, ...(onFileToAdd.length > 0 ? { used_on_card: true } : {}), ...(onFileOffer ? { ask_exactly: onFileOffer } : {}) } } : {}),
     /* The owner (24 Nov 2026): a form of theirs for this person already with HR is said, with its offense and policy. */
     ...(otherWithHr.length > 0 ? { with_hr: { forms: otherWithHr.map(({ instanceId, form, date, state, offense, policy }) => ({ instance_id: instanceId, form, date, state, offense, policy })), say_exactly: formsWithHrLine(card.employeeName ?? employee.name, otherWithHr) } } : {}),
     ...(corrective && payroll === "yes" && !amount && statedAmount ? { payroll_amount_said: `$${statedAmount}` } : {}),
     ...(cleaning && !careAndCleaning ? { cleaning_duty: cleaning } : {}),
     ...(awaiting ? { policy_named_by_manager: policyNamedByManager } : {}),
-    ...(datedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
+    ...(datedToday && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
     /*
      * f048b (QA's live 23a, 20 Nov 2026): the follow-up date Create sets (#1134: stated, else a week after the form date),
      * said on the card so the reply never denies a follow-up the saved form will have.
@@ -6627,8 +7089,12 @@ export async function proposeForm(
      * no longer active is found in Woven: the card gives only the inactive line, never staff_list.
      */
     ...(offRosterName ? await (async () => {
-      const inactive = await inactiveMatch(context.actor.scope, employee.name);
-      return inactive
+      const former = await formerEmployeeMatch(context.actor.scope, employee.name);
+      /* E3: the typed name fits former employees to ask about (several, or a close spelling): the reply asks, never picks. */
+      if (former.kind === "ask") {
+        return { off_roster_name: employee.name, former_employee_question: { ask_exactly: former.askExactly, note: `${employee.name} is nobody on the active staff list and ${former.names.length === 1 ? "is close to a former employee" : `fits ${former.names.length} former employees`} (no longer active in ${staffSystem()}). End the reply with ask_exactly, once; never choose one yourself.` } };
+      }
+      return former.kind === "one"
         ? { off_roster_name: employee.name, inactive_in_woven: { say_exactly: inactiveLine(employee.name), note: `${employee.name} is a former employee, found in ${staffSystem()} as no longer active. Say say_exactly once, and never that ${employee.name} is not on the staff list.` } }
         : { off_roster_name: employee.name, staff_list: context.actor.scope.level === PLACE_LEVEL ? `your ${locationWord()}'s` : "the" };
     })() : {}),
@@ -7079,7 +7545,7 @@ export async function editForm(
    * is never privacy_not_asked. The record of what this turn opened, never the words.
    */
   const openedThisTurn = effects.formOpened?.instanceId ?? null;
-  if (id !== context.openFormId && id !== openedThisTurn && !fromShownCard) {
+  if (id !== context.openFormId && id !== openedThisTurn && !fromShownCard && !(context.chatOpenFormIds ?? []).includes(id)) {
     const unchosen = await whichFormRefusal(context, id, (input as { choice_evidence?: unknown }).choice_evidence);
     if (unchosen) return unchosen;
     const refused = await formOnFileRefusal(context, id, input.forms_on_file_evidence);
@@ -7949,10 +8415,25 @@ export async function searchKnowledge(context: ToolContext, effects: ToolEffects
   } catch {
     return { reason_code: "read_failed", error: "The company knowledge base could not be searched just now. Say so; never answer from memory." };
   }
+  /*
+   * K2 port (owner's review, 28 Nov 2026): "only this company's brand" was a rules-book line here. The tool now holds it:
+   * the shared manual's rows reach the model as this company reads them (`brand-rows.ts`), whatever the retriever
+   * returned; a row the vector match already read passes as it is (read again on its own, the same text).
+   */
+  rows = await readRowsForBrand(rows);
   if (scopeManual) rows = scopeToCurrentManual(rows, { limit, dedupeBySection: manualSectionDedupeEnabled() });
   rows = rows.slice(0, limit);
   const markers = rows.map((row) => addSource(effects, rowToCitation(row)));
-  if (rows.length === 0) return { results: [], note: "Nothing in the company knowledge base matches. Say so; never answer from memory." };
+  if (rows.length === 0) {
+    /* GENERAL_ADVICE (the owner, 28 Nov 2026): a general management question may get labelled general advice; a restricted topic points to HR. */
+    const { generalAdviceEnabled } = await import("@/lib/config/chat-quality-flags");
+    if (generalAdviceEnabled()) {
+      const { noMatchNote, restrictedTopic } = await import("@/lib/ai/general-advice");
+      const brand = appConfig().brandName;
+      return { results: [], note: noMatchNote(brand, restrictedTopic(context.question, brand)) };
+    }
+    return { results: [], note: "Nothing in the company knowledge base matches. Say so; never answer from memory." };
+  }
   return {
     results: rows.map((row, index) => ({
       source: markers[index],
@@ -8018,7 +8499,7 @@ function documentFieldKeys(document: unknown): Set<string> {
 export async function openForm(context: ToolContext, effects: ToolEffects, input: { instance_id?: unknown; forms_on_file_evidence?: unknown; choice_evidence?: unknown }): Promise<ToolResult> {
   const id = typeof input.instance_id === "string" ? input.instance_id.trim() : "";
   if (id === "") return { reason_code: "missing_input", error: "Give the form's instance_id (from find_past_forms)." };
-  if (id !== context.openFormId) {
+  if (id !== context.openFormId && !(context.chatOpenFormIds ?? []).includes(id)) {
     const unchosen = await whichFormRefusal(context, id, input.choice_evidence);
     if (unchosen) return unchosen;
     const refused = await formOnFileRefusal(context, id, input.forms_on_file_evidence);

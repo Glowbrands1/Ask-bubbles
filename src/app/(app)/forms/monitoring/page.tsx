@@ -1,3 +1,4 @@
+import { accountNames } from "@/lib/forms/follow-up-owner";
 import type { Metadata } from "next";
 
 import { PermissionGate } from "@/components/permission-gate";
@@ -18,6 +19,7 @@ import {
   type MonitoredForm,
 } from "@/features/forms/monitoring-table";
 import { requirePagePermission } from "@/lib/auth/page";
+import { noteAppUsage } from "@/lib/analytics/app-usage";
 import {
   instanceListFilterFor,
   visibleInstances,
@@ -34,6 +36,9 @@ import { privateAwareLimit, privateCreatorsActive } from "@/lib/forms/private-cr
 import { parseShowCount } from "@/lib/forms/monitoring-page-size";
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
 import { EmployeeFormSearchBox, EmployeeFormSearchResults } from "@/form-revisions/employee-form-search";
+
+/** The Forms Register's line when a store lookup failed (`visibilityIncomplete`): never "no forms". */
+const VISIBILITY_INCOMPLETE_LINE = "This list may be missing forms because your store access couldn't be checked just now. Reload the page in a moment.";
 
 export const metadata: Metadata = { title: "Forms Register" };
 export const dynamic = "force-dynamic";
@@ -60,6 +65,7 @@ export default async function FormMonitoringPage({
   searchParams: Promise<{ view?: string; followup?: string; app?: string; employee?: string; status?: string; show?: string }>;
 }) {
   const identity = await requirePagePermission("view_form_monitoring");
+  noteAppUsage(identity, "form_monitoring");
 
   const { view: requestedView, followup: requestedFollowUp, app: requestedApp, employee: requestedEmployee, status: requestedStatus, show: requestedShow } = await searchParams;
   // How many forms to load: one page, and "Load more" adds a page. See `monitoring-page-size.ts`.
@@ -91,6 +97,8 @@ export default async function FormMonitoringPage({
   const connected = supabaseSecretKeyConfigured();
   const access = connected ? await pageFormsAccess(identity) : null;
   const noStore = access?.noStore === true;
+  /* A store lookup failed (silent-failure audit, 29 Nov 2026): the list is narrower than it should be, and says so. */
+  const visibilityIncomplete = access?.visibilityIncomplete === true;
 
   /*
    * HR APPROVAL (FORMS_HR_APPROVAL_ENABLED). HR gets a "Pending HR approval" tab (`?view=hr`) listing every form
@@ -196,6 +204,7 @@ export default async function FormMonitoringPage({
          * that in form monitoring with a note "approved""). Nobody else is told it went through HR (`mayReadHrDecision`).
          */
         hrApproved: instance.hrApprovalState === "approved" && mayReadHrDecision(access.actor, instance),
+        followUpOwner: instance.followUpOwner ?? null,
         updatedAt: instance.updatedAt,
       });
       forms = instances.map(toMonitored);
@@ -210,6 +219,12 @@ export default async function FormMonitoringPage({
       attention = queue.attention;
       outstanding = queue.forms.map(toMonitored);
       outstandingExcluded = queue.excluded;
+
+      // WHO OWNS EACH FOLLOW-UP (the owner, 27 Nov 2026; port from the sibling app): the name of the person the creator handed it to.
+      const owners = await accountNames([...forms, ...outstanding].map((form) => form.followUpOwner));
+      const named = (form: MonitoredForm): MonitoredForm => (form.followUpOwner ? { ...form, followUpOwnerName: owners.get(form.followUpOwner) ?? "Another manager" } : form);
+      forms = forms.map(named);
+      outstanding = outstanding.map(named);
 
       /*
        * Counted on the server, so the sweep button can state a
@@ -250,6 +265,11 @@ export default async function FormMonitoringPage({
             }
           />
         ) : null}
+        {connected && visibilityIncomplete && !noStore ? (
+          <Notice tone="attention" title="Some of your stores couldn't be loaded just now">
+            {VISIBILITY_INCOMPLETE_LINE}
+          </Notice>
+        ) : null}
         {!hrView ? <MyFormsWithHr rows={myWithHr} /> : null}
 
         {approvedView ? (
@@ -265,6 +285,10 @@ export default async function FormMonitoringPage({
         ) : !connected ? (
           <Notice tone="neutral" title="Forms are not connected in this deployment">
             Forms are stored in the live database, and this deployment has none connected. Nothing here is sample data.
+          </Notice>
+        ) : noStore && visibilityIncomplete ? (
+          <Notice tone="attention" title="Your stores couldn't be loaded just now">
+            {VISIBILITY_INCOMPLETE_LINE}
           </Notice>
         ) : noStore ? (
           <Notice tone="attention" title="No home store is assigned to your account">
@@ -288,7 +312,6 @@ export default async function FormMonitoringPage({
           </Notice>
         ) : (
           <>
-          {employeeSearchOffered ? <EmployeeFormSearchBox query="" /> : null}
           <MonitoringTable
             forms={forms}
             notice={formsIdentityIsUnverified() ? SYNTHETIC_DATA_NOTICE : null}
@@ -301,6 +324,7 @@ export default async function FormMonitoringPage({
             showCount={listLimit}
             demo={demo}
             mayDeleteFinalized={mayDeleteFinalizedForm(identity)}
+            search={employeeSearchOffered ? <EmployeeFormSearchBox query="" className="" /> : null}
           />
           </>
         )}

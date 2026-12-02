@@ -285,3 +285,7 @@ export function LeadersTable({
     </ScrollTable>
   );
 }
+
+
+/* "Usage by person" lives in its own client file: it shows the first rows and a "Show all" button. */
+export { PeopleUsageTable } from "./people-usage-table";

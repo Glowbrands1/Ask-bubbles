@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { businessToday } from "@/lib/business-date";
+import type { FormsActor } from "./access";
 import { isProposalId } from "./proposal-id";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
@@ -114,6 +115,11 @@ export interface InstanceRow {
   hrApprovalRequestedBy: string | null;
   /** Everyone who has ever sent it to HR, first send first; each keeps seeing it while it waits. */
   hrApprovalSenders: string[];
+  /**
+   * Who does the follow-up, when the creator handed it to someone else (the owner, 27 Nov 2026; migration
+   * 20261127003000). Null: the creator, as before. See `follow-up-owner.ts`.
+   */
+  followUpOwner?: string | null;
 }
 
 export interface InstanceValueRow {
@@ -163,6 +169,7 @@ function mapInstance(row: Record<string, unknown>): InstanceRow {
     hrApprovalRequestedAt: (row.hr_approval_requested_at as string | null | undefined) ?? null,
     hrApprovalRequestedBy: (row.hr_approval_requested_by as string | null | undefined) ?? null,
     hrApprovalSenders: Array.isArray(row.hr_approval_senders) ? (row.hr_approval_senders as unknown[]).map(String) : [],
+    followUpOwner: typeof row.follow_up_owner === "string" && row.follow_up_owner.length > 0 ? row.follow_up_owner : null,
   };
 }
 
@@ -827,6 +834,26 @@ export async function applyStatedFacts(
   return keys;
 }
 
+/**
+ * What the person changed on the card: the submitted values that differ from the values the card loaded. A value they
+ * left as loaded is not theirs to write, so whatever is stored now (HR's edit, a chat edit) stands.
+ */
+export function touchedSinceLoad(submitted: Partial<DraftValues>, base: Partial<DraftValues>): Partial<DraftValues> {
+  const baseValues = base.values ?? {};
+  const baseChecked = base.checked ?? {};
+  const values = Object.fromEntries(
+    Object.entries(submitted.values ?? {}).filter(([key, value]) => (baseValues[key] ?? "") !== value),
+  );
+  const checked = Object.fromEntries(
+    Object.entries(submitted.checked ?? {}).filter(([key, ticks]) => {
+      // A selection is a set: the same ticks in another order are not an edit.
+      const before = new Set(baseChecked[key] ?? []);
+      return before.size !== new Set(ticks).size || ticks.some((option) => !before.has(option));
+    }),
+  );
+  return { values, checked };
+}
+
 /** A person's edit. Hand-filled lines and signatures are refused. */
 export async function saveInstanceValues(
   instanceId: string,
@@ -847,6 +874,13 @@ export async function saveInstanceValues(
      * it after checking the actor is an approver and neither the creator nor a sender.
      */
     readonly hrHistoryOnly?: boolean;
+    /**
+     * The values as the card LOADED them (audit, 28 Nov 2026). The card's Save sends every value on the form; without
+     * this, a field someone else changed after the card opened (HR's edit, a chat edit, a second tab) read as "changed"
+     * and was written back to the old value as the manager's. With it, only what the person changed from what they
+     * loaded is written; everything else stays as it is stored now. Absent: every submitted value counts, as before.
+     */
+    readonly base?: Partial<DraftValues>;
   } = {},
 ): Promise<{
   rejected: { key: string; reason: string }[];
@@ -867,7 +901,7 @@ export async function saveInstanceValues(
   }
 
   const document = parseFormDocument(loaded.version.document);
-  const result = enforcePersonEdit(document, loaded.instance.variantKey, submitted);
+  const result = enforcePersonEdit(document, loaded.instance.variantKey, options.base ? touchedSinceLoad(submitted, options.base) : submitted);
   /*
    * A NOTICE DATE TYPED WHILE "SUBMITTED & FULFILLED NOTICE" IS UNTICKED IS REFUSED, and said so (Pau, 25 Nov 2026).
    * The box as it will stand after this save: what was sent, else what is stored.
@@ -1169,6 +1203,12 @@ export interface FinalizeOptions {
   readonly fromHrApproval?: boolean;
   /** With `fromHrApproval`: the HR account that approved, stored on the form's private approval columns only. */
   readonly hrDecidedBy?: string;
+  /**
+   * Who is finalizing, to look up the forms on file under their own Forms Register visibility before a blank Corrective
+   * Action history box is written "N/A" (`fillNoPriorActionsFound`). Without it nothing is looked up, so nothing is
+   * written: the box is never called empty unlooked.
+   */
+  readonly reader?: FormsActor;
 }
 
 /**
@@ -1221,14 +1261,32 @@ export function finalizePreflight(before: LoadedInstance, options: FinalizeOptio
  * Finalize and at "Finalize and send for approval", a Corrective Action whose history box is still blank — no step the
  * manager stated, no form on file the draft found — is written "N/A" by the app, with provenance saying so, rather than
  * refused. Anything already in the box is left exactly as it is. Returns the form as it now stands.
+ *
+ * ONLY WHEN THE LOOKUP SAID NONE (audit, 29 Nov 2026). It used to write "N/A" without looking, so a draft whose forms on
+ * file could not be read was frozen saying there was no history. Now the forms on file are looked up first, under the
+ * finalizing person's own visibility (`reader`), as the draft route reads them: "N/A" only when that read succeeded and
+ * found none to list. A failed read, or forms on file, leaves the box blank, so Finalize's required-field check asks the
+ * manager to fill in Prior actions while the form is still a draft.
  */
-export async function fillNoPriorActionsFound(before: LoadedInstance, actor: string): Promise<LoadedInstance> {
+export async function fillNoPriorActionsFound(before: LoadedInstance, actor: string, reader: FormsActor | null = null): Promise<LoadedInstance> {
   if (!allFieldsRequiredEnabled() || !editableDraftNow(before.instance)) return before;
   const onForm = fieldsForVariant(parseFormDocument(before.version.document), before.instance.variantKey).some(
     (field) => field.key === PRIOR_ACTIONS_KEY,
   );
   if (!onForm) return before;
   if ((before.values.find((row) => row.fieldKey === PRIOR_ACTIONS_KEY)?.value ?? "").trim() !== "") return before;
+  if (!reader) return before;
+  const { foundNoPriorForms, lookUpPriorFormsOnFile } = await import("./prior-forms");
+  const { priorFormsUpToTodayEnabled } = await import("@/lib/config/chat-quality-flags");
+  const lookup = await lookUpPriorFormsOnFile({
+    actor: reader,
+    employeeName: before.instance.employeeName ?? "",
+    excludeInstanceId: before.instance.id,
+    locationId: before.instance.locationId ?? null,
+    // As the draft route reads them (PRIOR_FORMS_UP_TO_TODAY_ENABLED: every form on file up to today).
+    before: priorFormsUpToTodayEnabled() ? businessToday() : before.instance.formDate,
+  });
+  if (!foundNoPriorForms(lookup)) return before;
   await writeValues(before.instance.id, { values: { [PRIOR_ACTIONS_KEY]: NO_PRIOR_ACTIONS_FOUND }, checked: {} }, "system", {
     [PRIOR_ACTIONS_KEY]: { source: "no_prior_actions_found" },
   });
@@ -1263,7 +1321,7 @@ export async function finalizeInstance(
   if (heldForHr(before.instance.hrApprovalState) && options.fromHrApproval !== true && (await hrHoldLive())) {
     throw new HeldForHrError();
   }
-  const checked = options.fromHrApproval === true ? before : await fillNoPriorActionsFound(before, actor);
+  const checked = options.fromHrApproval === true ? before : await fillNoPriorActionsFound(before, actor, options.reader ?? null);
   const { unverified } = finalizePreflight(checked, options);
 
   const supabase = getSupabaseAdmin();
@@ -1412,6 +1470,8 @@ export async function reviseInstance(
       follow_up_date: loaded.instance.followUpDate,
       followed_up_at: loaded.instance.followedUpAt,
       followed_up_by: loaded.instance.followedUpBy,
+      // And its owner, only when one was named (the column exists once 20261127003000 is applied).
+      ...(loaded.instance.followUpOwner ? { follow_up_owner: loaded.instance.followUpOwner } : {}),
     })
     .select("id")
     .single();
@@ -1615,10 +1675,47 @@ async function supersedeRevised(revision: LoadedInstance, actor: string): Promis
     .update({ status: "revised" })
     .eq("id", originalId)
     .eq("status", "finalized")
-    .select("id");
+    .select("id, follow_up_date, followed_up_at, followed_up_by, follow_up_owner");
   if (error) throw new Error(`Could not mark the original form as revised: ${error.message}`);
   if ((data ?? []).length === 0) return;
   await recordEvent(originalId, kind, actor, { revisionId: revision.instance.id });
+  await carryFollowUpToRevision(revision.instance.id, (data ?? [])[0] as Record<string, unknown>);
+}
+
+/**
+ * THE FOLLOW-UP TRACKED ON THE ORIGINAL GOES WITH IT (audit, 28 Nov 2026).
+ *
+ * A revision copies the follow-up once, when it is opened. While it is a draft (days, when it waits for HR) the
+ * ORIGINAL carries the tracking, and that is where a manager marks the follow-up done or hands it to someone else.
+ * Nothing carried that over, so when the revision went live the follow-up came back Overdue and the daily job rang a
+ * fresh "Follow-up overdue" bell. Now: done on the original is done on the revision WHEN IT IS THE SAME FOLLOW-UP
+ * (the revision kept the original's date; a revision that sets a new date is a new follow-up and stays open), and an
+ * owner named on the original is kept when the revision names none. The revision's own choices are never overwritten.
+ * Best effort: the revision is already final, so a failed carry is logged (ids only), never a failed finalize.
+ */
+async function carryFollowUpToRevision(revisionId: string, original: Record<string, unknown> | undefined): Promise<void> {
+  if (!original) return;
+  const supabase = getSupabaseAdmin();
+  const done = typeof original.followed_up_at === "string" ? original.followed_up_at : null;
+  const date = typeof original.follow_up_date === "string" ? original.follow_up_date : null;
+  const owner = typeof original.follow_up_owner === "string" && original.follow_up_owner ? original.follow_up_owner : null;
+  if (done && date) {
+    const { error } = await supabase
+      .from("form_instances")
+      .update({ followed_up_at: done, followed_up_by: original.followed_up_by ?? null })
+      .eq("id", revisionId)
+      .eq("follow_up_date", date)
+      .is("followed_up_at", null);
+    if (error) console.warn(`instances: the follow-up done on the original could not be carried to revision ${revisionId}.`);
+  }
+  if (owner) {
+    const { error } = await supabase
+      .from("form_instances")
+      .update({ follow_up_owner: owner })
+      .eq("id", revisionId)
+      .is("follow_up_owner", null);
+    if (error) console.warn(`instances: the follow-up owner could not be carried to revision ${revisionId}.`);
+  }
 }
 
 /** Variants a form may be printed as, from its own version. */
@@ -1911,6 +2008,25 @@ export async function setFollowUpDate(
     actor,
     { from: before.followUpDate, to: date },
   );
+  return readInstance(id);
+}
+
+/**
+ * Hands the follow-up to someone else, or back to the creator (`ownerId` null). Who may own it is decided by the
+ * caller (`assignFollowUpOwner` in `follow-up-owner.ts`, the one path the route and the AI take); this only writes it
+ * and records `follow_up_owner_changed` with the accounts before and after. Naming the creator stores null: the
+ * creator is the owner when nobody else is.
+ */
+export async function setFollowUpOwner(id: string, ownerId: string | null, actor: string): Promise<InstanceRow> {
+  const before = await readInstance(id);
+  const next = ownerId && ownerId !== before.createdBy ? ownerId : null;
+  if (before.followUpOwner === next) return before;
+
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from("form_instances").update({ follow_up_owner: next }).eq("id", id);
+  if (error) throw new Error(`Could not set who owns the follow-up: ${error.message}`);
+
+  await recordEvent(id, "follow_up_owner_changed", actor, { from: before.followUpOwner, to: next });
   return readInstance(id);
 }
 

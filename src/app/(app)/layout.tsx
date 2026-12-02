@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import { businessToday } from "@/lib/business-date";
 import { pageShowsAppSwitcher, pageShowsLeadershipHubTab } from "@/lib/auth/app-switcher";
-import { pageIdentity } from "@/lib/auth/page";
+import { pageCan, pageIdentity } from "@/lib/auth/page";
 import { l10TabsForLayout } from "@/features/l10/data.server";
 import { pageFormsAccess } from "@/lib/forms/page-scope";
 import { readFollowUpQueue } from "@/lib/forms/follow-up-queue";
@@ -11,6 +11,26 @@ import { bellFor } from "@/lib/notifications/bell-for";
 import type { BellData } from "@/lib/notifications/types";
 import { hrQueueSummary } from "@/lib/forms/hr-approval";
 import { siblingHrWaiting } from "@/lib/partner/sibling-hr-waiting";
+import { voiceInputEnabledFor } from "@/lib/voice/voice-config";
+import { VoiceAccessProvider, type VoiceAccess } from "@/features/voice/voice-access";
+import { WhatsNewAccessProvider } from "@/features/whats-new/whats-new-access";
+import { whatsNewVisibleFor } from "@/lib/whats-new/whats-new-access";
+import { CalendarPopup } from "@/features/calendar/calendar-popup";
+
+/**
+ * VOICE_INPUT_ENABLED: whether this person sees the mic in the AI chat boxes, decided here on the server from the
+ * verified sign-in (`voiceInputEnabledFor`: the flag, not demo mode, the key set, the email on VOICE_INPUT_USERS). The
+ * browser gets a yes/no and the user id (to remember the first-use choice); never the list. The route checks again.
+ */
+async function voiceAccessForLayout(): Promise<VoiceAccess> {
+  try {
+    const identity = await pageIdentity();
+    if (!identity?.verified || !voiceInputEnabledFor({ email: identity.email })) return { enabled: false, userKey: null };
+    return { enabled: true, userKey: identity.subject };
+  } catch {
+    return { enabled: false, userKey: null };
+  }
+}
 
 /**
  * COUNTS, NOT HUES — the rail's overdue badge.
@@ -86,16 +106,48 @@ async function waitingForHr(identity: Awaited<ReturnType<typeof pageIdentity>>):
   }
 }
 
+/**
+ * WHAT'S NEW: whether the signed-in person sees its sidebar entry and search hit, decided here from the verified session
+ * (`whatsNewVisibleFor`: everyone once NEXT_PUBLIC_WHATS_NEW_ENABLED is on, else WHATS_NEW_USERS). The browser is told
+ * yes or no, never the list. Hidden on any error.
+ */
+async function whatsNewForLayout(): Promise<boolean> {
+  try {
+    return whatsNewVisibleFor((await pageIdentity()) ?? {});
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * THE FLOATING CALENDAR (port from the sibling app; the owner, 27 Nov 2026): for the people the Calendar page itself lets
+ * in (view_overview), the pop-up's key for this person (their user id, to remember where they left it). Null: no pop-up.
+ */
+async function calendarPopupFor(): Promise<{ userKey: string } | null> {
+  try {
+    const identity = await pageIdentity();
+    if (!identity?.verified || !identity.subject || !(await pageCan("view_overview"))) return null;
+    return { userKey: identity.subject };
+  } catch {
+    return null;
+  }
+}
+
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const [overdueFollowUps, showAppSwitcher, showLeadershipHub, meetingTabs, bell] = await Promise.all([
+  const [overdueFollowUps, showAppSwitcher, showLeadershipHub, meetingTabs, bell, voiceAccess, calendarPopup, whatsNew] = await Promise.all([
     overdueCount(),
     pageShowsAppSwitcher(),
     pageShowsLeadershipHubTab(),
     // The DM L10 tab: only for people the Leadership Hub lists as attendees (see features/l10).
     l10TabsForLayout(),
     bellForLayout(),
+    voiceAccessForLayout(),
+    calendarPopupFor(),
+    whatsNewForLayout(),
   ]);
   return (
+    <VoiceAccessProvider value={voiceAccess}>
+    <WhatsNewAccessProvider visible={whatsNew}>
     <AppShell
       overdueFollowUps={overdueFollowUps}
       showAppSwitcher={showAppSwitcher}
@@ -104,6 +156,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       bell={bell}
     >
       {children}
+      {/* Mounted here so it stays open, where it was, while the person moves between pages. */}
+      {calendarPopup ? <CalendarPopup userKey={calendarPopup.userKey} /> : null}
     </AppShell>
+    </WhatsNewAccessProvider>
+    </VoiceAccessProvider>
   );
 }

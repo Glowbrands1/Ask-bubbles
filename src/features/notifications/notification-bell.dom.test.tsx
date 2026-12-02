@@ -15,7 +15,8 @@ const push = vi.fn();
 const markRead = vi.fn<(ids: string[] | null) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
 const dismiss = vi.fn<(ids: string[] | null) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
 const markUnread = vi.fn<(ids: string[]) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 vi.mock("./actions", () => ({
   markNotificationsReadAction: (ids: string[] | null) => markRead(ids),
   dismissNotificationsAction: (ids: string[] | null) => dismiss(ids),
@@ -43,6 +44,10 @@ afterEach(() => {
 
 /* Changed on purpose (Pau, 23 Nov 2026): each row now has an × whose name holds the row's title ("Remove notification:
  * <title>"), so a row is found by a name that starts with its title. */
+/* Read rows are under the History tab (Pau, 28 Nov 2026: "for notification can we get history tab"). */
+const history = () => fireEvent.click(screen.getByRole("tab", { name: "History" }));
+const unreadTab = () => fireEvent.click(screen.getByRole("tab", { name: /^Unread/ }));
+
 describe("the notification bell", () => {
   it("shows how many are unread", () => {
     render(<NotificationBell data={data} />);
@@ -139,6 +144,7 @@ describe("removing notifications from the bell", () => {
   it("removing a read one leaves the unread count as it was", async () => {
     render(<NotificationBell data={data} />);
     open();
+    history(); // changed on purpose: a read row is under History now
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Remove notification: Old one" }));
     });
@@ -260,10 +266,12 @@ describe("marking a notification unread so it stays", () => {
   it("a read row can be marked unread: it goes bold, the count goes up, and it is not opened or removed", async () => {
     render(<NotificationBell data={data} />);
     open();
+    history(); // changed on purpose: a read row is under History, and marked unread it goes back to Unread
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Mark as unread: Old one" }));
     });
     expect(markUnread).toHaveBeenCalledWith(["n0"]);
+    unreadTab();
     expect(push).not.toHaveBeenCalled();
     expect(dismiss).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Notifications, 3 unread" })).toBeTruthy();
@@ -276,21 +284,25 @@ describe("marking a notification unread so it stays", () => {
     render(<NotificationBell data={data} />);
     open();
     expect(screen.queryByRole("button", { name: "Mark as unread: Rowan Pike sent a form for approval" })).toBeNull();
+    history(); // changed on purpose: the read row is under History
     expect(screen.getByRole("button", { name: "Mark as unread: Old one" })).toBeTruthy();
   });
 
   it("opening it reads it again, and it can be marked unread once more", async () => {
     render(<NotificationBell data={data} />);
     open();
+    history(); // changed on purpose: the read row is under History
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Mark as unread: Old one" }));
     });
+    unreadTab();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /^Old one/ }));
     });
     expect(markRead).toHaveBeenCalledWith(["n0"]);
     expect(screen.getByRole("button", { name: "Notifications, 2 unread" })).toBeTruthy();
     open();
+    history();
     expect(screen.getByRole("button", { name: "Mark as unread: Old one" })).toBeTruthy();
   });
 
@@ -300,6 +312,7 @@ describe("marking a notification unread so it stays", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
     });
+    history(); // changed on purpose: once read, every row is under History
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Mark as unread: Old one" }));
     });
@@ -340,5 +353,118 @@ describe("the other app's waiting forms on the bar (Pau, 24 Nov 2026: \"fix\")",
     fireEvent.click(bar);
     expect(screen.getByRole("link", { name: /2 forms still need your decision/ }).getAttribute("href")).toBe("/forms/monitoring?view=hr");
     expect(screen.getByRole("link", { name: /1 in Other App needs your decision/ }).getAttribute("href")).toBe("/forms/monitoring?view=hr&app=sibling");
+  });
+});
+
+/*
+ * Pau, 26 Nov 2026, of the daily follow-up notices: "ability to click from notification that they have completed it like
+ * COmpleted or extend". A follow-up notice carries its form; the bell offers Completed and Extend on it, through the
+ * same follow-up route the Forms Register uses. Names are invented.
+ */
+describe("ability to click from notification that they have completed it like COmpleted or extend", () => {
+  const FORM = "0b6f3c1e-2d4a-4c5b-9e8f-112233445566";
+  const notice: BellData = {
+    unread: 1,
+    items: [
+      {
+        id: "fu1",
+        kind: "form_follow_up_overdue",
+        title: "Follow-up overdue",
+        body: "Your follow-up on the Corrective Action for Marlo Quint was due Nov 24 and is not marked done yet.",
+        href: `/forms/monitoring?followup=overdue&form=${FORM}`,
+        createdAt: new Date().toISOString(),
+        readAt: null,
+      },
+    ],
+  };
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  function stubFetch(ok = true) {
+    calls.length = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({ url, method: String(init.method), body: JSON.parse(String(init.body)) });
+        return new Response(JSON.stringify(ok ? { instance: {} } : { error: "This follow-up is already marked complete." }), { status: ok ? 200 : 409 });
+      }),
+    );
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    refresh.mockClear();
+  });
+
+  it("Completed marks the follow-up done and clears the notice", async () => {
+    stubFetch();
+    render(<NotificationBell data={notice} />);
+    fireEvent.click(screen.getByRole("button", { name: /Notifications/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Completed" }));
+    });
+    expect(calls).toEqual([{ url: `/api/forms/instances/${FORM}/follow-up`, method: "POST", body: { action: "complete" } }]);
+    expect(await screen.findByText("Marked done.")).toBeTruthy();
+    expect(dismiss).toHaveBeenCalledWith(["fu1"]);
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("Extend sets a new follow-up date", async () => {
+    stubFetch();
+    render(<NotificationBell data={notice} />);
+    fireEvent.click(screen.getByRole("button", { name: /Notifications/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Extend" }));
+    fireEvent.change(screen.getByLabelText("New follow-up date"), { target: { value: "2030-01-15" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save date" }));
+    });
+    expect(calls).toEqual([{ url: `/api/forms/instances/${FORM}/follow-up`, method: "PUT", body: { date: "2030-01-15" } }]);
+    expect(await screen.findByText("Moved to Jan 15.")).toBeTruthy();
+  });
+
+  it("a refusal is shown, and the notice stays", async () => {
+    stubFetch(false);
+    render(<NotificationBell data={notice} />);
+    fireEvent.click(screen.getByRole("button", { name: /Notifications/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Completed" }));
+    });
+    expect((await screen.findByRole("alert")).textContent).toMatch(/already marked complete/);
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  it("other notifications get no Completed / Extend", () => {
+    render(<NotificationBell data={data} />);
+    fireEvent.click(screen.getByRole("button", { name: /Notifications/ }));
+    expect(screen.queryByRole("button", { name: "Completed" })).toBeNull();
+  });
+});
+
+/*
+ * Pau, 28 Nov 2026: "for notification can we get history tab unread when we click it pls". The bell opens on Unread;
+ * History holds what was read; a row opened is read, and the next time the bell opens it is under History.
+ */
+describe("for notification can we get history tab unread when we click it pls", () => {
+  const open = () => fireEvent.click(screen.getByRole("button", { name: /Notifications/ }));
+
+  it("opens on Unread, with the read ones under History", () => {
+    render(<NotificationBell data={data} />);
+    open();
+    expect(screen.getByRole("tab", { name: "Unread (2)" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: /^Rowan Pike sent a form for approval/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Old one/ })).toBeNull();
+    history();
+    expect(screen.getByRole("button", { name: /^Old one/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Rowan Pike sent a form for approval/ })).toBeNull();
+  });
+
+  it("a row clicked is read, and is under History the next time the bell opens", async () => {
+    render(<NotificationBell data={data} />);
+    open();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Rowan Pike sent a form for approval/ }));
+    });
+    expect(markRead).toHaveBeenCalledWith(["n2"]);
+    open();
+    expect(screen.queryByRole("button", { name: /^Rowan Pike sent a form for approval/ })).toBeNull();
+    history();
+    expect(screen.getByRole("button", { name: /^Rowan Pike sent a form for approval/ })).toBeTruthy();
   });
 });

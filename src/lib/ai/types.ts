@@ -92,6 +92,13 @@ export interface AskRequest {
   scopeId: string;
   attachedDocumentIds?: string[];
   /**
+   * FILES ATTACHED TO THIS QUESTION (the composer's attach button): images, PDFs, Word and text, as data URLs.
+   *
+   * This turn's only; checked again by `/api/chat` (`lib/chat/attachments.server.ts`: types, count, size, inline data
+   * only) and read by the model on both paths. Never stored, never logged.
+   */
+  attachments?: ChatFileAttachment[];
+  /**
    * Browser-local id of the message carrying `question`.
    *
    * PROVENANCE, NOT AUTHORITY — the same status as the ids on `history`. It
@@ -118,6 +125,11 @@ export interface AskRequest {
    * scope through `authorizeInstance`, and ignores an id that fails either.
    */
   activeFormInstanceId?: string;
+  /**
+   * OPEN_FORMS_IN_CHAT_ENABLED: every form created or opened in this chat, newest first (ids only, at most six), so the
+   * loop knows the earlier ones are still on screen. Each is re-checked against the caller's access before it is used.
+   */
+  openFormInstanceIds?: string[];
   /**
    * SAME_FORM_COPY_NEW_PERSON_ENABLED: the form the previous answer offered to
    * copy for a person not named yet. ORCHESTRATION, NOT AUTHORITY: the server
@@ -197,6 +209,15 @@ export interface AskRequest {
    * failing the insert and losing the whole event.
    */
   surface?: ActivitySurface | null;
+  /**
+   * VOICE_INPUT_ENABLED: the question was dictated with the mic (`api/chat/voice`) and then sent. `voiceTraceId` is the
+   * voice route's trace id; `voiceEdited` says whether the sent text differs from the transcript as it landed in the
+   * box. Recorded on the chat trace (`slots.voice_input`) and nothing else: no decision reads them, and they are never
+   * a reason to skip the agent loop.
+   */
+  inputMode?: "voice";
+  voiceTraceId?: string;
+  voiceEdited?: boolean;
   context: AskContext;
 }
 
@@ -305,6 +326,11 @@ export interface AskResponse {
    * changed. The chat attaches it to this answer as a form card. An id, never
    * values. See `lib/forms/editable-draft.ts`.
    */
+  /**
+   * A calendar reminder the agent loop proposed this turn (propose_reminder): shown as a card; saved only when the
+   * manager presses Add to calendar (the Calendar's own server action, as that manager).
+   */
+  reminderProposal?: { title: string; date: string; time: string | null; visibility: "only_me" | "my_team" };
   formOpened?: {
     instanceId: string;
     /** Presentation only, until the card's own fetch lands. */
@@ -375,3 +401,11 @@ export interface AIProvider {
  * `enforceResponsibilities` and `AI_WRITABLE` in `lib/forms/responsibility.ts`,
  * which work over the stored document model and are what the live path runs.
  */
+
+/** One attached file as the browser sends it (the AI SDK's file part, without its `type`). */
+export interface ChatFileAttachment {
+  readonly filename: string;
+  readonly mediaType: string;
+  /** `data:<mediaType>;base64,…` — never a remote address. */
+  readonly url: string;
+}

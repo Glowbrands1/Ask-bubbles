@@ -8,13 +8,21 @@ import {
   WOVEN_SYNC_SCHEDULE_ENABLED_ENV,
 } from "@/lib/employees/woven/config";
 import { CRON_REQUESTER, outcomeHttpStatus, runWovenEmployeeSync } from "@/lib/employees/woven/sync";
+import { runAccessLifecycle } from "@/lib/employees/woven/access/apply-run";
+import { accessConfigAlert, applyStepOk } from "@/lib/employees/woven/access/apply-alerts";
+import { notifyOps } from "@/lib/ops/alerts";
+import { cronThrewAlert, wovenEmployeeRunAlerts } from "@/lib/ops/cron-alerts";
+import { readWovenAccessConfig } from "@/lib/employees/woven/access/config";
 import { recordAccessShadowRun } from "@/lib/employees/woven/access/shadow";
+import { announceNewHires } from "@/lib/admin/new-hire-notices.server";
+import { runPositionSync } from "@/lib/admin/position-sync.server";
+import { runAccountLifecycle } from "@/lib/admin/woven-lifecycle.server";
 
 /**
  * GET /api/employees/woven/cron — the scheduled Woven employee sync.
  *
  * ============================================================================
- * SCHEDULED DAILY — 11:17 UTC (`vercel.json`)
+ * SCHEDULED TWICE A DAY — 11:17 and 23:17 UTC (`vercel.json`)
  * ============================================================================
  *
  * Enabled after the first manual dry run and the first manual stored run were
@@ -42,9 +50,20 @@ import { recordAccessShadowRun } from "@/lib/employees/woven/access/shadow";
  *      store is touched.
  *   5. The run lock — at most one sync at a time, enforced by Postgres.
  *
- * WHAT A RUN DOES NOT DO, even when all five are open: change `app_users`, a
- * role, a scope, a location assignment or a login; delete anybody; or write to
- * Woven. See `src/lib/employees/woven/sync.ts`.
+ * WHAT THE DIRECTORY SYNC DOES NOT DO, even when all five are open: change
+ * `app_users`, a role, a scope, a location assignment or a login; delete
+ * anybody; or write to Woven. See `src/lib/employees/woven/sync.ts`.
+ *
+ * AFTER A SUCCESSFUL SYNC — and only then — WOVEN_ACCESS_MODE decides one more
+ * step:
+ *   off     nothing (the default);
+ *   shadow  the access plan is recorded, nothing applied;
+ *   apply   the apply step runs (owner, 28 Nov 2026): with
+ *           WOVEN_ACCESS_APPLY_ACTIONS=DISABLE_TERMINATED, an account Woven
+ *           marks Terminated is disabled and its auth access revoked (ban +
+ *           sessions), behind the plan's guards. Never an account created,
+ *           an invitation, a role or location change, or a delete. See
+ *           `src/lib/employees/woven/access/apply.ts`.
  *
  * THE RESPONSE carries codes and counts only — never a name or an email.
  */
@@ -97,15 +116,54 @@ export async function GET(request: Request) {
     });
   }
 
-  const outcome = await runWovenEmployeeSync({ requestedBy: CRON_REQUESTER, config });
+  let outcome;
+  try {
+    outcome = await runWovenEmployeeSync({ requestedBy: CRON_REQUESTER, config });
+  } catch (error) {
+    await notifyOps(cronThrewAlert("woven_employees", error));
+    throw error;
+  }
 
   /*
-   * SHADOW MODE (WOVEN_ACCESS_MODE=shadow) ONLY: after a successful directory
-   * sync, record what the access sync WOULD do. It applies nothing — see
-   * `access/shadow.ts`. Off (the default), this returns at once and the
-   * response is exactly the sync's outcome.
+   * Only after a SUCCESSFUL directory sync. Shadow records what the access sync
+   * WOULD do (`access/shadow.ts`); apply disables Terminated accounts
+   * (`access/apply.ts`). Off (the default), and the response is exactly the
+   * sync's outcome. Codes and counts only: neither outcome carries a name or
+   * an email.
    */
-  const shadow = outcome.status === "succeeded" ? await recordAccessShadowRun(CRON_REQUESTER) : ({ status: "off" } as const);
-  const body = shadow.status === "off" ? outcome : { ...outcome, accessShadow: shadow };
-  return NextResponse.json(body, { status: outcomeHttpStatus(outcome) });
+  const succeeded = outcome.status === "succeeded";
+  const accessConfig = readWovenAccessConfig();
+  const mode = accessConfig.mode;
+  /* A refused WOVEN_ACCESS_MODE / WOVEN_ACCESS_APPLY_ACTIONS turns the mode off: said, not swallowed (owner, 29 Nov 2026). */
+  const configAlert = accessConfigAlert(accessConfig.problem);
+  if (configAlert) await notifyOps(configAlert);
+  const shadow = succeeded && mode === "shadow" ? await recordAccessShadowRun(CRON_REQUESTER) : ({ status: "off" } as const);
+  /* WOVEN_ACCESS_MODE=apply: turn off the sign-in of someone Woven marks Terminated (access/apply.ts). First, so the termination notice below can say it is disabled. */
+  const lifecycle = succeeded && mode === "apply" ? await runAccessLifecycle(CRON_REQUESTER) : ({ status: "off" } as const);
+  /* WOVEN_LINK_EXISTING_ENABLED: link an existing account by its one exact email match (src/lib/admin/woven-lifecycle.ts). */
+  const accountLinks = succeeded ? await runAccountLifecycle() : ({ status: "off" } as const);
+  /* WOVEN_POSITION_SYNC_ENABLED: access follows Woven's position and store within the manager tiers (src/lib/admin/position-sync.ts). */
+  const positionSync = succeeded ? await runPositionSync() : ({ status: "off" } as const);
+  /* NEW_HIRE_NOTICES_ENABLED: hires, terminations and the email webhook (src/lib/admin/new-hire-notices.ts). Counts only. */
+  const newHireNotices = succeeded ? await announceNewHires({}) : ({ status: "off" } as const);
+  /*
+   * THE APPLY STEP IS NOT HIDDEN BEHIND THE SYNC'S STATUS (owner, 29 Nov 2026). When the access mode is apply, or was
+   * meant to be and its settings were refused, the response says `accessApplyOk` and, when it is false, answers 500
+   * even though the directory sync succeeded, so the run shows as failed in Vercel. The owner is told by an ops alert.
+   */
+  const accessApplyOk = !accessConfig.problem && (lifecycle.status === "off" || applyStepOk(lifecycle));
+  const body = {
+    ...outcome,
+    ...(shadow.status === "off" ? {} : { accessShadow: shadow }),
+    ...(lifecycle.status === "off" ? {} : { accessLifecycle: lifecycle }),
+    ...(lifecycle.status === "off" && !accessConfig.problem ? {} : { accessApplyOk }),
+    ...(accessConfig.problem ? { accessConfigProblem: accessConfig.problem } : {}),
+    ...(accountLinks.status === "off" && !("code" in accountLinks && accountLinks.code) ? {} : { accountLinks }),
+    ...(positionSync.status === "off" && !("code" in positionSync && positionSync.code) ? {} : { positionSync }),
+    ...(newHireNotices.status === "off" ? {} : { newHireNotices }),
+  };
+  /* The directory sync itself, and the steps after it, tell the owner when they fail (audit, 29 Nov 2026). */
+  for (const alert of wovenEmployeeRunAlerts({ sync: outcome, accountLinks, positionSync, newHireNotices })) await notifyOps(alert);
+  const syncStatus = outcomeHttpStatus(outcome);
+  return NextResponse.json(body, { status: accessApplyOk || syncStatus >= 500 ? syncStatus : 500 });
 }

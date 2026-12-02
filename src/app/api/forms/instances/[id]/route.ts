@@ -35,6 +35,7 @@ import {
 import {
   awaitingHr,
   FormNotEditableNowError,
+  hiddenWhileAwaitingHr,
   isCreatorOrSender,
   isHeldForHr,
   redactHrApproval,
@@ -84,7 +85,15 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
      * every other reader. `finalizeToHr` tells the card to label its button "Finalize and send for approval".
      */
     const hrApproval = await hrApprovalViewFor(actor, loaded.instance);
-    const finalizeToHr = await finalizeGoesToHr(actor, loaded.instance).catch(() => false);
+    /*
+     * The approver list unreadable (audit, 29 Nov 2026): the form still opens, without the "send for approval" label, and
+     * the card's Finalize is refused by the POST below with HR_APPROVAL_UNCHECKED. Any other failure is no longer hidden.
+     */
+    const finalizeToHr = await finalizeGoesToHr(actor, loaded.instance).catch((error: unknown) => {
+      // `HrApprovalUncheckedError`, the one 503 `finalizeGoesToHr` throws.
+      if (error instanceof HrApprovalError && error.status === 503) return false;
+      throw error;
+    });
     // The approval columns only for those who may read HR's decision (`redactHrApproval`).
     const withHr = {
       ...redactLoadedHrApproval(actor, loaded),
@@ -110,6 +119,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       checked?: Record<string, string[]>;
       /** "card-change": the finalized form's Change something panel (`finalized-change-panel.tsx`). */
       source?: unknown;
+      /** The values as the card loaded them: only what the person changed from these is written (`touchedSinceLoad`). */
+      base?: { values?: Record<string, string>; checked?: Record<string, string[]> };
     } | null;
 
     /*
@@ -127,7 +138,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       id,
       { values: body?.values ?? {}, checked: body?.checked ?? {} },
       actor.id,
-      { pastHrHold, hrHistoryOnly },
+      { pastHrHold, hrHistoryOnly, ...(sentBase(body?.base) ? { base: sentBase(body?.base)! } : {}) },
     );
     if (pastHrHold || hrHistoryOnly) await recordHrEdit(id, actor);
     /*
@@ -209,6 +220,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
       const instance = await finalizeInstance(id, actor.id, body.followUpDate ?? null, {
         acknowledgeUnverifiedPolicy: body.acknowledgeUnverifiedPolicy === true,
+        // The forms on file are looked up as this person before a blank Prior actions is written "N/A".
+        reader: actor,
       });
       return NextResponse.json({ instance: redactHrApproval(actor, instance) });
     }
@@ -232,7 +245,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
        * AN OPEN REVISION THIS READER MAY NOT SEE (owner, 23 Nov 2026: no leaks). "Edit as new draft" returns the
        * revision already open, which may be someone else's waiting for HR. It is not handed back, nor is why.
        */
-      if (instance.id !== id && !actorMaySeeInstance(actor, instance)) throw new FormNotEditableNowError();
+      // An administrator may open such a form by its link (owner, 27 Nov 2026: "yes admin"), but is not steered into it here.
+      if (instance.id !== id && (!actorMaySeeInstance(actor, instance) || hiddenWhileAwaitingHr(actor, instance))) throw new FormNotEditableNowError();
       return NextResponse.json({ instance: redactHrApproval(actor, instance) });
     }
 
@@ -253,7 +267,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
      * again; the code is what the reason dialog keys off.
      */
     if (error instanceof HrApprovalError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+      // HR approval couldn't be checked (`HrApprovalUncheckedError`): 503 with its code, worth retrying; still a draft.
+      const code = (error as { code?: unknown }).code;
+      return NextResponse.json({ error: error.message, ...(typeof code === "string" ? { code } : {}) }, { status: error.status });
     }
     if (isHeldForHr(error)) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });
@@ -331,4 +347,15 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     }
     return errorResponse(error, "forms/instance/delete");
   }
+}
+
+/** The card's `base`, when it is the shape the card sends: string values and string-array ticks. Anything else is ignored. */
+function sentBase(base: unknown): { values: Record<string, string>; checked: Record<string, string[]> } | null {
+  if (!base || typeof base !== "object") return null;
+  const { values, checked } = base as { values?: unknown; checked?: unknown };
+  const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  if (!isRecord(values) || !isRecord(checked)) return null;
+  if (!Object.values(values).every((value) => typeof value === "string")) return null;
+  if (!Object.values(checked).every((ticks) => Array.isArray(ticks) && ticks.every((tick) => typeof tick === "string"))) return null;
+  return { values: values as Record<string, string>, checked: checked as Record<string, string[]> };
 }

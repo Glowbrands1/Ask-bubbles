@@ -1,5 +1,7 @@
 import { expect, vi } from "vitest";
 
+import { latestIncidentDateEnabled } from "@/lib/config/chat-quality-flags";
+
 import { STAFF, WEST_DODGE, type DirectoryRow, type ReplayCase } from "./cases";
 
 /**
@@ -62,6 +64,15 @@ export const NOV8_FORM_DATE_SAID_CASES: ReplayCase[] = [
       t.as("location_manager", WEST_DODGE);
       const thread = t.thread();
       const reply = await thread.say("create a corrective action for Perpetua Lindqvist, she was late on 10/5/26 and again on 10/15/26");
+      /*
+       * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): two incident dates are no longer asked about, on purpose; the
+       * card is dated with the latest (10/15). Off, they are asked, as this case was written for.
+       */
+      if (latestIncidentDateEnabled()) {
+        expect(reply.content, "two incident dates are still asked about").not.toMatch(ASKED);
+        expect((thread.proposal as { formDate?: string | null } | null)?.formDate ?? null, "the card is not dated 10/15, the latest date").toBe("2026-10-15");
+        return;
+      }
       expect(reply.content, "two incident dates are asked about").toMatch(ASKED);
     },
   },
