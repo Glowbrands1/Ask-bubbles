@@ -6491,7 +6491,7 @@ export function separatedCardKeepsDateEnabled(): boolean {
 }
 
 /**
- * SIGNED_DAY_NOT_FORM_DATE_ENABLED (port from Ask Sunny's silent-failure scan, 2 Dec 2026; default off): a Corrective
+ * SIGNED_DAY_NOT_FORM_DATE_ENABLED (sibling app's silent-failure scan, 2 Dec 2026; default off): a Corrective
  * Action request that says a policy manual and a coaching were "signed" on earlier days was saved dated the manual's
  * signing day. A day written after "signed", "received", "given", "issued", "coached", "previously" or "prior" is an
  * earlier step's day, whatever the step was (a manual, a guide, an acknowledgement), as the incident-date reader already
