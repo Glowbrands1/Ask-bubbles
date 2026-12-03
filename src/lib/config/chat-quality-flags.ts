@@ -6489,3 +6489,14 @@ export function openFormStateInLoopEnabled(): boolean {
 export function separatedCardKeepsDateEnabled(): boolean {
   return envFlag("SEPARATED_CARD_KEEPS_DATE_ENABLED");
 }
+
+/**
+ * SIGNED_DAY_NOT_FORM_DATE_ENABLED (port from Ask Sunny's silent-failure scan, 2 Dec 2026; default off): a Corrective
+ * Action request that says a policy manual and a coaching were "signed" on earlier days was saved dated the manual's
+ * signing day. A day written after "signed", "received", "given", "issued", "coached", "previously" or "prior" is an
+ * earlier step's day, whatever the step was (a manual, a guide, an acknowledgement), as the incident-date reader already
+ * reads it. On: such a day is never the form's date, unless the manager also gives it as an incident date. Off, as before.
+ */
+export function signedDayNotFormDateEnabled(): boolean {
+  return envFlag("SIGNED_DAY_NOT_FORM_DATE_ENABLED");
+}
