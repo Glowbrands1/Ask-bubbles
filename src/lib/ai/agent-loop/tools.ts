@@ -61,6 +61,7 @@ import {
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
   separatedCardKeepsDateEnabled,
+  signedDayNotFormDateEnabled,
   parallelReadsEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { correctedText } from "@/lib/forms/typo-match";
@@ -6039,7 +6040,11 @@ export async function proposeForm(
    * Round 3 U21 (QA, 22 Nov 2026): the steps' dates keep the year written ("signed the jba policys on 6/24/24" is
    * 2024-06-24, which this year's 06-24 never matched), and this person's earlier cards' steps count too.
    */
-  const priorDates = priorStepDates([...statedSteps, askedPriorActions, ...earlierSteps], today);
+  /* SIGNED_DAY_NOT_FORM_DATE_ENABLED (port, 2 Dec 2026): a day written after "signed", "received" and the like is an earlier step's day. */
+  const signedDays = signedDayNotFormDateEnabled()
+    ? readDates(requestWords).filter((read) => PRIOR_STEP_BEFORE.test(sentenceBefore(requestWords, read.index))).map((read) => `${read.month}/${read.day}${read.year ? `/${read.year}` : ""}`)
+    : [];
+  const priorDates = priorStepDates([...statedSteps, askedPriorActions, ...earlierSteps, ...signedDays], today);
   const incidentIsos = new Set(datesGiven.map((given) => monthDayToIso(given, today)));
   const isPriorDate = (iso: string | null | undefined) => Boolean(iso && priorDates.has(iso) && !incidentIsos.has(iso));
   const dateIsPriorAction = isPriorDate(date);
