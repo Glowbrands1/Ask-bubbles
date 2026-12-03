@@ -18,7 +18,8 @@ export const DEC2_SIGNED_DAY_NOT_FORM_DATE_CASES: ReplayCase[] = [
     id: "dec2-signed-day-is-not-the-form-date",
     title: '"… the Policy Manual signed 1/26/26 and … coaching signed 11/24/26 on file": the card is not dated a signed day',
     report: "The sibling app's silent-failure scan, 2 Dec 2026: the saved CA was dated the day a manual was signed",
-    status: { open: "the card is dated the day a document was signed until SIGNED_DAY_NOT_FORM_DATE_ENABLED is on" },
+    // Changed on purpose (3 Dec 2026): its flag is on in production (production-flags.json), so it holds with production's flags. Was open.
+    status: "fixed",
     fixFlags: ["SIGNED_DAY_NOT_FORM_DATE_ENABLED"],
     async run(t) {
       if (!t.loopOn?.()) return;
