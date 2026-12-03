@@ -4153,6 +4153,8 @@ function sentenceBefore(text: string, index: number): string {
 }
 
 /** Words before a date that make it an earlier step's date, in the same sentence. */
+/** A day written right after "signed", "received", "given", "issued" or "coached", in the same clause: a comma, "happened", "occurred" or "again" ends it ("all the same information given, it happened again on 11/20" is a new incident). */
+const SIGNED_DAY_BEFORE = /\b(?:coached|signed|received|given|issued)\b(?:(?!\b(?:happened|occurred|again)\b)[^.,;\n])*$/i;
 const PRIOR_STEP_BEFORE = /\b(?:coached|previous(?:ly)?|prior|signed|received|given|issued|already|had (?:a|her|his|their) (?:verbal|written|ca|coaching))\b[^.\n]*$/i;
 const ACCOUNT_TIME = /\b\d{1,2}(?::|;)\d{2}\s*(?:am|pm)?\b|\b\d{1,2}\s*(?:am|pm)\b/gi;
 const ACCOUNT_MONEY = /\$\s?\d+(?:\.\d{2})?/g;
@@ -6042,7 +6044,7 @@ export async function proposeForm(
    */
   /* SIGNED_DAY_NOT_FORM_DATE_ENABLED (port, 2 Dec 2026): a day written after "signed", "received" and the like is an earlier step's day. */
   const signedDays = signedDayNotFormDateEnabled()
-    ? readDates(requestWords).filter((read) => PRIOR_STEP_BEFORE.test(sentenceBefore(requestWords, read.index))).map((read) => `${read.month}/${read.day}${read.year ? `/${read.year}` : ""}`)
+    ? readDates(requestWords).filter((read) => SIGNED_DAY_BEFORE.test(sentenceBefore(requestWords, read.index))).map((read) => `${read.month}/${read.day}${read.year ? `/${read.year}` : ""}`)
     : [];
   const priorDates = priorStepDates([...statedSteps, askedPriorActions, ...earlierSteps, ...signedDays], today);
   const incidentIsos = new Set(datesGiven.map((given) => monthDayToIso(given, today)));
