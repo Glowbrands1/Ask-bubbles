@@ -64,6 +64,11 @@ describe("the offer letters, named from the templates themselves", () => {
     ]);
   });
 
+  it("does not read a job title as the letter", () => {
+    expect(named("verbal ca for orsolya venkirk, she is a general manager at west dodge")).toEqual([]);
+    expect(named("do verbal for team member Corliss Pellwright at bluffview, sd")).toEqual([]);
+  });
+
   it("does not treat an assistant general manager as the general manager letter", () => {
     expect(named("create an assistant general manager offer letter")).toEqual([
       "offer-letter-assistant-manager",

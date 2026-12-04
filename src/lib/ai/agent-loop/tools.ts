@@ -4538,9 +4538,8 @@ export async function proposeForm(
    * no card until they choose.
    */
   {
-    const latest = libraryFormsNamed(context.question, templates);
-    const fromChat = latest.length === 1 ? latest : libraryFormsNamed(managerTurns(context), templates);
-    const named = fromChat.length === 1 ? fromChat : latest;
+    const letters = templates.filter((row) => /\bletter$/i.test(row.name.trim()));
+    const named = libraryFormsNamed(context.question, letters);
     if (named.length === 1 && named[0]!.key !== template.key) {
       return {
         reason_code: "form_asked_is_another",

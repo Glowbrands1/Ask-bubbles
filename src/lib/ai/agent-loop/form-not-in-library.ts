@@ -87,7 +87,9 @@ export function libraryFormsNamed<T extends { name: string; shortName?: string |
       said = said.replace(/ assistant general manager /g, " ");
     }
     const phrases = [...namePhrases(template.name), ...(template.shortName ? namePhrases(template.shortName) : [])];
-    const phrase = phrases.find((candidate) => said.includes(` ${candidate} `));
+    const lastWord = template.name.trim().split(/\s+/).at(-1)?.toLowerCase().replace(/[^\p{L}]+/gu, "") ?? "";
+    const naming = phrases.filter((candidate) => candidate.split(" ").includes(lastWord));
+    const phrase = naming.find((candidate) => said.includes(` ${candidate} `));
     return phrase ? [{ template, phrase, phrases, said }] : [];
   });
   const kept = hits.filter(
