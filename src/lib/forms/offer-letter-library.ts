@@ -1,0 +1,392 @@
+import { FORM_LETTERHEAD_BRAND_NAME, FORM_LETTER_ADDRESS_FOOTER } from "@/config/company/forms/letterhead";
+
+import { field, type TemplateSeed } from "./catalog";
+import type { FormBlock, FormDocument, FormField } from "./document";
+
+/**
+ * ============================================================================
+ * OFFER LETTERS — ONE TEMPLATE PER ROLE
+ * ============================================================================
+ *
+ * Buff City Soap's offer letters (Pau, 4 Dec 2026), read from the Assistant
+ * Manager and General Manager samples. Two documents, not one with a blank
+ * role: the opening, the bonus line and the hours sentence are not the same
+ * document, and folding them would lose the wording each one prints.
+ *
+ * EVERY PERSON-SPECIFIC VALUE IS A FIELD. The samples named a candidate, a
+ * store, a supervisor, a signer and a set of numbers. None of that is in the
+ * template. What a role always starts from — the position, the bonus program,
+ * the hours, the discount line, the entity — is a default the manager edits
+ * before the letter is sent. Pay, dates, names, the phone and any allowance
+ * start blank.
+ *
+ * WHAT STAYS WORD FOR WORD. The benefits list, the acceptance paragraph and
+ * the signature block. They are paragraphs and a signature row, not fields,
+ * so a draft cannot drift them. The printed letter (`composeOfferLetter`)
+ * uses the same constants, so the screen and the PDF cannot disagree.
+ *
+ * WHO APPROVES. `create_hiring_form`, which is not the coaching exemption, so
+ * Finalize and send for approval waits for HR (Colene, on the approver list).
+ * A draft that has not been sent is private to its creator; HR and an
+ * administrator can still open it, which is what the employee search reads.
+ */
+
+export const ASSISTANT_MANAGER_OFFER_KEY = "offer-letter-assistant-manager";
+export const GENERAL_MANAGER_OFFER_KEY = "offer-letter-general-manager";
+
+export const OFFER_LETTER_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
+  ASSISTANT_MANAGER_OFFER_KEY,
+  GENERAL_MANAGER_OFFER_KEY,
+]);
+
+export type OfferLetterRole = "assistant-manager" | "general-manager";
+
+/** The legal entity the samples open with. Editable: a letter can name another entity. */
+export const OFFER_ENTITY_DEFAULT = "Midwest Soap Makers LLC. dba Buff City Soap";
+
+/**
+ * The acceptance, word for word from both samples. The entity here is the
+ * legal wording, not the editable entity line at the top of the letter.
+ */
+export const OFFER_ACCEPTANCE =
+  "I hereby accept Midwest Soap Makers LLC employment offer as described in this letter. I understand that my acceptance of this offer does not constitute an employment contract and that my employment with Midwest Soap Makers LLC may be terminated, either by my employer or myself at any time, for any reason, with or without notice.";
+
+/** The benefits list, word for word, including the en dash in the paid-time-off line. */
+export const OFFER_BENEFIT_LINES = [
+  "- Health, Dental, and Vision Insurance - Per corporate insurance policies.",
+  "- Participation in a 401K - Per corporate policies.",
+  "- Paid time off – Accrual per corporate policies.",
+  "- Life Insurance provided by company.",
+] as const;
+
+export const OFFER_CLOSING =
+  "We are pleased to offer you the above-mentioned position and hope that you will find your employment with us to be a rewarding experience. If you have any questions, please call me at";
+
+const ALLOWANCE_HELP = "Write the line as it should appear, or N/A if it does not apply.";
+
+function managerLine(
+  key: string,
+  label: string,
+  input: FormField["input"] = "text",
+  extra: Partial<FormField> = {},
+): FormField {
+  return field(key, label, "manager", input, { required: true, ...extra });
+}
+
+function offerDocument(role: OfferLetterRole): FormDocument {
+  const generalManager = role === "general-manager";
+  const blocks: FormBlock[] = [
+    { kind: "letterhead", brand: FORM_LETTERHEAD_BRAND_NAME, title: "Offer of Employment" },
+    {
+      kind: "note",
+      text: "Edit every line before you send this for approval. Offer numbers, compensation bullets and dates stay editable until then. Benefits, the acceptance paragraph and the signature lines are the letter's own wording.",
+    },
+    { kind: "section", label: "The offer" },
+    {
+      kind: "field_row",
+      fields: [
+        field("form_date", "Letter date", "system", "date", {
+          required: true,
+          help: "The date printed at the top of the letter.",
+        }),
+        field("employee_name", "Candidate name", "system", "text", {
+          required: true,
+          help: "How the letter addresses them. A first name or the full name, whichever this letter uses.",
+        }),
+      ],
+    },
+    {
+      kind: "field",
+      field: managerLine("entity_line", "Entity", "text", {
+        defaultValue: OFFER_ENTITY_DEFAULT,
+        help: "The company the offer is made on behalf of.",
+      }),
+    },
+    {
+      kind: "field_row",
+      fields: [
+        managerLine("position", "Position", "text", {
+          defaultValue: generalManager ? "full-time General Manager" : "full-time Assistant Manager",
+        }),
+        field("location", "Location", "system", "text", {
+          required: true,
+          help: "How the letter names the store.",
+        }),
+      ],
+    },
+    {
+      kind: "field_row",
+      fields: [
+        managerLine("supervisor_title", "Supervisor title"),
+        managerLine("supervisor_name", "Supervisor name"),
+      ],
+    },
+    {
+      kind: "field",
+      field: managerLine("start_date", "Benefits and compensation start date", "date", {
+        help: "The proposed start date of the benefits and compensation.",
+      }),
+    },
+
+    { kind: "section", label: "Compensation" },
+    {
+      kind: "field",
+      field: managerLine("pay_line", generalManager ? "Annual salary" : "Hourly pay", "text", {
+        help: generalManager
+          ? "The salary bullet, as it should read. For example: Annual Salary of $ 00,000."
+          : "The hourly bullet, as it should read. For example: $00.00 per hour.",
+      }),
+    },
+    {
+      kind: "field",
+      field: managerLine("bonus_program", "Bonus program", "long_text", {
+        defaultValue: generalManager
+          ? "Participation in the General Manager Store Bonus Program"
+          : "Participation in the Assistant Manager Store Bonus Program",
+        help: generalManager
+          ? "The bonus bullet, without the location or the effective date. Those are the next two lines."
+          : "The bonus bullet, without the effective date. The date is the next line.",
+      }),
+    },
+    ...(generalManager
+      ? [
+          {
+            kind: "field" as const,
+            field: managerLine("bonus_location", "Bonus location", "text", {
+              help: "The location named on the bonus line.",
+            }),
+          },
+        ]
+      : []),
+    {
+      kind: "field",
+      field: managerLine("bonus_effective_date", "Bonus effective date", "date"),
+    },
+    {
+      kind: "field",
+      field: managerLine("cell_phone_allowance", "Cell phone allowance", "text", { help: ALLOWANCE_HELP }),
+    },
+    {
+      kind: "field",
+      field: managerLine("package_allowance", "Tanning package allowance", "text", { help: ALLOWANCE_HELP }),
+    },
+    {
+      kind: "field",
+      field: managerLine("discount_line", "Employee discount", "text", {
+        defaultValue: generalManager
+          ? "Exclusive employee discounts within JB & Associates locations"
+          : "Exclusive employee discounts within JB & Associates Locations",
+      }),
+    },
+
+    { kind: "section", label: "Benefits" },
+    { kind: "paragraph", text: "Benefits:" },
+    ...OFFER_BENEFIT_LINES.map((text): FormBlock => ({ kind: "paragraph", text })),
+
+    { kind: "section", label: "Hours" },
+    {
+      kind: "field_row",
+      fields: [
+        managerLine("min_weekly_hours", "Minimum hours per week", "text", {
+          defaultValue: generalManager ? "45" : "30",
+        }),
+        managerLine("peak_weekly_hours", "Peak-season hours per week", "text", {
+          defaultValue: generalManager ? "45-50+" : "35-40",
+        }),
+      ],
+    },
+    {
+      kind: "field",
+      field: managerLine("peak_season", "Peak season", "text", {
+        defaultValue: "November 1- December 31",
+      }),
+    },
+
+    { kind: "section", label: "Closing" },
+    {
+      kind: "field_row",
+      fields: [managerLine("signer_name", "Signer name"), managerLine("signer_title", "Signer title")],
+    },
+    {
+      kind: "field",
+      field: managerLine("signer_phone", "Signer phone", "text", {
+        help: "The number in \"please call me at\".",
+      }),
+    },
+    { kind: "paragraph", text: `${OFFER_CLOSING} the signer phone above.` },
+
+    { kind: "section", label: "Acceptance" },
+    { kind: "acknowledgement", text: OFFER_ACCEPTANCE },
+    { kind: "signature_row", label: "Signature", dateLabel: "Date" },
+  ];
+
+  return {
+    paper: "letter",
+    style: {
+      letterhead: "centered",
+      headingStyle: "rule",
+      signatureLayout: "ruled",
+      dateFormat: "us",
+      addressFooter: FORM_LETTER_ADDRESS_FOOTER,
+      compose: "offer-letter",
+      offerRole: role,
+      requireAllFields: true,
+    },
+    blocks,
+  };
+}
+
+export function assistantManagerOfferDocument(): FormDocument {
+  return offerDocument("assistant-manager");
+}
+
+export function generalManagerOfferDocument(): FormDocument {
+  return offerDocument("general-manager");
+}
+
+/* ------------------------------------------------------------ the seeds --- */
+
+function offerSeed(role: OfferLetterRole): TemplateSeed {
+  const generalManager = role === "general-manager";
+  return {
+    key: generalManager ? GENERAL_MANAGER_OFFER_KEY : ASSISTANT_MANAGER_OFFER_KEY,
+    name: generalManager ? "General Manager Offer Letter" : "Assistant Manager Offer Letter",
+    shortName: generalManager ? "GM Offer Letter" : "AM Offer Letter",
+    description: generalManager
+      ? "The full-time General Manager offer: salary, the store bonus, allowances, hours and the acceptance."
+      : "The full-time Assistant Manager offer: hourly pay, the store bonus, allowances, hours and the acceptance.",
+    category: "offers",
+    layoutFamily: "standard",
+    requiredPermission: "create_hiring_form",
+    /*
+     * 18 and 19: display_order is written only on insert. Position Transfer
+     * already holds 17.
+     */
+    displayOrder: generalManager ? 19 : 18,
+    document: offerDocument(role),
+    variants: [],
+    revision: 1,
+    revisionNote: generalManager
+      ? "Published from Buff City Soap's General Manager offer letter. Person-specific values are fields. Benefits, the acceptance and the signature block are the sample's own wording."
+      : "Published from Buff City Soap's Assistant Manager offer letter. Person-specific values are fields. Benefits, the acceptance and the signature block are the sample's own wording.",
+    bundledPdfName: generalManager ? "General Manager Offer Letter.pdf" : "Assistant Manager Offer Letter.pdf",
+  };
+}
+
+export const OFFER_LETTER_TEMPLATE_SEEDS: TemplateSeed[] = [
+  offerSeed("assistant-manager"),
+  offerSeed("general-manager"),
+];
+
+/**
+ * Which offer letter a sentence names, when it names one role. Both roles, or
+ * neither, is null: the manager picks the template. "Assistant general
+ * manager" is not either of these letters.
+ */
+export function offerLetterTemplateKey(text: string): string | null {
+  const q = text.toLowerCase();
+  const assistantGeneral = /\bassistant general manager\b/.test(q);
+  const assistant = /\bassistant manager\b/.test(q) || /\bagm\b/.test(q);
+  const general = !assistantGeneral && (/\bgeneral manager\b/.test(q) || /\bgm\b/.test(q));
+  if (assistant && general) return null;
+  if (assistant) return ASSISTANT_MANAGER_OFFER_KEY;
+  if (general) return GENERAL_MANAGER_OFFER_KEY;
+  return null;
+}
+
+/**
+ * An unsent offer letter is private to its creator. HR and an administrator
+ * may still open it (employee search, and approval once it is sent). A filed
+ * letter is an ordinary form. `"ordinary"` leaves the usual location rules in
+ * charge, which is how the creator keeps the form they just started.
+ */
+export function offerLetterDraftAccess(
+  reader: { id: string; hrApprover?: boolean; admin?: boolean },
+  instance: { templateKey: string; status: string; createdBy: string },
+): "ordinary" | "allow" | "deny" {
+  if (!OFFER_LETTER_TEMPLATE_KEYS.has(instance.templateKey) || instance.status !== "draft") return "ordinary";
+  if (reader.id === instance.createdBy) return "ordinary";
+  if (reader.hrApprover === true || reader.admin === true) return "allow";
+  return "deny";
+}
+
+/* ------------------------------------------------------- the printed letter --- */
+
+export interface OfferLetterValues {
+  readonly [key: string]: string | undefined;
+}
+
+/** A stored ISO date as the samples print one: "October 19, 2026". Anything else is kept. */
+export function offerLetterDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return value.trim();
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+/** An allowance left blank or answered N/A is not a bullet on the letter. */
+export function offerAllowanceLine(value: string | undefined): string | null {
+  const trimmed = (value ?? "").trim().replace(/^[-\u2022]\s*/, "");
+  if (trimmed === "" || /^(n\/a|na|none|not applicable)\.?$/i.test(trimmed)) return null;
+  return trimmed;
+}
+
+function textOf(values: OfferLetterValues, key: string): string {
+  return (values[key] ?? "").trim();
+}
+
+/**
+ * The letter, in the sample's order, from the stored fields. Benefits and the
+ * acceptance are the constants above, not a second copy of the wording.
+ */
+export function composeOfferLetter(role: OfferLetterRole, values: OfferLetterValues): string[] {
+  const generalManager = role === "general-manager";
+  const candidate = textOf(values, "employee_name");
+  const entity = textOf(values, "entity_line");
+  const position = textOf(values, "position");
+  const location = textOf(values, "location");
+  const supervisorTitle = textOf(values, "supervisor_title");
+  const supervisorName = textOf(values, "supervisor_name");
+  const supervision = generalManager
+    ? `under direct supervision of the ${supervisorTitle}, ${supervisorName}`
+    : `under direct supervision of the ${supervisorTitle} ${supervisorName}`;
+  const place = generalManager ? `at our ${location}, ` : `in the ${location} location `;
+  const opening = `On behalf of ${entity}, we are pleased to offer you the position of ${position} ${place}${supervision}. The compensation for this full-time position and benefits are described below. The proposed start date of the following benefits and compensation is ${offerLetterDate(textOf(values, "start_date"))}.`;
+
+  const bonusDate = offerLetterDate(textOf(values, "bonus_effective_date"));
+  const bonus = generalManager
+    ? `${textOf(values, "bonus_program")} for the ${textOf(values, "bonus_location")}, effective ${bonusDate}.`
+    : `${textOf(values, "bonus_program")} effective ${bonusDate}.`;
+
+  const bullets = [textOf(values, "pay_line"), bonus, offerAllowanceLine(values.cell_phone_allowance), offerAllowanceLine(values.package_allowance), textOf(values, "discount_line")]
+    .filter((line): line is string => Boolean(line && line.trim() !== ""))
+    .map((line) => `- ${line.replace(/^[-\u2022]\s*/, "")}`);
+
+  const minHours = textOf(values, "min_weekly_hours");
+  const peakHours = textOf(values, "peak_weekly_hours");
+  const season = textOf(values, "peak_season");
+  const hours = generalManager
+    ? `This compensation offer is based on the duties and responsibilities discussed along with all future job responsibilities for the position. This Includes a minimum of ${minHours} hours of work per week and ${peakHours} hours per week during peak seasons (${season}) and when handling additional tasks assigned.`
+    : `This compensation offer is based on the duties and responsibilities discussed along with all future job responsibilities for the position. This includes a minimum of ${minHours} hours of work per week and a maximum of ${peakHours} hours per week during peak seasons (${season}) and when handling additional tasks assigned.`;
+
+  return [
+    offerLetterDate(textOf(values, "form_date")),
+    candidate ? `${candidate},` : "",
+    opening,
+    "Compensation",
+    ...bullets,
+    "Benefits:",
+    ...OFFER_BENEFIT_LINES,
+    hours,
+    `${OFFER_CLOSING} ${textOf(values, "signer_phone")}.`,
+    "Sincerely,",
+    textOf(values, "signer_name"),
+    textOf(values, "signer_title"),
+    OFFER_ACCEPTANCE,
+  ].filter((line) => line.trim() !== "");
+}

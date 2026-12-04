@@ -11,6 +11,12 @@ export const FORM_LETTERHEAD_BRAND = "BUFF CITY SOAP";
 export const FORM_LETTERHEAD_BRAND_NAME = "Buff City Soap";
 
 /**
+ * The line printed at the foot of an offer letter. The site is this brand's.
+ * Person-specific letters do not change it.
+ */
+export const FORM_LETTER_ADDRESS_FOOTER = "121 Cherry Hill Blvd | Lincoln, NE 68510 | buffcitysoap.com";
+
+/**
  * The image printed beside the letterhead, by asset key, or null for none.
  * Register the asset in `src/lib/forms/assets/index.ts` first. No official
  * Buff City Soap logo asset has been supplied, so none is printed.

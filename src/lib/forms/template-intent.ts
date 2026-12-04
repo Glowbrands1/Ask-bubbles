@@ -37,6 +37,11 @@ import { NOT_A_NAME, NOT_A_TYPED_NAME, TYPED_NAME_WORD } from "./name-words";
 import { asksForTeamCoaching } from "./team-subject";
 import { leadingTitleLength } from "./title-before-name";
 import { EXIT_TEMPLATE_KEY } from "./exit-library";
+import {
+  ASSISTANT_MANAGER_OFFER_KEY,
+  GENERAL_MANAGER_OFFER_KEY,
+  offerLetterTemplateKey,
+} from "./offer-letter-library";
 import { isTerminationLetter } from "./termination-letter";
 import { canonicalWarningWording, editDistance } from "./warning-wording";
 // No cycle: `warning-level.ts` reaches nothing that imports this module (see `warning-wording.ts`).
@@ -387,7 +392,18 @@ const TEMPLATE_INTENT: { key: string; matchers: string[] }[] = [
    *
    * The Resignation/Exit Form is not among them: it is `resignation-exit`, named by its
    * own entry above (main #44), and its wording is its own.
+   *
+   * The offer letters sit here so a named letter is that letter. A bare
+   * "offer letter" is not a matcher: it names neither role (`readTemplateIntent`).
    */
+  {
+    key: ASSISTANT_MANAGER_OFFER_KEY,
+    matchers: ["assistant manager offer letter", "agm offer letter"],
+  },
+  {
+    key: GENERAL_MANAGER_OFFER_KEY,
+    matchers: ["general manager offer letter", "gm offer letter"],
+  },
   {
     key: "demotion",
     matchers: [
@@ -1812,7 +1828,30 @@ function readTemplateIntent(rawQuestion: string): TemplateIntent {
     return { kind: "explicit", templateKey: EXIT_TEMPLATE_KEY };
   }
 
-  const requested = requestedNaming(q, question);
+  /*
+   * "assistant general manager offer letter" contains "general manager offer
+   * letter" as words, and that is the performance-plan role, not either offer
+   * letter. Drop that naming and ask which letter.
+   */
+  let requested = requestedNaming(q, question);
+  if (
+    requested &&
+    (requested.key === ASSISTANT_MANAGER_OFFER_KEY || requested.key === GENERAL_MANAGER_OFFER_KEY) &&
+    /\bassistant general manager\b/.test(q)
+  ) {
+    requested = null;
+  }
+  /*
+   * AN OFFER LETTER NAMES ITS ROLE, OR IT ASKS. "Create an assistant manager
+   * offer letter" is that template. "Create an offer letter" names neither
+   * role, so the manager picks. Checked after the explicit namings, which
+   * already catch the published titles.
+   */
+  if (!requested && !informational && (mentions(q, "offer letter") || mentions(q, "offer letters"))) {
+    const roleKey = offerLetterTemplateKey(q);
+    if (roleKey) return { kind: "explicit", templateKey: roleKey };
+    return { kind: "ambiguous" };
+  }
   if (requested) {
     if (informational || askedAbout(q, requested.phrase)) {
       return requested.key === "dpoa"

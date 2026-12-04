@@ -11,6 +11,7 @@ import {
   type FormDocumentStyle,
   type FormVariant,
 } from "./document";
+import { composeOfferLetter } from "./offer-letter-library";
 import { LEADING, PAGE, SIZE, pageLayout, type PageLayout } from "./paper";
 import { decodePng } from "./png";
 import { closingForDisplay } from "./required-closing";
@@ -206,15 +207,21 @@ interface Layout extends PageLayout {
   signatureLayout: "inline" | "ruled";
   /** A stored date value as this version prints it. Identity unless the style asks. */
   date: (value: string) => string;
+  /** The brand address an offer letter prints above the tracing line. */
+  addressFooter?: string;
 }
 
 function layoutFor(style: FormDocumentStyle | undefined): Layout {
+  const base = pageLayout(style?.margins);
+  const addressFooter = style?.addressFooter?.trim() ? style.addressFooter.trim() : undefined;
   return {
-    ...pageLayout(style?.margins),
+    margin: addressFooter ? { ...base.margin, bottom: base.margin.bottom + 18 } : base.margin,
+    contentWidth: base.contentWidth,
     headingStyle: style?.headingStyle ?? "bar",
     letterhead: style?.letterhead ?? "chip",
     signatureLayout: style?.signatureLayout ?? "inline",
     date: (value) => displayDate(value, style),
+    ...(addressFooter ? { addressFooter } : {}),
   };
 }
 
@@ -1083,6 +1090,19 @@ function drawFooter(sheet: Sheet, meta: RenderMeta): void {
       draw: `0.8 G 0.5 w ${sheet.layout.margin.left} 48 m ${PAGE.width - sheet.layout.margin.right} 48 l S`,
     });
     /*
+     * THE LETTER'S OWN FOOTER, centred above the tracing line. Only a version
+     * that names one (the offer letters). Every other form's footer is the
+     * tracing line alone, where it has always been.
+     */
+    if (sheet.layout.addressFooter) {
+      const address = sheet.layout.addressFooter;
+      const addressWidth = textWidth(address, SIZE.footer);
+      const addressX = (PAGE.width - addressWidth) / 2;
+      page.ops.push({
+        draw: `BT 0.25 0.25 0.25 rg /F1 ${SIZE.footer} Tf 1 0 0 1 ${addressX.toFixed(2)} 64 Tm (${escapeText(address)}) Tj ET`,
+      });
+    }
+    /*
      * THE REVISION MARK, below the footer line and in bold, on every page: a
      * page separated from the rest in a binder still says it was replaced.
      */
@@ -1232,6 +1252,18 @@ export function renderFormPdf(
   placeLogo(sheet, document.style);
 
   const blocks = renderDocument(document, variant);
+  if (document.style?.compose === "offer-letter" && document.style.offerRole) {
+    const letterhead = blocks.find((block) => block.kind === "letterhead");
+    if (letterhead) drawBlock(sheet, letterhead, values, variant);
+    for (const text of composeOfferLetter(document.style.offerRole, values.values)) {
+      drawBlock(sheet, { kind: "paragraph", text }, values, variant);
+    }
+    for (const block of blocks) {
+      if (block.kind === "signature_row") drawBlock(sheet, block, values, variant);
+    }
+    drawFooter(sheet, meta);
+    return pdfFrom(sheet.pages, sheet.images);
+  }
   blocks.forEach((block, index) => {
     /*
      * AN INSTRUCTION LIST STAYS WITH ITS HEADING. A section whose every block
