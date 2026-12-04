@@ -1,5 +1,4 @@
 import { FORM_LETTERHEAD_BRAND_NAME, FORM_LETTER_ADDRESS_FOOTER } from "@/config/company/forms/letterhead";
-import { BCS_LOGO_ASSET_KEY } from "./assets";
 
 import { field, type TemplateSeed } from "./catalog";
 import { fieldsForVariant, type FormBlock, type FormDocument, type FormField } from "./document";
@@ -233,11 +232,10 @@ function offerDocument(role: OfferLetterRole): FormDocument {
       signatureLayout: "ruled",
       dateFormat: "us",
       /*
-       * The teal band's line, in the sample's own spelling ("Ne"). The PDF
-       * draws the band; this is the wording it centres there.
+       * The address in the JB & Associates footer band. The PDF draws that
+       * letterhead; this is the wording on it.
        */
       addressFooter: FORM_LETTER_ADDRESS_FOOTER,
-      logo: { assetKey: BCS_LOGO_ASSET_KEY, placement: "top-right", widthPt: 96 },
       compose: "offer-letter",
       offerRole: role,
       requireAllFields: true,
@@ -276,14 +274,13 @@ function offerSeed(role: OfferLetterRole): TemplateSeed {
     document: offerDocument(role),
     variants: [],
     /*
-     * Revision 2: the letter reports to a position title only, and the General
-     * Manager peak-season hours print as 45+. The teal letterhead is unchanged.
+     * Revision 2: the JB & Associates letterhead replaces the teal brand band.
      * A production visit to Form Templates publishes this over revision 1.
      */
     revision: 2,
     revisionNote: generalManager
-      ? "Revision 2: the letter reports to the position title only, and peak-season hours print as 45+. The teal letterhead is unchanged. Benefits, the acceptance and the signature block stay the sample's wording."
-      : "Revision 2: the letter reports to the position title only. The teal letterhead is unchanged. Benefits, the acceptance and the signature block stay the sample's wording.",
+      ? "Revision 2 prints the JB & Associates letterhead. Person-specific values stay fields. Benefits, the acceptance and the signature block are the sample's own wording."
+      : "Revision 2 prints the JB & Associates letterhead. Person-specific values stay fields. Benefits, the acceptance and the signature block are the sample's own wording.",
     bundledPdfName: generalManager ? "General Manager Offer Letter.pdf" : "Assistant Manager Offer Letter.pdf",
   };
 }

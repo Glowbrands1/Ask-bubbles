@@ -69,7 +69,7 @@ describe("the offer letter templates", () => {
       expect(seed.document.style?.requireAllFields).toBe(true);
       expect(seed.document.style?.addressFooter).toBe(FORM_LETTER_ADDRESS_FOOTER);
       expect(seed.revision).toBe(2);
-      expect(seed.document.style?.logo?.assetKey).toBe("buff-city-soap");
+      expect(seed.document.style?.logo).toBeUndefined();
       expect(seed.document.style?.compose).toBe("offer-letter");
       expect(supportsInlineDraft(seed.key, seed.variants)).toBe(true);
     }
@@ -242,7 +242,8 @@ describe("the printed letter", () => {
     // The PDF reader takes the buffer it is given. Keep a copy for the byte checks.
     const raw = Buffer.from(bytes);
     const text = (await extractText(await getDocumentProxy(Uint8Array.from(raw)), { mergePages: true })).text.replace(/\s+/g, " ");
-    expect(text).toContain("121 Cherry Hill Blvd | Lincoln, Ne 68510 | buffcitysoap.com");
+    expect(text).toContain("121 Cherry Hill Blvd., Lincoln NE, 68510");
+    expect(text).not.toContain("buffcitysoap.com");
     expect(text).toContain("Jordan Hale");
     expect(text).toContain("$18.50 per hour");
     expect(text).toContain("Compensation");
@@ -252,8 +253,8 @@ describe("the printed letter", () => {
     expect(text).toContain("Signature");
     expect(text).not.toMatch(BANNED);
     const source = raw.toString("latin1");
-    expect(source).toContain("/Times-Roman");
-    expect(source).toContain("0.392 0.773 0.694");
+    expect(source).not.toContain("0.392 0.773 0.694");
+    expect(source).toContain("/Subtype /Image");
     expect(source).not.toContain("Template v");
     expect(source).not.toContain("Page 1 of");
     expect(source.match(/\/Type \/Page\b/g)).toHaveLength(2);
@@ -341,19 +342,21 @@ describe("the printed letter", () => {
     expect(text).toContain("for the Midtown location, effective");
     expect(text).not.toContain("location location");
     const source = kept.toString("latin1");
-    expect(source).toContain("0.392 0.773 0.694");
-    expect(source).toContain("/Times-Roman");
-    expect(text).toContain("121 Cherry Hill Blvd | Lincoln, Ne 68510 | buffcitysoap.com");
+    expect(source).not.toContain("0.392 0.773 0.694");
+    expect(source).not.toContain("buffcitysoap.com");
     expect(source).not.toContain("Template v");
     expect(source).not.toContain("Page 1 of");
   });
 
-  it("ships the white wordmark the band is drawn from", () => {
-    const asset = resolveImageAsset("buff-city-soap");
-    expect(asset?.width).toBe(800);
-    expect(asset?.height).toBe(507);
-    const file = readFileSync(new URL("./assets/bcs-logo-white.png", import.meta.url));
-    expect(Buffer.from(imageAssetBytes(asset!)).equals(file)).toBe(true);
+  it("ships the JB & Associates letterhead the pages are drawn from", () => {
+    const header = resolveImageAsset("jba-offer-header");
+    const footer = resolveImageAsset("jba-offer-footer");
+    expect(header?.width).toBe(2760);
+    expect(footer?.width).toBe(2760);
+    const headerFile = readFileSync(new URL("./assets/jba-offer-header.png", import.meta.url));
+    const footerFile = readFileSync(new URL("./assets/jba-offer-footer.png", import.meta.url));
+    expect(Buffer.from(imageAssetBytes(header!)).equals(headerFile)).toBe(true);
+    expect(Buffer.from(imageAssetBytes(footer!)).equals(footerFile)).toBe(true);
   });
 });
 

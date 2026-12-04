@@ -11,10 +11,10 @@ export const FORM_LETTERHEAD_BRAND = "BUFF CITY SOAP";
 export const FORM_LETTERHEAD_BRAND_NAME = "Buff City Soap";
 
 /**
- * The line printed at the foot of an offer letter. The site is this brand's.
+ * The address in the JB & Associates band at the foot of an offer letter.
  * Person-specific letters do not change it.
  */
-export const FORM_LETTER_ADDRESS_FOOTER = "121 Cherry Hill Blvd | Lincoln, Ne 68510 | buffcitysoap.com";
+export const FORM_LETTER_ADDRESS_FOOTER = "121 Cherry Hill Blvd., Lincoln NE, 68510";
 
 /**
  * The image printed beside the letterhead, by asset key, or null for none.
