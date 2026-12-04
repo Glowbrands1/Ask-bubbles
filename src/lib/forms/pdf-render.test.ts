@@ -303,8 +303,17 @@ function filledToTheEdges(document: ReturnType<typeof parseFormDocument>, varian
   const values: Record<string, string> = {};
   const checked: Record<string, string[]> = {};
   for (const block of renderDocument(document, variant)) {
-    if (block.kind === "field") values[block.field.key] = LONG_ANSWER;
-    if (block.kind === "field_row") for (const field of block.fields) values[field.key] = LONG_ANSWER;
+    /*
+     * An offer letter refuses a location that is not a store. The long answer
+     * still fills every other line; the store lines use a real store so the
+     * page can be drawn.
+     */
+    const storeLine = (key: string) =>
+      document.style?.compose === "offer-letter" && (key === "location" || key === "bonus_location")
+        ? "Kearney, NE"
+        : LONG_ANSWER;
+    if (block.kind === "field") values[block.field.key] = storeLine(block.field.key);
+    if (block.kind === "field_row") for (const field of block.fields) values[field.key] = storeLine(field.key);
     if (block.kind === "numbered_list") values[block.key] = LONG_ANSWER;
     if (block.kind === "checkbox_group") checked[block.key] = block.options.map((o) => o.key);
     /*
@@ -489,9 +498,19 @@ describe("what must not be split over a page break", () => {
   };
 
   for (const template of TEMPLATE_SEEDS) {
-    it(`keeps ${template.key} whole wherever the fold lands`, () => {
-      sweep(parseFormDocument(template.document), template.key);
-    });
+    /*
+     * Offer letters draw the letterhead image on every page. Forty folds of
+     * that render take longer than the default five seconds. The check is
+     * the same one the other templates get.
+     */
+    const timeout = template.key.startsWith("offer-letter-") ? 30_000 : undefined;
+    it(
+      `keeps ${template.key} whole wherever the fold lands`,
+      () => {
+        sweep(parseFormDocument(template.document), template.key);
+      },
+      timeout,
+    );
   }
 });
 

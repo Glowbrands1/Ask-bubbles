@@ -1,5 +1,7 @@
 import { FORM_LETTERHEAD_BRAND_NAME, FORM_LETTER_ADDRESS_FOOTER } from "@/config/company/forms/letterhead";
-import { BCS_LOGO_ASSET_KEY } from "./assets";
+import { ROLE_LABEL, ROLES } from "@/lib/permissions";
+import { parseStoreName, resolveStoreText } from "@/lib/stores/resolver";
+import type { Role } from "@/types";
 
 import { field, type TemplateSeed } from "./catalog";
 import { fieldsForVariant, type FormBlock, type FormDocument, type FormField } from "./document";
@@ -15,7 +17,7 @@ import { fieldsForVariant, type FormBlock, type FormDocument, type FormField } f
  * document, and folding them would lose the wording each one prints.
  *
  * EVERY PERSON-SPECIFIC VALUE IS A FIELD. The samples named a candidate, a
- * store, a supervisor, a signer and a set of numbers. None of that is in the
+ * store, a supervisor's title, a signer and a set of numbers. None of that is in the
  * template. What a role always starts from — the position, the bonus program,
  * the hours, the discount line, the entity — is a default the manager edits
  * before the letter is sent. Pay, dates, names, the phone and any allowance
@@ -120,16 +122,15 @@ function offerDocument(role: OfferLetterRole): FormDocument {
         }),
         field("location", "Location", "system", "text", {
           required: true,
-          help: "The store name only. The letter prints the word location after it. If the name already ends with location, it is not printed twice.",
+          help: "The store. The letter prints its state, then the place, then the word location. The state comes from the store record.",
         }),
       ],
     },
     {
-      kind: "field_row",
-      fields: [
-        managerLine("supervisor_title", "Supervisor title"),
-        managerLine("supervisor_name", "Supervisor name"),
-      ],
+      kind: "field",
+      field: managerLine("supervisor_title", "Reports to", "text", {
+        help: "The position title only. The letter prints \"reports to the\" and this title. It does not name a person.",
+      }),
     },
     {
       kind: "field",
@@ -163,7 +164,7 @@ function offerDocument(role: OfferLetterRole): FormDocument {
           {
             kind: "field" as const,
             field: managerLine("bonus_location", "Bonus location", "text", {
-              help: "The store on the bonus line, without the word location. The letter prints that word after it, and does not print it twice.",
+              help: "The store on the bonus line. The letter prints its state, then the place, then the word location.",
             }),
           },
         ]
@@ -197,7 +198,7 @@ function offerDocument(role: OfferLetterRole): FormDocument {
           defaultValue: generalManager ? "45" : "30",
         }),
         managerLine("peak_weekly_hours", "Peak-season hours per week", "text", {
-          defaultValue: generalManager ? "45-50+" : "35-40",
+          defaultValue: generalManager ? "45+" : "35-40",
         }),
       ],
     },
@@ -211,7 +212,14 @@ function offerDocument(role: OfferLetterRole): FormDocument {
     { kind: "section", label: "Closing" },
     {
       kind: "field_row",
-      fields: [managerLine("signer_name", "Signer name"), managerLine("signer_title", "Signer title")],
+      fields: [
+        managerLine("signer_name", "Signer name", "text", {
+          help: "The person who creates the letter. The letter prints their name. It is not the supervisor.",
+        }),
+        managerLine("signer_title", "Signer title", "text", {
+          help: "The title of the person who creates the letter, from their role.",
+        }),
+      ],
     },
     {
       kind: "field",
@@ -234,11 +242,10 @@ function offerDocument(role: OfferLetterRole): FormDocument {
       signatureLayout: "ruled",
       dateFormat: "us",
       /*
-       * The teal band's line, in the sample's own spelling ("Ne"). The PDF
-       * draws the band; this is the wording it centres there.
+       * The address in the JB & Associates footer band. The PDF draws that
+       * letterhead; this is the wording on it.
        */
       addressFooter: FORM_LETTER_ADDRESS_FOOTER,
-      logo: { assetKey: BCS_LOGO_ASSET_KEY, placement: "top-right", widthPt: 96 },
       compose: "offer-letter",
       offerRole: role,
       requireAllFields: true,
@@ -276,10 +283,16 @@ function offerSeed(role: OfferLetterRole): TemplateSeed {
     displayOrder: generalManager ? 19 : 18,
     document: offerDocument(role),
     variants: [],
-    revision: 1,
+    /*
+     * Revision 2 is not on production yet. It publishes the letterhead, the
+     * reports-to line, the General Manager hours, the store's state, and the
+     * creator's signature together. A production visit to Form Templates
+     * installs it over revision 1.
+     */
+    revision: 2,
     revisionNote: generalManager
-      ? "Published from Buff City Soap's General Manager offer letter. Person-specific values are fields. Benefits, the acceptance and the signature block are the sample's own wording."
-      : "Published from Buff City Soap's Assistant Manager offer letter. Person-specific values are fields. Benefits, the acceptance and the signature block are the sample's own wording.",
+      ? "Revision 2 prints the JB & Associates letterhead. The letter reports to a position title, peak-season hours are 45+, each store prints with the state on its record, and the signature is the person who created the letter."
+      : "Revision 2 prints the JB & Associates letterhead. The letter reports to a position title, each store prints with the state on its record, and the signature is the person who created the letter.",
     bundledPdfName: generalManager ? "General Manager Offer Letter.pdf" : "Assistant Manager Offer Letter.pdf",
   };
 }
@@ -352,15 +365,71 @@ function textOf(values: OfferLetterValues, key: string): string {
 }
 
 /**
- * The store name, then the word "location", as the samples print it
- * ("Lee's Summit location", "Raymore location"). A name that already ends
- * with that word is left as written, so the letter never says it twice.
+ * How a store prints in an offer letter: the state on its record, then the
+ * place ("NE Kearney", "NE Omaha (West Dodge Rd)"). A record with no state
+ * is an error. The state is never typed in by store.
+ */
+export function offerStoreLabel(store: { code: string; name: string; state: string | null }): string {
+  const state = (store.state ?? "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(state)) {
+    throw new Error(
+      `Store ${store.code} (${store.name}) has no state on its record. An offer letter will not print a location without one.`,
+    );
+  }
+  const parsed = parseStoreName(store);
+  const place = parsed.qualifier ? `${parsed.city} (${parsed.qualifier})` : parsed.city;
+  if (!place) {
+    throw new Error(`Store ${store.code} (${store.name}) has no place name to print on an offer letter.`);
+  }
+  return `${state} ${place}`;
+}
+
+/**
+ * The store, then the word "location" ("at our NE Kearney location"). The
+ * state is the one on the store record the name resolves to. A blank is
+ * still blank, so an unfilled draft can be drawn. Anything else that is
+ * not exactly one store is refused, rather than printed with no state.
  */
 export function offerLocationName(value: string): string {
-  const trimmed = value.trim().replace(/[,\s]+$/, "");
+  const trimmed = value.trim().replace(/[,\s]+$/, "").replace(/\s+location$/i, "").trim();
   if (trimmed === "") return "";
-  if (/\blocation$/i.test(trimmed)) return trimmed;
-  return `${trimmed} location`;
+  const resolution = resolveStoreText(trimmed);
+  if (resolution.kind === "ambiguous") {
+    throw new Error(
+      `"${trimmed}" matches more than one store (${resolution.candidates.map((store) => store.name).join("; ")}). The offer letter will not pick one.`,
+    );
+  }
+  if (resolution.kind !== "resolved" || resolution.confirm) {
+    throw new Error(
+      `"${trimmed}" is not a Buff City Soap store with a state. The offer letter will not print a location without one.`,
+    );
+  }
+  return `${offerStoreLabel(resolution.store)} location`;
+}
+
+function isAccountRole(value: string): value is Role {
+  return (ROLES as readonly string[]).includes(value);
+}
+
+/**
+ * The signature is the person who creates the letter: their name, and the
+ * title of their role. The reports-to line stays the supervisor's title.
+ */
+export function offerRequesterSignoff(requester: { name: string; role: string | null | undefined }): {
+  signer_name: string;
+  signer_title: string;
+} {
+  const name = requester.name.trim();
+  if (!name) {
+    throw new Error("The offer letter has no requester. The signature is the person who creates the letter, and that name is missing.");
+  }
+  const role = requester.role ?? "";
+  if (!isAccountRole(role)) {
+    throw new Error(
+      `The offer letter's requester has no title on their account (role "${role || "missing"}"). The letter will not invent one.`,
+    );
+  }
+  return { signer_name: name, signer_title: ROLE_LABEL[role] };
 }
 
 /**
@@ -379,6 +448,8 @@ export function offerLetterBlankFields(
     if (entry.key === "employee_name" && known.candidate?.trim()) return [];
     if (entry.key === "location" && known.hasLocation) return [];
     if (entry.key === "form_date" && known.hasFormDate) return [];
+    // The signature is the person who creates the letter, written when the form starts.
+    if (entry.key === "signer_name" || entry.key === "signer_title") return [];
     return [{ key: entry.key, label: entry.label }];
   });
 }
@@ -409,13 +480,10 @@ export function offerLetterRuns(role: OfferLetterRole, values: OfferLetterValues
   const position = textOf(values, "position");
   const location = textOf(values, "location");
   const supervisorTitle = textOf(values, "supervisor_title");
-  const supervisorName = textOf(values, "supervisor_name");
-  const supervision = generalManager
-    ? `under direct supervision of the ${supervisorTitle}, ${supervisorName}`
-    : `under direct supervision of the ${supervisorTitle} ${supervisorName}`;
+  const supervision = `reports to the ${supervisorTitle}`;
   const place = generalManager
     ? `at our ${offerLocationName(location)}, `
-    : `in the ${offerLocationName(location)} `;
+    : `in the ${offerLocationName(location)}, `;
   const opening = `On behalf of ${entity}, we are pleased to offer you the position of ${position} ${place}${supervision}. The compensation for this full-time position and benefits are described below. The proposed start date of the following benefits and compensation is ${offerLetterDate(textOf(values, "start_date"))}.`;
 
   const bonusDate = offerLetterDate(textOf(values, "bonus_effective_date"));
@@ -431,7 +499,7 @@ export function offerLetterRuns(role: OfferLetterRole, values: OfferLetterValues
   const peakHours = textOf(values, "peak_weekly_hours");
   const season = textOf(values, "peak_season");
   const hours = generalManager
-    ? `This compensation offer is based on the duties and responsibilities discussed along with all future job responsibilities for the position. This Includes a minimum of ${minHours} hours of work per week and ${peakHours} hours per week during peak seasons (${season}) and when handling additional tasks assigned.`
+    ? `This compensation offer is based on the duties and responsibilities discussed along with all future job responsibilities for the position. This Includes a minimum of ${minHours} hours of work per week and ${peakHours} hours per week during peak season (${season}) and when handling additional tasks assigned.`
     : `This compensation offer is based on the duties and responsibilities discussed along with all future job responsibilities for the position. This includes a minimum of ${minHours} hours of work per week and a maximum of ${peakHours} hours per week during peak seasons (${season}) and when handling additional tasks assigned.`;
 
   const closing = `${OFFER_CLOSING} ${textOf(values, "signer_phone")}.`;

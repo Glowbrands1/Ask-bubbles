@@ -239,6 +239,9 @@ describe("the Coaching Form matches 01. Coaching Form.docx", () => {
       "resignation-exit": 5, // 5: Pau, 25 Nov 2026 (written-notice wording, Permanent Address line); changed on purpose.
       demotion: 2,
       "position-transfer": 1,
+      // CHANGED ON PURPOSE (Pau, 4 Dec 2026): revision 2 publishes the JB & Associates letterhead, reports-to as a position title only, and General Manager peak hours of 45+.
+      "offer-letter-assistant-manager": 2,
+      "offer-letter-general-manager": 2,
     };
     for (const seed of TEMPLATE_SEEDS) {
       if (seed.key === "dpoa" || seed.key === "sdit-epp") continue;
