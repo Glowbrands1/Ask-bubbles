@@ -29,6 +29,7 @@ import {
 } from "./responsibility";
 import { selectStatedFacts } from "./employment-change";
 import { withPayrollDeductAmountField } from "./payroll-deduct-amount";
+import { OFFER_LETTER_TEMPLATE_KEYS, offerRequesterSignoff } from "./offer-letter-library";
 import { refreshedActionPlan } from "./ca-action-plan";
 import { needsFollowUp } from "./follow-up";
 import {
@@ -465,6 +466,8 @@ export interface NewInstance {
   locationName?: string | null;
   createdBy: string;
   createdByRole?: string | null;
+  /** The creator's name, for an offer letter's signature. */
+  createdByName?: string | null;
   source: InstanceSource;
   formDate?: string;
   /** The chat card this form was created from; recorded so a repeated press finds it. */
@@ -700,6 +703,16 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
       seeded[field.key] = field.defaultValue;
     }
   }
+  /*
+   * AN OFFER LETTER IS SIGNED BY THE PERSON WHO CREATES IT. Their name and
+   * the title of their role, not a name typed into the letter and not the
+   * supervisor on the reports-to line.
+   */
+  if (OFFER_LETTER_TEMPLATE_KEYS.has(input.templateKey)) {
+    const signoff = offerRequesterSignoff({ name: input.createdByName ?? "", role: input.createdByRole });
+    seeded.signer_name = signoff.signer_name;
+    seeded.signer_title = signoff.signer_title;
+  }
   if (Object.keys(seeded).length > 0) {
     await writeValues(String(data.id), { values: seeded, checked: {} }, "system");
   }
@@ -917,6 +930,17 @@ export async function saveInstanceValues(
 
   const document = parseFormDocument(loaded.version.document);
   const result = enforcePersonEdit(document, loaded.instance.variantKey, options.base ? touchedSinceLoad(submitted, options.base) : submitted);
+  /*
+   * The offer letter's signature stays the person who created it. A later
+   * edit cannot put another name or title on that line.
+   */
+  if (document.style?.compose === "offer-letter") {
+    for (const key of ["signer_name", "signer_title"]) {
+      if (!(key in result.values)) continue;
+      delete result.values[key];
+      result.rejected.push({ key, reason: "The signature is the person who created the letter." });
+    }
+  }
   /*
    * A NOTICE DATE TYPED WHILE "SUBMITTED & FULFILLED NOTICE" IS UNTICKED IS REFUSED, and said so (Pau, 25 Nov 2026).
    * The box as it will stand after this save: what was sent, else what is stored.

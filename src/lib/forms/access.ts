@@ -46,6 +46,8 @@ export interface FormsActor {
   /** Stored on rows and events. Prefixed so an unverified identity is obvious. */
   id: string;
   role: Role | null;
+  /** The name printed on an offer letter this person creates. */
+  displayName?: string | null;
   verified: boolean;
   /**
    * THE AUTHENTICATED ASSIGNMENT, carried rather than discarded.
@@ -112,6 +114,7 @@ function demoActor(request: Request): FormsActor {
   return {
     id: `demo:${role ?? "unknown"}:${name}`,
     role,
+    displayName: name,
     verified: false,
     // No verified identity, so no scope. Never enforced against.
     scope: null,
@@ -136,6 +139,7 @@ export async function authorizeForms(
     return {
       id: context.identity.subject,
       role: context.identity.role,
+      displayName: context.identity.displayName,
       // The whole point of this remediation: the assignment travels with the
       // actor, so a form-creating path can check it.
       scope: context.identity.scope,
