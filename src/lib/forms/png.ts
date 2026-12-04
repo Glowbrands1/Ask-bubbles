@@ -98,7 +98,14 @@ function unfilter(type: number, raw: Uint8Array, prior: Uint8Array, bpp: number)
   return out;
 }
 
-export function decodePng(bytes: Uint8Array): DecodedImage {
+export function decodePng(
+  bytes: Uint8Array,
+  /**
+   * Colour transparent pixels are flattened onto. White, which is the paper,
+   * unless the caller is laying the mark on a band of its own colour.
+   */
+  background: { r: number; g: number; b: number } = { r: 255, g: 255, b: 255 },
+): DecodedImage {
   if (bytes.length < 8 || SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
     throw new PngError("Not a PNG");
   }
@@ -201,12 +208,13 @@ export function decodePng(bytes: Uint8Array): DecodedImage {
           break;
       }
 
-      // Composite onto white: the paper the form is printed on.
+      // Flatten. A PDF image here has no mask, so the transparent pixels
+      // take the colour of whatever they will be drawn on.
       if (alpha !== 255) {
         const a = alpha / 255;
-        r = Math.round(r * a + 255 * (1 - a));
-        g = Math.round(g * a + 255 * (1 - a));
-        b = Math.round(b * a + 255 * (1 - a));
+        r = Math.round(r * a + background.r * (1 - a));
+        g = Math.round(g * a + background.g * (1 - a));
+        b = Math.round(b * a + background.b * (1 - a));
       }
 
       rgb[target] = r;

@@ -448,8 +448,10 @@ export interface FormDocumentStyle {
    */
   dateFormat?: "iso" | "us";
   /**
-   * A brand address printed in the footer of every page, above the tracing
-   * line. Absent means the footer is only the tracing line.
+   * A brand address printed in the footer of every page. On an offer letter
+   * it is the white line in the teal band, and that letter has no tracing
+   * line. On any other form it sits above the tracing line. Absent means the
+   * footer is only the tracing line.
    */
   addressFooter?: string;
   /**

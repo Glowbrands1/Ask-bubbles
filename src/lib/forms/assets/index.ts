@@ -25,6 +25,8 @@
  * which key. No code in the render path names a template.
  */
 
+import { BCS_LOGO_WHITE } from "./bcs-logo-white";
+
 export interface ImageAsset {
   key: string;
   label: string;
@@ -36,11 +38,26 @@ export interface ImageAsset {
 }
 
 /**
- * Registered image assets, by key. EMPTY: no official Buff City Soap logo has
- * been supplied. Add one as a base64 module beside this file and register it
- * here, then name its key in `src/config/company/forms/letterhead.ts`.
+ * The offer-letter wordmark. Other forms still print no logo: a version has
+ * to name this key, and only the offer letters do.
  */
-const REGISTRY: Record<string, ImageAsset> = {};
+export const BCS_LOGO_ASSET_KEY = "buff-city-soap";
+
+/**
+ * Registered image assets, by key. The offer letters name
+ * {@link BCS_LOGO_ASSET_KEY}. Nothing else in the library does.
+ */
+const REGISTRY: Record<string, ImageAsset> = {
+  [BCS_LOGO_ASSET_KEY]: {
+    key: BCS_LOGO_ASSET_KEY,
+    label: "Buff City Soap",
+    sha256: BCS_LOGO_WHITE.sha256,
+    width: BCS_LOGO_WHITE.width,
+    height: BCS_LOGO_WHITE.height,
+    source: "White wordmark from Buff City Soap's offer letter.",
+    base64: BCS_LOGO_WHITE.base64,
+  },
+};
 
 /** Every approved asset, for tests and for an administrator's picker. */
 export function imageAssets(): ImageAsset[] {

@@ -1,4 +1,5 @@
 import { FORM_LETTERHEAD_BRAND_NAME, FORM_LETTER_ADDRESS_FOOTER } from "@/config/company/forms/letterhead";
+import { BCS_LOGO_ASSET_KEY } from "./assets";
 
 import { field, type TemplateSeed } from "./catalog";
 import type { FormBlock, FormDocument, FormField } from "./document";
@@ -119,7 +120,7 @@ function offerDocument(role: OfferLetterRole): FormDocument {
         }),
         field("location", "Location", "system", "text", {
           required: true,
-          help: "How the letter names the store.",
+          help: "The store name only. The letter prints the word location after it. If the name already ends with location, it is not printed twice.",
         }),
       ],
     },
@@ -162,7 +163,7 @@ function offerDocument(role: OfferLetterRole): FormDocument {
           {
             kind: "field" as const,
             field: managerLine("bonus_location", "Bonus location", "text", {
-              help: "The location named on the bonus line.",
+              help: "The store on the bonus line, without the word location. The letter prints that word after it, and does not print it twice.",
             }),
           },
         ]
@@ -232,7 +233,12 @@ function offerDocument(role: OfferLetterRole): FormDocument {
       headingStyle: "rule",
       signatureLayout: "ruled",
       dateFormat: "us",
+      /*
+       * The teal band's line, in the sample's own spelling ("Ne"). The PDF
+       * draws the band; this is the wording it centres there.
+       */
       addressFooter: FORM_LETTER_ADDRESS_FOOTER,
+      logo: { assetKey: BCS_LOGO_ASSET_KEY, placement: "top-right", widthPt: 96 },
       compose: "offer-letter",
       offerRole: role,
       requireAllFields: true,
@@ -346,10 +352,37 @@ function textOf(values: OfferLetterValues, key: string): string {
 }
 
 /**
+ * The store name, then the word "location", as the samples print it
+ * ("Lee's Summit location", "Raymore location"). A name that already ends
+ * with that word is left as written, so the letter never says it twice.
+ */
+export function offerLocationName(value: string): string {
+  const trimmed = value.trim().replace(/[,\s]+$/, "");
+  if (trimmed === "") return "";
+  if (/\blocation$/i.test(trimmed)) return trimmed;
+  return `${trimmed} location`;
+}
+
+/**
+ * One run of the printed letter. The PDF draws these; `composeOfferLetter`
+ * is the words, in order, with the page break and the signature line left out.
+ */
+export type OfferLetterRun =
+  | { kind: "gap"; pt: number }
+  | { kind: "line"; text: string; face: "body" | "heading" | "bullet" }
+  | { kind: "break" }
+  | { kind: "signature" };
+
+/**
  * The letter, in the sample's order, from the stored fields. Benefits and the
  * acceptance are the constants above, not a second copy of the wording.
+ *
+ * The page break is where that role's sample turns the page: the General
+ * Manager letter ends page 1 on the hours paragraph, and the Assistant
+ * Manager letter carries the closing call onto page 1 and starts page 2 at
+ * "Sincerely,".
  */
-export function composeOfferLetter(role: OfferLetterRole, values: OfferLetterValues): string[] {
+export function offerLetterRuns(role: OfferLetterRole, values: OfferLetterValues): OfferLetterRun[] {
   const generalManager = role === "general-manager";
   const candidate = textOf(values, "employee_name");
   const entity = textOf(values, "entity_line");
@@ -360,12 +393,14 @@ export function composeOfferLetter(role: OfferLetterRole, values: OfferLetterVal
   const supervision = generalManager
     ? `under direct supervision of the ${supervisorTitle}, ${supervisorName}`
     : `under direct supervision of the ${supervisorTitle} ${supervisorName}`;
-  const place = generalManager ? `at our ${location}, ` : `in the ${location} location `;
+  const place = generalManager
+    ? `at our ${offerLocationName(location)}, `
+    : `in the ${offerLocationName(location)} `;
   const opening = `On behalf of ${entity}, we are pleased to offer you the position of ${position} ${place}${supervision}. The compensation for this full-time position and benefits are described below. The proposed start date of the following benefits and compensation is ${offerLetterDate(textOf(values, "start_date"))}.`;
 
   const bonusDate = offerLetterDate(textOf(values, "bonus_effective_date"));
   const bonus = generalManager
-    ? `${textOf(values, "bonus_program")} for the ${textOf(values, "bonus_location")}, effective ${bonusDate}.`
+    ? `${textOf(values, "bonus_program")} for the ${offerLocationName(textOf(values, "bonus_location"))}, effective ${bonusDate}.`
     : `${textOf(values, "bonus_program")} effective ${bonusDate}.`;
 
   const bullets = [textOf(values, "pay_line"), bonus, offerAllowanceLine(values.cell_phone_allowance), textOf(values, "discount_line")]
@@ -379,19 +414,46 @@ export function composeOfferLetter(role: OfferLetterRole, values: OfferLetterVal
     ? `This compensation offer is based on the duties and responsibilities discussed along with all future job responsibilities for the position. This Includes a minimum of ${minHours} hours of work per week and ${peakHours} hours per week during peak seasons (${season}) and when handling additional tasks assigned.`
     : `This compensation offer is based on the duties and responsibilities discussed along with all future job responsibilities for the position. This includes a minimum of ${minHours} hours of work per week and a maximum of ${peakHours} hours per week during peak seasons (${season}) and when handling additional tasks assigned.`;
 
-  return [
-    offerLetterDate(textOf(values, "form_date")),
-    candidate ? `${candidate},` : "",
-    opening,
-    "Compensation",
-    ...bullets,
-    "Benefits:",
-    ...OFFER_BENEFIT_LINES,
-    hours,
-    `${OFFER_CLOSING} ${textOf(values, "signer_phone")}.`,
-    "Sincerely,",
-    textOf(values, "signer_name"),
-    textOf(values, "signer_title"),
-    OFFER_ACCEPTANCE,
-  ].filter((line) => line.trim() !== "");
+  const closing = `${OFFER_CLOSING} ${textOf(values, "signer_phone")}.`;
+  const afterHours: OfferLetterRun[] = generalManager
+    ? [{ kind: "break" }, { kind: "line", text: closing, face: "body" }]
+    : [
+        { kind: "gap", pt: 16 },
+        { kind: "line", text: closing, face: "body" },
+        { kind: "break" },
+      ];
+
+  const runs: OfferLetterRun[] = [
+    { kind: "line", text: offerLetterDate(textOf(values, "form_date")), face: "body" },
+    { kind: "gap", pt: 26 },
+    ...(candidate ? [{ kind: "line" as const, text: `${candidate},`, face: "body" as const }, { kind: "gap" as const, pt: 26 }] : []),
+    { kind: "line", text: opening, face: "body" },
+    { kind: "gap", pt: 22 },
+    { kind: "line", text: "Compensation", face: "heading" },
+    { kind: "gap", pt: 8 },
+    ...bullets.map((text): OfferLetterRun => ({ kind: "line", text, face: "bullet" })),
+    { kind: "gap", pt: 4 },
+    { kind: "line", text: "Benefits:", face: "heading" },
+    { kind: "gap", pt: 8 },
+    ...OFFER_BENEFIT_LINES.map((text): OfferLetterRun => ({ kind: "line", text, face: "bullet" })),
+    { kind: "gap", pt: 20 },
+    { kind: "line", text: hours, face: "body" },
+    ...afterHours,
+    { kind: "gap", pt: 28 },
+    { kind: "line", text: "Sincerely,", face: "body" },
+    { kind: "gap", pt: 28 },
+    { kind: "line", text: textOf(values, "signer_name"), face: "body" },
+    { kind: "gap", pt: 2 },
+    { kind: "line", text: textOf(values, "signer_title"), face: "body" },
+    { kind: "gap", pt: 36 },
+    { kind: "line", text: OFFER_ACCEPTANCE, face: "body" },
+    { kind: "gap", pt: 40 },
+    { kind: "signature" },
+  ];
+  return runs.filter((run) => run.kind !== "line" || run.text.trim() !== "");
+}
+
+/** The words of the letter, in order. Page breaks and the signature rule are not words. */
+export function composeOfferLetter(role: OfferLetterRole, values: OfferLetterValues): string[] {
+  return offerLetterRuns(role, values).flatMap((run) => (run.kind === "line" ? [run.text] : []));
 }
