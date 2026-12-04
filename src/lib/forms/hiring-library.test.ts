@@ -541,6 +541,7 @@ describe("the Hiring & Interview category", () => {
       "Separation & Exit Forms",
       "Employment Change Forms",
       "Hiring & Interview Forms",
+      "Offer Letters",
     ]);
     // Ten HR forms now: the nine read from paper sources plus the
     // framework-defined Follow-Up Coaching Form.
@@ -548,6 +549,7 @@ describe("the Hiring & Interview category", () => {
     expect(grouped[1].templates).toHaveLength(1);
     expect(grouped[2].templates).toHaveLength(2);
     expect(grouped[3].templates).toHaveLength(4); // 4 again: the Team Member Interview Form is back (Pau, 23 Nov 2026)
+    expect(grouped[4].templates).toHaveLength(2);
   });
 
   it("leaves Coaching where it was", () => {

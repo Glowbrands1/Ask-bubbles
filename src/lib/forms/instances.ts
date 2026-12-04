@@ -681,9 +681,24 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
 
   const seeded: Record<string, string> = {};
   for (const field of fieldsForVariant(version.document, input.variantKey ?? null)) {
-    if (field.responsibility !== "system") continue;
-    const value = fromRecord[field.key];
-    if (typeof value === "string" && value.trim() !== "") seeded[field.key] = value;
+    if (field.responsibility === "system") {
+      const value = fromRecord[field.key];
+      if (typeof value === "string" && value.trim() !== "") seeded[field.key] = value;
+      continue;
+    }
+    /*
+     * A template's own starting text (an offer letter's position, bonus program,
+     * hours and discount line). It is the role's wording, not a person's, and
+     * the manager edits it before the letter is sent. Written as system the way
+     * the record lines are: the manager's later edit is what marks it as theirs.
+     */
+    if (
+      field.responsibility === "manager" &&
+      typeof field.defaultValue === "string" &&
+      field.defaultValue.trim() !== ""
+    ) {
+      seeded[field.key] = field.defaultValue;
+    }
   }
   if (Object.keys(seeded).length > 0) {
     await writeValues(String(data.id), { values: seeded, checked: {} }, "system");
@@ -1227,23 +1242,29 @@ export function finalizePreflight(before: LoadedInstance, options: FinalizeOptio
    * completed or the form will not submit to HR"). With either flag, its Permanent Address must also be a full mailing
    * address with the ZIP (`exit-submission-rules.ts`).
    */
-  const exitForm = isExitDocument(parseFormDocument(before.version.document), before.instance.variantKey);
-  if (allFieldsRequiredEnabled() || (exitForm && exitAllFieldsRequiredEnabled())) {
-    const blank = blankBeforeSubmission(parseFormDocument(before.version.document), before.instance.variantKey, before.values, {
+  const document = parseFormDocument(before.version.document);
+  const exitForm = isExitDocument(document, before.instance.variantKey);
+  /*
+   * A version that says `requireAllFields` (the offer letters) is held to every
+   * field even while ALL_FIELDS_REQUIRED_ENABLED is off. Signatures stay out of
+   * it, the same way the flag leaves them out.
+   */
+  if (allFieldsRequiredEnabled() || document.style?.requireAllFields === true || (exitForm && exitAllFieldsRequiredEnabled())) {
+    const blank = blankBeforeSubmission(document, before.instance.variantKey, before.values, {
       reEvaluation: before.events.some((event) => event.kind === "created" && event.detail?.kind === "reevaluated"),
       variant: variantsOf(before.version).find((entry) => entry.key === before.instance.variantKey) ?? null,
     });
     if (blank.length > 0) throw new RequiredFieldsBlankError(blank, blankBeforeSubmissionMessage(blank));
   }
   if (exitForm && (allFieldsRequiredEnabled() || exitAllFieldsRequiredEnabled())) {
-    const incomplete = exitSubmissionProblems(parseFormDocument(before.version.document), before.instance.variantKey, before.values);
+    const incomplete = exitSubmissionProblems(document, before.instance.variantKey, before.values);
     if (incomplete.length > 0) throw new RequiredFieldsBlankError(incomplete, PERMANENT_ADDRESS_INCOMPLETE_MESSAGE);
   }
-  const blankRequired = !requiredFieldsAtFinalizeEnabled() ? [] : blankRequiredFields(parseFormDocument(before.version.document), before.instance.variantKey, before.values);
+  const blankRequired = !requiredFieldsAtFinalizeEnabled() ? [] : blankRequiredFields(document, before.instance.variantKey, before.values);
   if (blankRequired.length > 0) throw new RequiredFieldsBlankError(blankRequired);
 
   const unverifiedFields = unverifiedPolicyFields(
-    parseFormDocument(before.version.document),
+    document,
     before.instance.variantKey,
     before.values,
   );

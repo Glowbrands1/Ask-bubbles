@@ -9,7 +9,8 @@ export { COMPANY_FORM_CATEGORIES } from "./categories";
  * BUFF CITY SOAP — FORMS REGISTRY (COMPANY CONFIGURATION)
  * ============================================================================
  *
- * THE CATALOG IS THE MIGRATED HR LIBRARY. The seventeen templates — coaching,
+ * THE CATALOG IS THE MIGRATED HR LIBRARY, PLUS THE OFFER LETTERS. The seventeen
+ * migrated templates — coaching,
  * follow-up coaching, corrective action, policy review, the six EPP templates,
  * demotion, position transfer, resignation/exit and the four hiring forms —
  * are the reference platform's current published versions, carried over with

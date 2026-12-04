@@ -11,6 +11,7 @@ import {
   type FormDocumentStyle,
   type FormVariant,
 } from "./document";
+import { offerLetterRuns, type OfferLetterRun } from "./offer-letter-library";
 import { LEADING, PAGE, SIZE, pageLayout, type PageLayout } from "./paper";
 import { decodePng } from "./png";
 import { closingForDisplay } from "./required-closing";
@@ -69,7 +70,21 @@ const HELVETICA_BOLD_WIDTHS = [
   611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
 ];
 
-type FontName = "regular" | "bold";
+type FontName = "regular" | "bold" | "serif";
+
+/**
+ * Times-Roman advance widths, ASCII 32–126, in 1/1000 em. The offer-letter
+ * footer is set in a serif face, which is the standard Times-Roman — no font
+ * file to embed. Helvetica stays the face of every other form.
+ */
+const TIMES_WIDTHS = [
+  250, 333, 408, 500, 500, 833, 778, 180, 333, 333, 500, 564, 250, 333, 250, 278,
+  500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 278, 278, 564, 564, 564, 444,
+  921, 722, 667, 667, 722, 611, 556, 722, 722, 333, 389, 722, 611, 889, 722, 722,
+  556, 722, 667, 556, 611, 722, 722, 944, 722, 722, 611, 333, 278, 333, 469, 500,
+  333, 444, 500, 444, 500, 444, 333, 500, 500, 278, 278, 500, 278, 778, 500, 500,
+  500, 500, 333, 389, 278, 500, 500, 722, 500, 500, 444, 480, 200, 480, 541,
+];
 
 /**
  * How far a ruled line sits BELOW the baseline of the text on it, in points at
@@ -86,7 +101,7 @@ type FontName = "regular" | "bold";
 const RULE_DROP = 4.5;
 
 function charWidth(code: number, font: FontName): number {
-  const table = font === "bold" ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
+  const table = font === "bold" ? HELVETICA_BOLD_WIDTHS : font === "serif" ? TIMES_WIDTHS : HELVETICA_WIDTHS;
   if (code < 32 || code > 126) return table[0];
   return table[code - 32];
 }
@@ -189,6 +204,8 @@ interface Op {
 
 class Page {
   ops: Op[] = [];
+  /** Drawn before images, so a band sits under a logo and a watermark sits under the type. */
+  underlay: Op[] = [];
   constructor(public readonly index: number) {}
 }
 
@@ -206,15 +223,21 @@ interface Layout extends PageLayout {
   signatureLayout: "inline" | "ruled";
   /** A stored date value as this version prints it. Identity unless the style asks. */
   date: (value: string) => string;
+  /** The brand address an offer letter prints above the tracing line. */
+  addressFooter?: string;
 }
 
 function layoutFor(style: FormDocumentStyle | undefined): Layout {
+  const base = pageLayout(style?.margins);
+  const addressFooter = style?.addressFooter?.trim() ? style.addressFooter.trim() : undefined;
   return {
-    ...pageLayout(style?.margins),
+    margin: addressFooter ? { ...base.margin, bottom: base.margin.bottom + 18 } : base.margin,
+    contentWidth: base.contentWidth,
     headingStyle: style?.headingStyle ?? "bar",
     letterhead: style?.letterhead ?? "chip",
     signatureLayout: style?.signatureLayout ?? "inline",
     date: (value) => displayDate(value, style),
+    ...(addressFooter ? { addressFooter } : {}),
   };
 }
 
@@ -228,6 +251,8 @@ interface PlacedImage {
   y: number;
   drawWidth: number;
   drawHeight: number;
+  /** The offer-letter wordmark repeats in the band of every page. */
+  everyPage?: boolean;
 }
 
 function escapeText(text: string): string {
@@ -282,7 +307,7 @@ class Sheet {
   }
 
   text(value: string, x: number, size: number, font: FontName, color = "0 0 0"): void {
-    const resource = font === "bold" ? "/F2" : "/F1";
+    const resource = font === "bold" ? "/F2" : font === "serif" ? "/F3" : "/F1";
     this.page.ops.push({
       draw: `BT ${color} rg ${resource} ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${this.y.toFixed(2)} Tm (${escapeText(value)}) Tj ET`,
     });
@@ -1083,6 +1108,19 @@ function drawFooter(sheet: Sheet, meta: RenderMeta): void {
       draw: `0.8 G 0.5 w ${sheet.layout.margin.left} 48 m ${PAGE.width - sheet.layout.margin.right} 48 l S`,
     });
     /*
+     * THE LETTER'S OWN FOOTER, centred above the tracing line. Only a version
+     * that names one (the offer letters). Every other form's footer is the
+     * tracing line alone, where it has always been.
+     */
+    if (sheet.layout.addressFooter) {
+      const address = sheet.layout.addressFooter;
+      const addressWidth = textWidth(address, SIZE.footer);
+      const addressX = (PAGE.width - addressWidth) / 2;
+      page.ops.push({
+        draw: `BT 0.25 0.25 0.25 rg /F1 ${SIZE.footer} Tf 1 0 0 1 ${addressX.toFixed(2)} 64 Tm (${escapeText(address)}) Tj ET`,
+      });
+    }
+    /*
      * THE REVISION MARK, below the footer line and in bold, on every page: a
      * page separated from the rest in a binder still says it was replaced.
      */
@@ -1105,7 +1143,7 @@ function drawFooter(sheet: Sheet, meta: RenderMeta): void {
  * document is now assembled as byte chunks and the ASCII parts are encoded on
  * the way in. Same output for a form with no images, down to the byte.
  */
-function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
+function pdfFrom(pages: Page[], images: PlacedImage[], options?: { serif?: boolean }): Uint8Array {
   const encoder = new TextEncoder();
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
@@ -1135,14 +1173,9 @@ function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
   const pagesId = 2;
   const fontRegularId = 3;
   const fontBoldId = 4 + pages.length * 2;
-  const imageIds = images.map((_, index) => fontBoldId + 1 + index);
-  /*
-   * Images are placed on the FIRST page only — a letterhead mark, not a
-   * repeating watermark — so only that page declares them as resources.
-   */
-  const xobjects = images.length
-    ? ` /XObject << ${images.map((image, index) => `${image.id} ${imageIds[index]} 0 R`).join(" ")} >>`
-    : "";
+  const fontSerifId = options?.serif ? fontBoldId + 1 : null;
+  const imageIds = images.map((_, index) => (fontSerifId ?? fontBoldId) + 1 + index);
+  const onPage = (index: number) => images.filter((image) => image.everyPage || index === 0);
 
   object(catalogId, `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
   object(
@@ -1154,12 +1187,18 @@ function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
   pages.forEach((page, index) => {
     const contentId = pageIds[index] + 1;
     /*
-     * Images go down FIRST, so type and rules always sit on top of the mark
-     * rather than under it. `cm` scales the unit square the image occupies to
-     * the size and position it was placed at.
+     * Bands first, then images, then type. `cm` scales the unit square the
+     * image occupies to the size and position it was placed at. An image
+     * marked for every page (the offer-letter wordmark) is drawn on each one;
+     * every other mark stays on the first page, where a letterhead logo lives.
      */
-    const drawn = index === 0 ? images : [];
+    const drawn = onPage(index);
+    const xobjects = drawn.length
+      ? ` /XObject << ${drawn.map((image) => `${image.id} ${imageIds[images.indexOf(image)]} 0 R`).join(" ")} >>`
+      : "";
+    const serifFont = fontSerifId ? ` /F3 ${fontSerifId} 0 R` : "";
     const stream = [
+      ...page.underlay.map((op) => op.draw),
       ...drawn.map(
         (image) =>
           `q ${image.drawWidth.toFixed(2)} 0 0 ${image.drawHeight.toFixed(2)} ${image.x.toFixed(2)} ${image.y.toFixed(2)} cm ${image.id} Do Q`,
@@ -1169,13 +1208,16 @@ function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
     object(
       pageIds[index],
       `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${PAGE.width} ${PAGE.height}] ` +
-        `/Resources << /Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R >>${index === 0 ? xobjects : ""} >> ` +
+        `/Resources << /Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R${serifFont} >>${xobjects} >> ` +
         `/Contents ${contentId} 0 R >>`,
     );
     object(contentId, `<< /Length ${encoder.encode(stream).byteLength} >>\nstream\n${stream}\nendstream`);
   });
 
   object(fontBoldId, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  if (fontSerifId) {
+    object(fontSerifId, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>");
+  }
 
   images.forEach((image, index) => {
     const compressed = Uint8Array.from(deflateSync(Buffer.from(image.rgb)));
@@ -1188,7 +1230,7 @@ function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
   });
 
   const xrefOffset = length;
-  const maxId = imageIds.length > 0 ? imageIds[imageIds.length - 1] : fontBoldId;
+  const maxId = Math.max(fontBoldId, fontSerifId ?? 0, imageIds.at(-1) ?? 0);
   const entries = ["0000000000 65535 f \n"];
   for (let id = 1; id <= maxId; id += 1) {
     const offset = offsets[id] ?? 0;
@@ -1207,6 +1249,171 @@ function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
 }
 
 /**
+ * The offer letter's teal, sampled from the Word letter (#64C5B1), and the
+ * bands that letter prints on every page. 95pt at the top, 62pt at the foot.
+ */
+const OFFER_TEAL = "0.392 0.773 0.694";
+const OFFER_TEAL_RGB = { r: 100, g: 197, b: 177 };
+const OFFER_BAND_TOP = 95;
+const OFFER_BAND_BOTTOM = 62;
+const OFFER_LEFT = 72;
+const OFFER_BODY = 11;
+const OFFER_LEAD = 15;
+/** First baseline, measured from the top of the page, just under the band. */
+const OFFER_CONTENT_TOP = 122;
+
+function offerStartY(): number {
+  return PAGE.height - OFFER_CONTENT_TOP;
+}
+
+/**
+ * A light DRAFT across the page. Finalized letters print nothing of the kind:
+ * no tracing line, no "Template v", no "Page x of y".
+ */
+function offerDraftWatermark(): string {
+  const size = 52;
+  const label = "DRAFT";
+  const width = textWidth(label, size, "bold");
+  const angle = (32 * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const lx = width / 2;
+  const ly = size * 0.3;
+  const e = PAGE.width / 2 - (lx * cos - ly * sin);
+  const f = PAGE.height / 2 - (lx * sin + ly * cos);
+  return `q 0.86 0.86 0.86 rg BT /F2 ${size} Tf ${cos.toFixed(4)} ${sin.toFixed(4)} ${(-sin).toFixed(4)} ${cos.toFixed(4)} ${e.toFixed(2)} ${f.toFixed(2)} Tm (${label}) Tj ET Q`;
+}
+
+function placeOfferLogo(sheet: Sheet, document: FormDocument): void {
+  const logo = document.style?.logo;
+  if (!logo) return;
+  const asset = resolveImageAsset(logo.assetKey);
+  if (!asset) return;
+  let decoded;
+  try {
+    decoded = decodePng(imageAssetBytes(asset), OFFER_TEAL_RGB);
+  } catch {
+    return;
+  }
+  const drawWidth = logo.widthPt;
+  const drawHeight = (decoded.height / decoded.width) * drawWidth;
+  const topPad = 26;
+  sheet.place({
+    width: decoded.width,
+    height: decoded.height,
+    rgb: decoded.rgb,
+    x: (PAGE.width - drawWidth) / 2,
+    y: PAGE.height - topPad - drawHeight,
+    drawWidth,
+    drawHeight,
+    everyPage: true,
+  });
+}
+
+function paintOfferChrome(sheet: Sheet, meta: RenderMeta, footer: string): void {
+  const size = 10;
+  const width = textWidth(footer, size, "serif");
+  const x = (PAGE.width - width) / 2;
+  const y = (OFFER_BAND_BOTTOM - size) / 2 + 1;
+  const watermark = meta.status === "draft" ? offerDraftWatermark() : null;
+  for (const page of sheet.pages) {
+    page.underlay.push({
+      draw: `${OFFER_TEAL} rg 0 ${(PAGE.height - OFFER_BAND_TOP).toFixed(2)} ${PAGE.width} ${OFFER_BAND_TOP} re f`,
+    });
+    page.underlay.push({
+      draw: `${OFFER_TEAL} rg 0 0 ${PAGE.width} ${OFFER_BAND_BOTTOM} re f`,
+    });
+    if (footer) {
+      page.underlay.push({
+        draw: `BT 1 1 1 rg /F3 ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm (${escapeText(footer)}) Tj ET`,
+      });
+    }
+    if (watermark) page.underlay.push({ draw: watermark });
+  }
+}
+
+function offerRoom(sheet: Sheet): void {
+  if (sheet.y < OFFER_BAND_BOTTOM + 18) {
+    sheet.newPage();
+    sheet.y = offerStartY();
+  }
+}
+
+function drawOfferLine(sheet: Sheet, run: Extract<OfferLetterRun, { kind: "line" }>, width: number): void {
+  const size = OFFER_BODY;
+  if (run.face === "bullet") {
+    const hang = textWidth("- ", size, "regular");
+    const rest = run.text.replace(/^-\s*/, "");
+    const lines = wrapText(rest, width - hang, size, "regular");
+    lines.forEach((line, index) => {
+      offerRoom(sheet);
+      if (index === 0) sheet.text(`- ${line}`, OFFER_LEFT, size, "regular");
+      else sheet.text(line, OFFER_LEFT + hang, size, "regular");
+      sheet.y -= OFFER_LEAD + 2;
+    });
+    return;
+  }
+  const font: FontName = run.face === "heading" ? "bold" : "regular";
+  for (const line of wrapText(run.text, width, size, font)) {
+    offerRoom(sheet);
+    sheet.text(line, OFFER_LEFT, size, font);
+    if (run.face === "heading") {
+      const underline = textWidth(line, size, "bold");
+      // Below the descenders, so the line underlines the word rather than striking it.
+      sheet.line(OFFER_LEFT, sheet.y - 3.8, OFFER_LEFT + underline, sheet.y - 3.8, 0.8, "0");
+    }
+    sheet.y -= OFFER_LEAD;
+  }
+}
+
+function drawOfferSignature(sheet: Sheet): void {
+  offerRoom(sheet);
+  const size = OFFER_BODY;
+  const y = sheet.y;
+  sheet.text("Signature", OFFER_LEFT, size, "regular");
+  const sigW = textWidth("Signature", size, "regular");
+  const lineY = y - 2;
+  const lineStart = OFFER_LEFT + sigW + 10;
+  sheet.line(lineStart, lineY, lineStart + 168, lineY, 0.7, "0");
+  const dateX = lineStart + 168 + 18;
+  sheet.text("Date", dateX, size, "regular");
+  const dateW = textWidth("Date", size, "regular");
+  const dateLine = dateX + dateW + 10;
+  sheet.line(dateLine, lineY, dateLine + 96, lineY, 0.7, "0");
+  sheet.y -= OFFER_LEAD;
+}
+
+/**
+ * The offer letter, as the Word sample is set: teal bands and the wordmark on
+ * every page, the letter's own lines, and no gray tracing footer. A draft
+ * carries a light watermark. A finalized letter does not.
+ */
+function drawOfferLetter(sheet: Sheet, document: FormDocument, values: RenderValues, meta: RenderMeta): void {
+  const role = document.style?.offerRole;
+  if (!role) return;
+  placeOfferLogo(sheet, document);
+  const width = PAGE.width - OFFER_LEFT * 2;
+  sheet.y = offerStartY();
+  for (const run of offerLetterRuns(role, values.values)) {
+    if (run.kind === "break") {
+      sheet.newPage();
+      sheet.y = offerStartY();
+      continue;
+    }
+    if (run.kind === "gap") {
+      sheet.y -= run.pt;
+      continue;
+    }
+    if (run.kind === "signature") {
+      drawOfferSignature(sheet);
+      continue;
+    }
+    drawOfferLine(sheet, run, width);
+  }
+  paintOfferChrome(sheet, meta, document.style?.addressFooter?.trim() ?? "");
+}
+
+/**
  * Renders one form to a PDF.
  *
  * Everything printed comes from the template version, the chosen variant and
@@ -1221,6 +1428,11 @@ export function renderFormPdf(
   meta: RenderMeta,
 ): Uint8Array {
   const sheet = new Sheet(layoutFor(document.style));
+
+  if (document.style?.compose === "offer-letter" && document.style.offerRole) {
+    drawOfferLetter(sheet, document, values, meta);
+    return pdfFrom(sheet.pages, sheet.images, { serif: true });
+  }
 
   /*
    * THE LOGO IS ANCHORED TO THE PAGE, NOT TO A BLOCK — which is exactly how the

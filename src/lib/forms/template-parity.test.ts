@@ -273,11 +273,14 @@ describe("the migrated templates are the reference platform's published template
   });
 
   // All 17 again (Pau, 23 Nov: BCS terms in the forms): the consultant interview is back as the Team Member Interview Form. CHANGED ON PURPOSE.
-  it("the library ships the snapshot's 17 templates, once each, and nothing else", () => {
+  // The two offer letters are Buff City Soap's own and are not in the snapshot.
+  it("the library ships the snapshot's 17 templates, once each, plus the offer letters", () => {
     const keys = MIGRATED_TEMPLATE_SEEDS.map((seed) => seed.key).sort();
     expect(keys).toEqual(TEMPLATES.map((template) => RENAMED[template.key] ?? template.key).sort());
     expect(new Set(keys).size).toBe(17);
-    expect(TEMPLATE_SEEDS.map((seed) => seed.key).sort()).toEqual(keys);
+    expect(TEMPLATE_SEEDS.map((seed) => seed.key).sort()).toEqual(
+      [...keys, "offer-letter-assistant-manager", "offer-letter-general-manager"].sort(),
+    );
   });
 
   it("the snapshot's consultant interview is the library's Team Member Interview Form, and its key is not retired (Pau, 23 Nov 2026)", () => {

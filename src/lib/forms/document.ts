@@ -169,6 +169,12 @@ export interface FormField {
    * with the field optional.
    */
   required?: true;
+  /**
+   * Starting text for a line the manager edits. Seeded when the form is
+   * created and never treated as something a person already confirmed. Absent
+   * on every field that predates it.
+   */
+  defaultValue?: string;
 }
 
 export interface CheckboxOption {
@@ -441,6 +447,27 @@ export interface FormDocumentStyle {
    * dates. Display only: the stored value is always ISO. See `displayDate`.
    */
   dateFormat?: "iso" | "us";
+  /**
+   * A brand address printed in the footer of every page. On an offer letter
+   * it is the white line in the teal band, and that letter has no tracing
+   * line. On any other form it sits above the tracing line. Absent means the
+   * footer is only the tracing line.
+   */
+  addressFooter?: string;
+  /**
+   * `offer-letter` prints the stored fields as the letter, instead of as
+   * labelled rules. The screen still shows the fields, so the letter stays
+   * editable. Absent means every block prints as itself.
+   */
+  compose?: "offer-letter";
+  /** Which offer letter `compose` prints. Ignored unless `compose` is set. */
+  offerRole?: "assistant-manager" | "general-manager";
+  /**
+   * Every field the creator fills is required before Finalize and before send
+   * for approval, even while ALL_FIELDS_REQUIRED_ENABLED is off. Signatures
+   * stay unsigned. Absent means the flag decides, as it always has.
+   */
+  requireAllFields?: true;
 }
 
 /**
@@ -531,6 +558,9 @@ function readField(raw: unknown, where: string): FormField {
       ? { minLines: raw.minLines }
       : {}),
     ...(raw.required === true ? { required: true as const } : {}),
+    ...(typeof raw.defaultValue === "string" && raw.defaultValue.trim() !== ""
+      ? { defaultValue: raw.defaultValue }
+      : {}),
   };
 }
 
@@ -574,6 +604,19 @@ function readStyle(raw: unknown): FormDocumentStyle | undefined {
   if (signatureLayout) style.signatureLayout = signatureLayout;
   const dateFormat = oneOf(raw.dateFormat, ["iso", "us"] as const, "dateFormat");
   if (dateFormat) style.dateFormat = dateFormat;
+  const compose = oneOf(raw.compose, ["offer-letter"] as const, "compose");
+  if (compose) style.compose = compose;
+  const offerRole = oneOf(raw.offerRole, ["assistant-manager", "general-manager"] as const, "offerRole");
+  if (offerRole) style.offerRole = offerRole;
+  if (typeof raw.addressFooter === "string" && raw.addressFooter.trim() !== "") {
+    style.addressFooter = raw.addressFooter.trim();
+  }
+  if (raw.requireAllFields !== undefined && raw.requireAllFields !== null) {
+    if (raw.requireAllFields !== true) {
+      throw new FormDocumentError(`style.requireAllFields: unknown value "${String(raw.requireAllFields)}"`);
+    }
+    style.requireAllFields = true;
+  }
 
   if (raw.logo !== undefined && raw.logo !== null) {
     if (!isRecord(raw.logo)) throw new FormDocumentError("style.logo: must be an object");
