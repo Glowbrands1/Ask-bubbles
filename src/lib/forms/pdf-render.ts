@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
 
-import { imageAssetBytes, JBA_OFFER_FOOTER_KEY, JBA_OFFER_HEADER_KEY, resolveImageAsset } from "./assets";
+import { imageAssetBytes, resolveImageAsset } from "./assets";
 import {
   answerStatementText,
   displayDate,
@@ -1249,27 +1249,18 @@ function pdfFrom(pages: Page[], images: PlacedImage[], options?: { serif?: boole
 }
 
 /**
- * The JB & Associates letterhead, edge to edge, from the company Word file.
- * The art is 690px wide in that file; these heights are that art on a Letter
- * page (header 171/690 of the width, footer 164/690). Body type starts under
- * the header and stops above the footer so it does not cross the marks.
+ * The offer letter's teal, sampled from the Word letter (#64C5B1), and the
+ * bands that letter prints on every page. 95pt at the top, 62pt at the foot.
  */
-const OFFER_HEADER_PT = (PAGE.width * 171) / 690;
-const OFFER_FOOTER_PT = (PAGE.width * 164) / 690;
-/**
- * The marks do not fill their images. Logos end well above the bottom of the
- * header, and the footer band is only the bottom strip. Type stays clear of
- * both, and of the chevrons: the header one is on the right, the footer one
- * on the left.
- */
-const OFFER_LEFT = 80;
-const OFFER_RIGHT = 96;
+const OFFER_TEAL = "0.392 0.773 0.694";
+const OFFER_TEAL_RGB = { r: 100, g: 197, b: 177 };
+const OFFER_BAND_TOP = 95;
+const OFFER_BAND_BOTTOM = 62;
+const OFFER_LEFT = 72;
 const OFFER_BODY = 11;
 const OFFER_LEAD = 15;
-/** First baseline, below the header art so type does not cross the logos. */
-const OFFER_CONTENT_TOP = 168;
-/** Above the black address band. */
-const OFFER_BAND_BOTTOM = 42;
+/** First baseline, measured from the top of the page, just under the band. */
+const OFFER_CONTENT_TOP = 122;
 
 function offerStartY(): number {
   return PAGE.height - OFFER_CONTENT_TOP;
@@ -1293,40 +1284,50 @@ function offerDraftWatermark(): string {
   return `q 0.86 0.86 0.86 rg BT /F2 ${size} Tf ${cos.toFixed(4)} ${sin.toFixed(4)} ${(-sin).toFixed(4)} ${cos.toFixed(4)} ${e.toFixed(2)} ${f.toFixed(2)} Tm (${label}) Tj ET Q`;
 }
 
-function placeOfferArt(sheet: Sheet, key: string, y: number, drawHeight: number): void {
-  const asset = resolveImageAsset(key);
+function placeOfferLogo(sheet: Sheet, document: FormDocument): void {
+  const logo = document.style?.logo;
+  if (!logo) return;
+  const asset = resolveImageAsset(logo.assetKey);
   if (!asset) return;
   let decoded;
   try {
-    decoded = decodePng(imageAssetBytes(asset));
+    decoded = decodePng(imageAssetBytes(asset), OFFER_TEAL_RGB);
   } catch {
     return;
   }
+  const drawWidth = logo.widthPt;
+  const drawHeight = (decoded.height / decoded.width) * drawWidth;
+  const topPad = 26;
   sheet.place({
     width: decoded.width,
     height: decoded.height,
     rgb: decoded.rgb,
-    x: 0,
-    y,
-    drawWidth: PAGE.width,
+    x: (PAGE.width - drawWidth) / 2,
+    y: PAGE.height - topPad - drawHeight,
+    drawWidth,
     drawHeight,
     everyPage: true,
   });
 }
 
 function paintOfferChrome(sheet: Sheet, meta: RenderMeta, footer: string): void {
-  placeOfferArt(sheet, JBA_OFFER_HEADER_KEY, PAGE.height - OFFER_HEADER_PT, OFFER_HEADER_PT);
-  placeOfferArt(sheet, JBA_OFFER_FOOTER_KEY, 0, OFFER_FOOTER_PT);
-  const size = 11;
-  const x = (90 / 690) * PAGE.width;
-  const bandHeight = OFFER_FOOTER_PT * ((164 - 127) / 164);
-  const y = bandHeight * 0.38;
-  const address = footer
-    ? `BT 1 1 1 rg /F2 ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm (${escapeText(footer)}) Tj ET`
-    : "";
+  const size = 10;
+  const width = textWidth(footer, size, "serif");
+  const x = (PAGE.width - width) / 2;
+  const y = (OFFER_BAND_BOTTOM - size) / 2 + 1;
   const watermark = meta.status === "draft" ? offerDraftWatermark() : null;
   for (const page of sheet.pages) {
-    if (address) page.ops.push({ draw: address });
+    page.underlay.push({
+      draw: `${OFFER_TEAL} rg 0 ${(PAGE.height - OFFER_BAND_TOP).toFixed(2)} ${PAGE.width} ${OFFER_BAND_TOP} re f`,
+    });
+    page.underlay.push({
+      draw: `${OFFER_TEAL} rg 0 0 ${PAGE.width} ${OFFER_BAND_BOTTOM} re f`,
+    });
+    if (footer) {
+      page.underlay.push({
+        draw: `BT 1 1 1 rg /F3 ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm (${escapeText(footer)}) Tj ET`,
+      });
+    }
     if (watermark) page.underlay.push({ draw: watermark });
   }
 }
@@ -1390,7 +1391,8 @@ function drawOfferSignature(sheet: Sheet): void {
 function drawOfferLetter(sheet: Sheet, document: FormDocument, values: RenderValues, meta: RenderMeta): void {
   const role = document.style?.offerRole;
   if (!role) return;
-  const width = PAGE.width - OFFER_LEFT - OFFER_RIGHT;
+  placeOfferLogo(sheet, document);
+  const width = PAGE.width - OFFER_LEFT * 2;
   sheet.y = offerStartY();
   for (const run of offerLetterRuns(role, values.values)) {
     if (run.kind === "break") {
@@ -1429,7 +1431,7 @@ export function renderFormPdf(
 
   if (document.style?.compose === "offer-letter" && document.style.offerRole) {
     drawOfferLetter(sheet, document, values, meta);
-    return pdfFrom(sheet.pages, sheet.images);
+    return pdfFrom(sheet.pages, sheet.images, { serif: true });
   }
 
   /*
