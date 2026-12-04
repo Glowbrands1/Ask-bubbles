@@ -39,6 +39,15 @@ export const OFFER_LETTER_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
   GENERAL_MANAGER_OFFER_KEY,
 ]);
 
+/**
+ * The Offer Letter shortcut's two roles. Each phrase is what chat already
+ * reads as that template (`template-intent.ts`), so choosing a role opens it.
+ */
+export const OFFER_LETTER_ROLES = [
+  { label: "Assistant Manager", phrase: "Create an Assistant Manager offer letter." },
+  { label: "General Manager", phrase: "Create a General Manager offer letter." },
+] as const;
+
 export type OfferLetterRole = "assistant-manager" | "general-manager";
 
 /** The legal entity the samples open with. Editable: a letter can name another entity. */

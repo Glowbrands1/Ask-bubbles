@@ -13,6 +13,7 @@ import { useSession } from "@/lib/session/session-context";
 import { useAppStore } from "@/lib/store/app-store";
 import { cn } from "@/lib/utils/cn";
 import { activityNowIso } from "@/lib/utils/date";
+import { OfferLetterButton } from "./offer-letter-button";
 import { unansweredTurnNotice } from "./unanswered-turn";
 import { createId } from "@/lib/utils/id";
 import { authorFromSession } from "@/lib/chat/message-author";
@@ -1060,6 +1061,9 @@ export function ChatScreen() {
                       {prompt}
                     </button>
                   ))}
+                  {can("create_hiring_form") ? (
+                    <OfferLetterButton variant="chip" onChoose={(phrase) => void send(phrase)} />
+                  ) : null}
                 </div>
 
                 {/*
