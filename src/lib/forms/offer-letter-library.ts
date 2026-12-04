@@ -2,7 +2,7 @@ import { FORM_LETTERHEAD_BRAND_NAME, FORM_LETTER_ADDRESS_FOOTER } from "@/config
 import { BCS_LOGO_ASSET_KEY } from "./assets";
 
 import { field, type TemplateSeed } from "./catalog";
-import type { FormBlock, FormDocument, FormField } from "./document";
+import { fieldsForVariant, type FormBlock, type FormDocument, type FormField } from "./document";
 
 /**
  * ============================================================================
@@ -361,6 +361,26 @@ export function offerLocationName(value: string): string {
   if (trimmed === "") return "";
   if (/\blocation$/i.test(trimmed)) return trimmed;
   return `${trimmed} location`;
+}
+
+/**
+ * The offer letter's own fields that are still blank. A field with a starting
+ * value is not asked. The candidate, the store and the letter date are left
+ * out once the card already has them. Everything else the template requires
+ * and did not fill in is what the chat may ask.
+ */
+export function offerLetterBlankFields(
+  document: FormDocument,
+  known: { candidate?: string; hasLocation?: boolean; hasFormDate?: boolean } = {},
+): { key: string; label: string }[] {
+  if (document.style?.compose !== "offer-letter") return [];
+  return fieldsForVariant(document, null).flatMap((entry) => {
+    if (entry.defaultValue?.trim()) return [];
+    if (entry.key === "employee_name" && known.candidate?.trim()) return [];
+    if (entry.key === "location" && known.hasLocation) return [];
+    if (entry.key === "form_date" && known.hasFormDate) return [];
+    return [{ key: entry.key, label: entry.label }];
+  });
 }
 
 /**

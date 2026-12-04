@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formAskedOutsideLibrary, withLibraryForms } from "./form-not-in-library";
+import { formAskedOutsideLibrary, libraryFormsNamed, withLibraryForms } from "./form-not-in-library";
 import { quoteNamesForm } from "./tools";
 
 /*
@@ -35,6 +35,45 @@ describe("formAskedOutsideLibrary", () => {
     "send a request to HR",
   ])("none: %s", (said) => {
     expect(outside(said)).toBeNull();
+  });
+});
+
+const OFFER_LETTERS = [
+  { name: "Assistant Manager Offer Letter", shortName: "AM Offer Letter", key: "offer-letter-assistant-manager" },
+  { name: "General Manager Offer Letter", shortName: "GM Offer Letter", key: "offer-letter-general-manager" },
+  { name: "Coaching Form", shortName: "Coaching", key: "coaching" },
+];
+
+describe("the offer letters, named from the templates themselves", () => {
+  const named = (said: string) => libraryFormsNamed(said, OFFER_LETTERS).map((row) => row.key);
+
+  it("picks the assistant manager letter when the role is in the words", () => {
+    expect(named("I need an offer letter for the new assistant manager")).toEqual(["offer-letter-assistant-manager"]);
+    expect(named("Create an Assistant Manager offer letter.")).toEqual(["offer-letter-assistant-manager"]);
+  });
+
+  it("picks the general manager letter from that role, including the short name", () => {
+    expect(named("Please draft a general manager offer letter")).toEqual(["offer-letter-general-manager"]);
+    expect(named("Can you make a GM offer letter?")).toEqual(["offer-letter-general-manager"]);
+  });
+
+  it("asks both letters when the words name an offer letter and no role", () => {
+    expect(named("Can you put together an offer letter?")).toEqual([
+      "offer-letter-assistant-manager",
+      "offer-letter-general-manager",
+    ]);
+  });
+
+  it("does not treat an assistant general manager as the general manager letter", () => {
+    expect(named("create an assistant general manager offer letter")).toEqual([
+      "offer-letter-assistant-manager",
+      "offer-letter-general-manager",
+    ]);
+  });
+
+  it("is in the library, so the loop does not say there is no such form", () => {
+    expect(formAskedOutsideLibrary("Create an offer letter", OFFER_LETTERS, quoteNamesForm)).toBeNull();
+    expect(formAskedOutsideLibrary("Draft a vacation request form", OFFER_LETTERS, quoteNamesForm)).toBe("vacation request form");
   });
 });
 

@@ -21,6 +21,7 @@ import {
   OFFER_LETTER_TEMPLATE_SEEDS,
   composeOfferLetter,
   offerAllowanceLine,
+  offerLetterBlankFields,
   offerLocationName,
   offerLetterDraftAccess,
   offerLetterTemplateKey,
@@ -171,6 +172,26 @@ describe("the printed letter", () => {
     expect(letter).toContain("and 45-50+ hours per week");
     expect(letter).not.toContain("a maximum of");
     expect(letter).not.toMatch(BANNED);
+  });
+
+  it("asks only for the fields the letter did not already fill", () => {
+    const document = OFFER_LETTER_TEMPLATE_SEEDS[1]!.document;
+    const blank = offerLetterBlankFields(document, { candidate: "Riley Navarro", hasLocation: true, hasFormDate: true });
+    const keys = blank.map((field) => field.key);
+    expect(keys).not.toContain("employee_name");
+    expect(keys).not.toContain("location");
+    expect(keys).not.toContain("form_date");
+    expect(keys).not.toContain("position");
+    expect(keys).not.toContain("bonus_program");
+    expect(keys).not.toContain("entity_line");
+    expect(keys).not.toContain("discount_line");
+    expect(keys).not.toContain("min_weekly_hours");
+    expect(keys).toContain("pay_line");
+    expect(keys).toContain("supervisor_name");
+    expect(keys).toContain("bonus_location");
+    expect(keys).toContain("cell_phone_allowance");
+    expect(keys).toContain("signer_name");
+    expect(offerLetterBlankFields(OFFER_LETTER_TEMPLATE_SEEDS[0]!.document, {}).map((field) => field.key)).not.toContain("bonus_location");
   });
 
   it("prints the word location after the store, and does not print it twice", () => {

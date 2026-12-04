@@ -46,11 +46,59 @@ function namedDocuments(question: string): string[] {
  * The document the manager asked for this turn that no library form answers to, or null. `namesForm` is the loop's
  * `quoteNamesForm`, so a form's name, short name or initials count ("coaching document" is the Coaching Form).
  */
-export function formAskedOutsideLibrary<T>(question: string, templates: readonly T[], namesForm: (text: string, template: T) => boolean): string | null {
+export function formAskedOutsideLibrary<T extends { name: string; shortName?: string | null }>(
+  question: string,
+  templates: readonly T[],
+  namesForm: (text: string, template: T) => boolean,
+): string | null {
   const asked = namedDocuments(question);
   if (asked.length === 0 || templates.length === 0) return null;
   if (asked.some((phrase) => templates.some((template) => namesForm(phrase, template)))) return null;
+  if (asked.some((phrase) => libraryFormsNamed(phrase, templates).length > 0)) return null;
   return asked[0]!;
+}
+
+function folded(text: string): string {
+  return ` ${text.toLowerCase().replace(/[-‐-―]+/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/g, " ").trim()} `;
+}
+
+/** Contiguous pieces of a template's own name, longest first, two words or more. */
+function namePhrases(name: string): string[] {
+  const words = name.replace(/[-‐-―]+/g, " ").replace(/\s+form\s*$/i, "").trim().split(/\s+/).filter(Boolean);
+  const phrases: string[] = [];
+  for (let start = 0; start < words.length; start += 1) {
+    for (let end = start + 2; end <= words.length; end += 1) phrases.push(words.slice(start, end).join(" ").toLowerCase());
+  }
+  return phrases.sort((left, right) => right.length - left.length);
+}
+
+/**
+ * The library forms the manager's words name, read from each template's own name and short name.
+ *
+ * "Offer letter" names both offer letters. "Assistant manager" beside it names only that letter.
+ * "Assistant general manager" is not the General Manager letter: that phrase is set aside for a
+ * template whose name does not contain it, so "general manager" is not found inside it.
+ */
+export function libraryFormsNamed<T extends { name: string; shortName?: string | null }>(text: string, templates: readonly T[]): T[] {
+  const hits = templates.flatMap((template) => {
+    let said = folded(text);
+    const own = folded(`${template.name} ${template.shortName ?? ""}`);
+    if (!own.includes(" assistant general ") && said.includes(" assistant general manager ")) {
+      said = said.replace(/ assistant general manager /g, " ");
+    }
+    const phrases = [...namePhrases(template.name), ...(template.shortName ? namePhrases(template.shortName) : [])];
+    const phrase = phrases.find((candidate) => said.includes(` ${candidate} `));
+    return phrase ? [{ template, phrase, phrases, said }] : [];
+  });
+  const kept = hits.filter(
+    (hit) => !hits.some((other) => other !== hit && other.phrase.includes(hit.phrase) && other.phrase.length > hit.phrase.length),
+  );
+  const distinctive = kept.filter((hit) =>
+    hit.phrases.some(
+      (phrase) => hit.said.includes(` ${phrase} `) && kept.every((other) => other === hit || !other.phrases.includes(phrase)),
+    ),
+  );
+  return (distinctive.length > 0 ? distinctive : kept).map((hit) => hit.template);
 }
 
 /** "The forms you can create are A, B and C." */
