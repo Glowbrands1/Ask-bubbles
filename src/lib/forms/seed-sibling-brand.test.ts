@@ -86,22 +86,6 @@ const ALLOWED: Allowed[] = [
     phrase: "tanning",
     reason: "the Team Member Interview Form's key, kept so its row and history keep their name (Pau, 23 Nov 2026)",
   },
-  /*
-   * The offer letter's allowance line (Pau, 4 Dec 2026). The word is the
-   * allowance Buff City Soap's letter can include. It is not Sun Tan City copy.
-   */
-  {
-    where: "offer-letter-assistant-manager",
-    text: "Tanning package allowance",
-    phrase: "Tanning",
-    reason: "the Assistant Manager offer letter's allowance field (Pau, 4 Dec 2026)",
-  },
-  {
-    where: "offer-letter-general-manager",
-    text: "Tanning package allowance",
-    phrase: "Tanning",
-    reason: "the General Manager offer letter's allowance field (Pau, 4 Dec 2026)",
-  },
 ];
 
 function strings(value: unknown, out: string[] = []): string[] {
@@ -179,11 +163,9 @@ describe("the allow-list stays narrow", () => {
     expect(exitSystemsConfig.EXIT_ACCOUNT_SYSTEM).toBe("Sunlync");
   });
 
-  it("everything excused on a template is on a hidden template, except the confirmed Sunlync step, the kept key and the offer-letter allowance", () => {
+  it("everything excused on a template is on a hidden template, except the confirmed Sunlync step and the kept key", () => {
     for (const entry of ALLOWED) {
       if (entry.where === "config" || entry.phrase === "Sunlync" || entry.text === REMOVED_INTERVIEW) continue;
-      // The offer letters are published. The excused word is the allowance, not a sibling-company form.
-      if (entry.where.startsWith("offer-letter-")) continue;
       expect(isHiddenTemplate(entry.where), entry.where).toBe(true);
     }
   });

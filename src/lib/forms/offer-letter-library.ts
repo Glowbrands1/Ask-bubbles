@@ -177,10 +177,6 @@ function offerDocument(role: OfferLetterRole): FormDocument {
     },
     {
       kind: "field",
-      field: managerLine("package_allowance", "Tanning package allowance", "text", { help: ALLOWANCE_HELP }),
-    },
-    {
-      kind: "field",
       field: managerLine("discount_line", "Employee discount", "text", {
         defaultValue: generalManager
           ? "Exclusive employee discounts within JB & Associates locations"
@@ -372,7 +368,7 @@ export function composeOfferLetter(role: OfferLetterRole, values: OfferLetterVal
     ? `${textOf(values, "bonus_program")} for the ${textOf(values, "bonus_location")}, effective ${bonusDate}.`
     : `${textOf(values, "bonus_program")} effective ${bonusDate}.`;
 
-  const bullets = [textOf(values, "pay_line"), bonus, offerAllowanceLine(values.cell_phone_allowance), offerAllowanceLine(values.package_allowance), textOf(values, "discount_line")]
+  const bullets = [textOf(values, "pay_line"), bonus, offerAllowanceLine(values.cell_phone_allowance), textOf(values, "discount_line")]
     .filter((line): line is string => Boolean(line && line.trim() !== ""))
     .map((line) => `- ${line.replace(/^[-\u2022]\s*/, "")}`);
 

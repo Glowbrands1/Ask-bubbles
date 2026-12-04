@@ -42,7 +42,6 @@ const FILLED = {
   bonus_program: "Participation in the Assistant Manager Store Bonus Program",
   bonus_effective_date: "2026-04-01",
   cell_phone_allowance: "N/A",
-  package_allowance: "N/A",
   discount_line: "Exclusive employee discounts within JB & Associates Locations",
   min_weekly_hours: "30",
   peak_weekly_hours: "35-40",

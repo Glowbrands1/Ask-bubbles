@@ -58,7 +58,7 @@ const { TEMPLATE_SEEDS, defaultVariantKey } = await import("@/lib/forms/library"
 const { HIDDEN_TEMPLATE_KEYS } = await import("@/config/company/forms/hidden");
 const { RETIRED_TEMPLATE_KEYS } = await import("@/config/company/forms/retired");
 const { createInstance } = await import("@/lib/forms/instances");
-const { fieldsForVariant, parseFormDocument } = await import("@/lib/forms/document");
+const { blocksForVariant, fieldsForVariant, parseFormDocument } = await import("@/lib/forms/document");
 const instancesRoute = await import("./instances/route");
 const instanceRoute = await import("./instances/[id]/route");
 
@@ -160,7 +160,27 @@ describe("finalize, revise with a reason, edit and finalize, for every template"
       (entry) => (entry.input === "text" || entry.input === "long_text") && (entry.responsibility === "manager" || entry.responsibility === "ai"),
     );
     expect(field, `${templateKey} has a field a manager may write`).toBeTruthy();
-    await send("PATCH", `/api/forms/instances/${original}`, { values: { [field!.key]: "As finalized." }, checked: {} });
+    /*
+     * Offer letters refuse Finalize while any field is blank (`requireAllFields`).
+     * Fill the rest, then write the line this test checks.
+     */
+    const document = parseFormDocument(loaded.version.document);
+    const values: Record<string, string> = { [field!.key]: "As finalized." };
+    const checked: Record<string, string[]> = {};
+    if (document.style?.requireAllFields === true) {
+      for (const block of blocksForVariant(document, loaded.instance.variantKey)) {
+        if (block.kind === "field" || block.kind === "field_row") {
+          for (const entry of block.kind === "field" ? [block.field] : block.fields) {
+            if (["manual", "employee", "signature"].includes(entry.responsibility)) continue;
+            if (entry.key === field!.key) continue;
+            values[entry.key] = entry.input === "date" ? "2026-10-20" : "Filled in.";
+          }
+        } else if (block.kind === "checkbox_group" && !["manual", "employee", "signature"].includes(block.responsibility)) {
+          checked[block.key] = [block.options[0]!.key];
+        }
+      }
+    }
+    await send("PATCH", `/api/forms/instances/${original}`, { values, checked });
     await send("POST", `/api/forms/instances/${original}`, { action: "finalize", acknowledgeUnverifiedPolicy: true });
 
     const reason = `Correcting the ${field!.label} line.`;

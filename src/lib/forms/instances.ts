@@ -782,21 +782,6 @@ async function writeValues(
   }
 
   /*
-   * THE NAME LINE IS THE FORM'S EMPLOYEE. Employee search and the Forms Register
-   * read `form_instances.employee_name`, which used to stay as whatever was typed
-   * when the form was started. A candidate name edited on the letter now moves
-   * the column with it. A blank line moves nothing.
-   */
-  const employeeName = accepted.values.employee_name;
-  if (typeof employeeName === "string" && employeeName.trim() !== "") {
-    const { error: nameError } = await supabase
-      .from("form_instances")
-      .update({ employee_name: employeeName.trim() })
-      .eq("id", instanceId);
-    if (nameError) throw new Error(`Could not save the form's employee name: ${nameError.message}`);
-  }
-
-  /*
    * THE NOTICE DATES ONLY STAND WITH "SUBMITTED & FULFILLED NOTICE" TICKED (Pau, 25 Nov 2026; `exit-submission-rules.ts`).
    * Whoever wrote — the card, the chat, a draft, HR — a write that leaves the box unticked clears both dates, so the
    * form can never say notice was not fulfilled and still carry a notice date.
