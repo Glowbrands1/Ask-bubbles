@@ -1,5 +1,4 @@
 import { FORM_LETTERHEAD_BRAND_NAME, FORM_LETTER_ADDRESS_FOOTER } from "@/config/company/forms/letterhead";
-import { BCS_LOGO_ASSET_KEY } from "./assets";
 
 import { field, type TemplateSeed } from "./catalog";
 import { fieldsForVariant, type FormBlock, type FormDocument, type FormField } from "./document";
@@ -15,7 +14,7 @@ import { fieldsForVariant, type FormBlock, type FormDocument, type FormField } f
  * document, and folding them would lose the wording each one prints.
  *
  * EVERY PERSON-SPECIFIC VALUE IS A FIELD. The samples named a candidate, a
- * store, a supervisor, a signer and a set of numbers. None of that is in the
+ * store, a supervisor's title, a signer and a set of numbers. None of that is in the
  * template. What a role always starts from — the position, the bonus program,
  * the hours, the discount line, the entity — is a default the manager edits
  * before the letter is sent. Pay, dates, names, the phone and any allowance
@@ -125,11 +124,10 @@ function offerDocument(role: OfferLetterRole): FormDocument {
       ],
     },
     {
-      kind: "field_row",
-      fields: [
-        managerLine("supervisor_title", "Supervisor title"),
-        managerLine("supervisor_name", "Supervisor name"),
-      ],
+      kind: "field",
+      field: managerLine("supervisor_title", "Reports to", "text", {
+        help: "The position title only. The letter prints \"reports to the\" and this title. It does not name a person.",
+      }),
     },
     {
       kind: "field",
@@ -197,7 +195,7 @@ function offerDocument(role: OfferLetterRole): FormDocument {
           defaultValue: generalManager ? "45" : "30",
         }),
         managerLine("peak_weekly_hours", "Peak-season hours per week", "text", {
-          defaultValue: generalManager ? "45-50+" : "35-40",
+          defaultValue: generalManager ? "45+" : "35-40",
         }),
       ],
     },
@@ -234,11 +232,10 @@ function offerDocument(role: OfferLetterRole): FormDocument {
       signatureLayout: "ruled",
       dateFormat: "us",
       /*
-       * The teal band's line, in the sample's own spelling ("Ne"). The PDF
-       * draws the band; this is the wording it centres there.
+       * The address in the JB & Associates footer band. The PDF draws that
+       * letterhead; this is the wording on it.
        */
       addressFooter: FORM_LETTER_ADDRESS_FOOTER,
-      logo: { assetKey: BCS_LOGO_ASSET_KEY, placement: "top-right", widthPt: 96 },
       compose: "offer-letter",
       offerRole: role,
       requireAllFields: true,
@@ -276,10 +273,14 @@ function offerSeed(role: OfferLetterRole): TemplateSeed {
     displayOrder: generalManager ? 19 : 18,
     document: offerDocument(role),
     variants: [],
-    revision: 1,
+    /*
+     * Revision 2: the JB & Associates letterhead replaces the teal brand band.
+     * A production visit to Form Templates publishes this over revision 1.
+     */
+    revision: 2,
     revisionNote: generalManager
-      ? "Published from Buff City Soap's General Manager offer letter. Person-specific values are fields. Benefits, the acceptance and the signature block are the sample's own wording."
-      : "Published from Buff City Soap's Assistant Manager offer letter. Person-specific values are fields. Benefits, the acceptance and the signature block are the sample's own wording.",
+      ? "Revision 2 prints the JB & Associates letterhead. Person-specific values stay fields. Benefits, the acceptance and the signature block are the sample's own wording."
+      : "Revision 2 prints the JB & Associates letterhead. Person-specific values stay fields. Benefits, the acceptance and the signature block are the sample's own wording.",
     bundledPdfName: generalManager ? "General Manager Offer Letter.pdf" : "Assistant Manager Offer Letter.pdf",
   };
 }
@@ -409,13 +410,10 @@ export function offerLetterRuns(role: OfferLetterRole, values: OfferLetterValues
   const position = textOf(values, "position");
   const location = textOf(values, "location");
   const supervisorTitle = textOf(values, "supervisor_title");
-  const supervisorName = textOf(values, "supervisor_name");
-  const supervision = generalManager
-    ? `under direct supervision of the ${supervisorTitle}, ${supervisorName}`
-    : `under direct supervision of the ${supervisorTitle} ${supervisorName}`;
+  const supervision = `reports to the ${supervisorTitle}`;
   const place = generalManager
     ? `at our ${offerLocationName(location)}, `
-    : `in the ${offerLocationName(location)} `;
+    : `in the ${offerLocationName(location)}, `;
   const opening = `On behalf of ${entity}, we are pleased to offer you the position of ${position} ${place}${supervision}. The compensation for this full-time position and benefits are described below. The proposed start date of the following benefits and compensation is ${offerLetterDate(textOf(values, "start_date"))}.`;
 
   const bonusDate = offerLetterDate(textOf(values, "bonus_effective_date"));
@@ -431,7 +429,7 @@ export function offerLetterRuns(role: OfferLetterRole, values: OfferLetterValues
   const peakHours = textOf(values, "peak_weekly_hours");
   const season = textOf(values, "peak_season");
   const hours = generalManager
-    ? `This compensation offer is based on the duties and responsibilities discussed along with all future job responsibilities for the position. This Includes a minimum of ${minHours} hours of work per week and ${peakHours} hours per week during peak seasons (${season}) and when handling additional tasks assigned.`
+    ? `This compensation offer is based on the duties and responsibilities discussed along with all future job responsibilities for the position. This Includes a minimum of ${minHours} hours of work per week and ${peakHours} hours per week during peak season (${season}) and when handling additional tasks assigned.`
     : `This compensation offer is based on the duties and responsibilities discussed along with all future job responsibilities for the position. This includes a minimum of ${minHours} hours of work per week and a maximum of ${peakHours} hours per week during peak seasons (${season}) and when handling additional tasks assigned.`;
 
   const closing = `${OFFER_CLOSING} ${textOf(values, "signer_phone")}.`;

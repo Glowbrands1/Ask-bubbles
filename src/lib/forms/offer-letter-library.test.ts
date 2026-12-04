@@ -42,7 +42,6 @@ const FILLED = {
   position: "full-time Assistant Manager",
   location: "Omaha, NE",
   supervisor_title: "General Manager",
-  supervisor_name: "Morgan Blake",
   start_date: "2026-03-16",
   pay_line: "$18.50 per hour",
   bonus_program: "Participation in the Assistant Manager Store Bonus Program",
@@ -69,7 +68,8 @@ describe("the offer letter templates", () => {
       expect(seed.category).toBe("offers");
       expect(seed.document.style?.requireAllFields).toBe(true);
       expect(seed.document.style?.addressFooter).toBe(FORM_LETTER_ADDRESS_FOOTER);
-      expect(seed.document.style?.logo?.assetKey).toBe("buff-city-soap");
+      expect(seed.revision).toBe(2);
+      expect(seed.document.style?.logo).toBeUndefined();
       expect(seed.document.style?.compose).toBe("offer-letter");
       expect(supportsInlineDraft(seed.key, seed.variants)).toBe(true);
     }
@@ -103,12 +103,14 @@ describe("the offer letter templates", () => {
     expect(value(assistant, "min_weekly_hours")).toBe("30");
     expect(value(general, "min_weekly_hours")).toBe("45");
     expect(value(assistant, "peak_weekly_hours")).toBe("35-40");
-    expect(value(general, "peak_weekly_hours")).toBe("45-50+");
+    expect(value(general, "peak_weekly_hours")).toBe("45+");
     expect(value(assistant, "bonus_program")).toContain("Assistant Manager Store Bonus Program");
     expect(value(general, "bonus_program")).toContain("General Manager Store Bonus Program");
     expect(value(general, "bonus_location")).toBe("");
     expect(value(assistant, "bonus_location")).toBeUndefined();
-    for (const key of ["pay_line", "signer_name", "signer_title", "signer_phone", "supervisor_name", "start_date"]) {
+    expect(value(assistant, "supervisor_name")).toBeUndefined();
+    expect(value(general, "supervisor_name")).toBeUndefined();
+    for (const key of ["pay_line", "signer_name", "signer_title", "signer_phone", "supervisor_title", "start_date"]) {
       expect(value(assistant, key), key).toBe("");
       expect(value(general, key), key).toBe("");
     }
@@ -134,7 +136,7 @@ describe("the printed letter", () => {
     expect(letter).toContain("March 2, 2026");
     expect(letter).toContain("Jordan Hale,");
     expect(letter).toContain(
-      "position of full-time Assistant Manager in the Omaha, NE location under direct supervision of the General Manager Morgan Blake.",
+      "position of full-time Assistant Manager in the Omaha, NE location, reports to the General Manager.",
     );
     expect(letter).toContain("March 16, 2026");
     expect(letter).toContain("- $18.50 per hour");
@@ -160,16 +162,19 @@ describe("the printed letter", () => {
       bonus_location: "Omaha, NE",
       cell_phone_allowance: "$40 monthly cell phone allowance.",
       min_weekly_hours: "45",
-      peak_weekly_hours: "45-50+",
+      peak_weekly_hours: "45+",
     }).join("\n");
     expect(letter).toContain(
-      "position of full-time General Manager at our Omaha, NE location, under direct supervision of the General Manager, Morgan Blake.",
+      "position of full-time General Manager at our Omaha, NE location, reports to the General Manager.",
     );
     expect(letter).toContain("- Annual Salary of $ 52,000");
     expect(letter).toContain("for the Omaha, NE location, effective April 1, 2026.");
     expect(letter).toContain("- $40 monthly cell phone allowance.");
-    expect(letter).toContain("This Includes a minimum of 45 hours");
-    expect(letter).toContain("and 45-50+ hours per week");
+    expect(letter).toContain(
+      "This Includes a minimum of 45 hours of work per week and 45+ hours per week during peak season (November 1- December 31) and when handling additional tasks assigned.",
+    );
+    expect(letter).not.toContain("45-50+");
+    expect(letter).not.toContain("Morgan Blake");
     expect(letter).not.toContain("a maximum of");
     expect(letter).not.toMatch(BANNED);
   });
@@ -187,7 +192,8 @@ describe("the printed letter", () => {
     expect(keys).not.toContain("discount_line");
     expect(keys).not.toContain("min_weekly_hours");
     expect(keys).toContain("pay_line");
-    expect(keys).toContain("supervisor_name");
+    expect(keys).toContain("supervisor_title");
+    expect(keys).not.toContain("supervisor_name");
     expect(keys).toContain("bonus_location");
     expect(keys).toContain("cell_phone_allowance");
     expect(keys).toContain("signer_name");
@@ -202,16 +208,16 @@ describe("the printed letter", () => {
       ...FILLED,
       location: "West Dodge location",
     }).join("\n");
-    expect(assistant).toContain("in the West Dodge location under direct supervision");
+    expect(assistant).toContain("in the West Dodge location, reports to the General Manager");
     expect(assistant).not.toContain("location location");
     const general = composeOfferLetter("general-manager", {
       ...FILLED,
       position: "full-time General Manager",
       bonus_location: "Midtown location",
       min_weekly_hours: "45",
-      peak_weekly_hours: "45-50+",
+      peak_weekly_hours: "45+",
     }).join("\n");
-    expect(general).toContain("at our Omaha, NE location, under direct supervision");
+    expect(general).toContain("at our Omaha, NE location, reports to the General Manager");
     expect(general).toContain("for the Midtown location, effective");
     expect(general).not.toContain("location location");
   });
@@ -236,7 +242,8 @@ describe("the printed letter", () => {
     // The PDF reader takes the buffer it is given. Keep a copy for the byte checks.
     const raw = Buffer.from(bytes);
     const text = (await extractText(await getDocumentProxy(Uint8Array.from(raw)), { mergePages: true })).text.replace(/\s+/g, " ");
-    expect(text).toContain("121 Cherry Hill Blvd | Lincoln, Ne 68510 | buffcitysoap.com");
+    expect(text).toContain("121 Cherry Hill Blvd., Lincoln NE, 68510");
+    expect(text).not.toContain("buffcitysoap.com");
     expect(text).toContain("Jordan Hale");
     expect(text).toContain("$18.50 per hour");
     expect(text).toContain("Compensation");
@@ -246,8 +253,8 @@ describe("the printed letter", () => {
     expect(text).toContain("Signature");
     expect(text).not.toMatch(BANNED);
     const source = raw.toString("latin1");
-    expect(source).toContain("/Times-Roman");
-    expect(source).toContain("0.392 0.773 0.694");
+    expect(source).not.toContain("0.392 0.773 0.694");
+    expect(source).toContain("/Subtype /Image");
     expect(source).not.toContain("Template v");
     expect(source).not.toContain("Page 1 of");
     expect(source.match(/\/Type \/Page\b/g)).toHaveLength(2);
@@ -268,7 +275,7 @@ describe("the printed letter", () => {
           bonus_location: "Omaha, NE",
           cell_phone_allowance: "$40 monthly cell phone allowance.",
           min_weekly_hours: "45",
-          peak_weekly_hours: "45-50+",
+          peak_weekly_hours: "45+",
         },
         checked: {},
       },
@@ -317,7 +324,7 @@ describe("the printed letter", () => {
           bonus_program: "Participation in the General Manager Store Bonus Program",
           bonus_location: "Midtown",
           min_weekly_hours: "45",
-          peak_weekly_hours: "45-50+",
+          peak_weekly_hours: "45+",
         },
         checked: {},
       },
@@ -331,22 +338,25 @@ describe("the printed letter", () => {
     );
     const kept = Buffer.from(bytes);
     const text = (await extractText(await getDocumentProxy(Uint8Array.from(kept)), { mergePages: true })).text.replace(/\s+/g, " ");
-    expect(text).toContain("at our Midtown location, under direct supervision");
+    expect(text).toContain("at our Midtown location, reports to the General Manager");
     expect(text).toContain("for the Midtown location, effective");
     expect(text).not.toContain("location location");
     const source = kept.toString("latin1");
-    expect(source).toContain("0.392 0.773 0.694");
-    expect(source).toContain("/Times-Roman");
+    expect(source).not.toContain("0.392 0.773 0.694");
+    expect(source).not.toContain("buffcitysoap.com");
     expect(source).not.toContain("Template v");
     expect(source).not.toContain("Page 1 of");
   });
 
-  it("ships the white wordmark the band is drawn from", () => {
-    const asset = resolveImageAsset("buff-city-soap");
-    expect(asset?.width).toBe(800);
-    expect(asset?.height).toBe(507);
-    const file = readFileSync(new URL("./assets/bcs-logo-white.png", import.meta.url));
-    expect(Buffer.from(imageAssetBytes(asset!)).equals(file)).toBe(true);
+  it("ships the JB & Associates letterhead the pages are drawn from", () => {
+    const header = resolveImageAsset("jba-offer-header");
+    const footer = resolveImageAsset("jba-offer-footer");
+    expect(header?.width).toBe(2760);
+    expect(footer?.width).toBe(2760);
+    const headerFile = readFileSync(new URL("./assets/jba-offer-header.png", import.meta.url));
+    const footerFile = readFileSync(new URL("./assets/jba-offer-footer.png", import.meta.url));
+    expect(Buffer.from(imageAssetBytes(header!)).equals(headerFile)).toBe(true);
+    expect(Buffer.from(imageAssetBytes(footer!)).equals(footerFile)).toBe(true);
   });
 });
 
