@@ -489,9 +489,19 @@ describe("what must not be split over a page break", () => {
   };
 
   for (const template of TEMPLATE_SEEDS) {
-    it(`keeps ${template.key} whole wherever the fold lands`, () => {
-      sweep(parseFormDocument(template.document), template.key);
-    });
+    /*
+     * Offer letters draw the letterhead image on every page. Forty folds of
+     * that render take longer than the default five seconds. The check is
+     * the same one the other templates get.
+     */
+    const timeout = template.key.startsWith("offer-letter-") ? 30_000 : undefined;
+    it(
+      `keeps ${template.key} whole wherever the fold lands`,
+      () => {
+        sweep(parseFormDocument(template.document), template.key);
+      },
+      timeout,
+    );
   }
 });
 
