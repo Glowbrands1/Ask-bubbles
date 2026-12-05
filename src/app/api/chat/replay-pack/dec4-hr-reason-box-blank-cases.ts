@@ -6,26 +6,26 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView
 
 /**
  * ============================================================================
- * A REPLY THAT SAYS A CARD FIELD IS SET SAVES IT FIRST, HOWEVER THE FIELD IS WRITTEN (port of Ask Sunny: its HR, 4 Dec 2026)
+ * A REPLY THAT SAYS A CARD FIELD IS SET SAVES IT FIRST, HOWEVER THE FIELD IS WRITTEN (port from the sibling app: its HR, 4 Dec 2026)
  * ============================================================================
  *
- * Found in Ask Sunny, the same code here. HR: "When [HR] pressed Create, the reason box was empty, so she had to type it
- * herself. … whenever Sunny's reply says a field is set, check that the card update actually went through on that same
- * turn. If it didn't, make Sunny save it before replying. That check should work no matter how the field name is written,
+ * Found in the sibling app, the same code here. HR: "When [HR] pressed Create, the reason box was empty, so she had to type it
+ * herself. … whenever [the app]'s reply says a field is set, check that the card update actually went through on that same
+ * turn. If it didn't, make [the app] save it before replying. That check should work no matter how the field name is written,
  * not just when it's in bold."
  *
- * Sunny's production, 3 Dec 2026: the manager's reason turn (word for word below) called no tool and replied
+ * The sibling app's production, 3 Dec 2026: the manager's reason turn (word for word below) called no tool and replied
  *   Reason for Resignation: "Felt disrespected and unappreciated," as you said.
  * with no bold, so the claim check (bold labels only) never handed it back; Create saved the earlier card, with no reason.
- * The earlier turns here are Bubbles' own (Sunny's named its pay and bonus questions); the person is invented.
+ * The earlier turns here are Bubbles' own (the sibling app's named its pay and bonus questions); the person is invented.
  */
 
-const REPORT = "Ask Sunny's HR, 4 Dec 2026: \"When [HR] pressed Create, the reason box was empty, so she had to type it herself\" — the reply said Reason for Resignation (no bold) on a turn that saved nothing";
+const REPORT = "The sibling app's HR, 4 Dec 2026: \"When [HR] pressed Create, the reason box was empty, so she had to type it herself\" — the reply said Reason for Resignation (no bold) on a turn that saved nothing";
 /* Invented; not on the directory. */
 const IMELDA: DirectoryRow = { id: "e-imelda-farquay", firstName: "Imelda", lastName: "Farquay", preferredFirstName: null, employmentStatus: "active", locationIds: ["loc-264"], positionName: "Team Member Part Time" };
 const BEFORE = ["create exit for Imelda Farquay, last day worked 12-2-26. quit without notice.", "resigned via email on 12-3-26"] as const;
 const T3 = "quit because it was an environment in which she felt disrespected and unappreciated.";
-/* Sunny's production reply to T3, word for word (name invented). */
+/* The sibling app's production reply to T3, word for word (name invented). */
 const CLAIMED = "Here's the Resignation/Exit Form for **Imelda**.\n\nReason for Resignation: \"Felt disrespected and unappreciated,\" as you said.\n\nThe card above is still open; press Create when it looks right, or tell me what to change.";
 
 type Out = { card?: { reads_back?: string[] } | null } | null;
@@ -66,7 +66,7 @@ async function chat(t: ReplayContext, saves: boolean) {
 export const DEC4_HR_REASON_BOX_BLANK_CASES: ReplayCase[] = [
   {
     id: "dec4-hr-reason-box-blank-plain-label-saved",
-    title: `Sunny's HR, T3 "${T3}": the reply's plain "Reason for Resignation:" goes back, the model saves it with propose_form, and Create saves the reason`,
+    title: `The sibling app's HR, T3 "${T3}": the reply's plain "Reason for Resignation:" goes back, the model saves it with propose_form, and Create saves the reason`,
     report: REPORT,
     status: "fixed",
     async run(t) {
@@ -77,7 +77,7 @@ export const DEC4_HR_REASON_BOX_BLANK_CASES: ReplayCase[] = [
   },
   {
     id: "dec4-hr-reason-box-blank-never-saved-is-told",
-    title: "Sunny's HR, control: a model that still claims the reason and never saves it: the claim is left out and the manager is told it is not on the card",
+    title: "The sibling app's HR, control: a model that still claims the reason and never saves it: the claim is left out and the manager is told it is not on the card",
     report: REPORT,
     status: "fixed",
     async run(t) {

@@ -141,7 +141,7 @@ export const NOV22_AGENT_LOOP_EXIT_CLAIMS_ONLY_SAVED_CASES: ReplayCase[] = [
       const readBack = model.views.slice(views).map((view) => lastResult(view, "propose_form") as Out).filter(Boolean).at(-1)?.card?.reads_back ?? [];
       const reasonSaved = readBack.some((line) => /^\*\*Reason for Resignation:\*\* /.test(line));
       /*
-       * Changed on purpose (port of Ask Sunny's HR report, 4 Dec 2026, dec4-hr-reason-box-blank-*): unsaved, the claim still
+       * Changed on purpose (port of the sibling app's HR report, 4 Dec 2026, dec4-hr-reason-box-blank-*): unsaved, the claim still
        * leaves the reply, but the manager is now told it is not on the card. Left out silently, the reason the manager gave
        * was simply missing at Create ("the reason box was empty, so she had to type it herself").
        */
