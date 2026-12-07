@@ -29,7 +29,14 @@ import {
 } from "./responsibility";
 import { selectStatedFacts } from "./employment-change";
 import { withPayrollDeductAmountField } from "./payroll-deduct-amount";
-import { OFFER_LETTER_TEMPLATE_KEYS, offerRequesterSignoff } from "./offer-letter-library";
+import {
+  OFFER_LETTER_TEMPLATE_KEYS,
+  OfferStoreError,
+  offerLocationIssue,
+  offerRequesterSignoff,
+  offerStoredStoreProblem,
+  refuseUnknownOfferStores,
+} from "./offer-letter-library";
 import { refreshedActionPlan } from "./ca-action-plan";
 import { needsFollowUp } from "./follow-up";
 import {
@@ -618,6 +625,15 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
   if (templateError) throw new Error(`Could not read the template: ${templateError.message}`);
   if (!template) throw new Error(`No form template called "${input.templateKey}".`);
   if (!template.active) throw new Error("That form template is not active.");
+  /*
+   * An offer letter's store is checked before the draft exists. A name that is
+   * not one store is refused here, with the same message as typing it later.
+   * A blank store is still allowed: the letter asks for it on the form.
+   */
+  if (OFFER_LETTER_TEMPLATE_KEYS.has(input.templateKey)) {
+    const issue = offerLocationIssue(input.locationName ?? "");
+    if (issue) throw new OfferStoreError(issue);
+  }
 
   const version = await getCurrentVersion(String(template.id));
   if (!version) throw new Error("That template has no published version yet.");
@@ -940,6 +956,10 @@ export async function saveInstanceValues(
       delete result.values[key];
       result.rejected.push({ key, reason: "The signature is the person who created the letter." });
     }
+    // A bonus location or store that is not one store is refused now, not when the PDF is drawn.
+    const stores = refuseUnknownOfferStores(document.style.compose, result.values);
+    for (const item of stores.rejected) delete result.values[item.key];
+    result.rejected.push(...stores.rejected);
   }
   /*
    * A NOTICE DATE TYPED WHILE "SUBMITTED & FULFILLED NOTICE" IS UNTICKED IS REFUSED, and said so (Pau, 25 Nov 2026).
@@ -1055,6 +1075,9 @@ export async function applyAssistantDraft(
 
   const document = parseFormDocument(loaded.version.document);
   const result = enforceResponsibilities(document, loaded.instance.variantKey, draft);
+  const draftedStores = refuseUnknownOfferStores(document.style?.compose, result.values);
+  for (const item of draftedStores.rejected) delete result.values[item.key];
+  result.rejected.push(...draftedStores.rejected);
 
   /*
    * ==========================================================================
@@ -1138,6 +1161,9 @@ export async function applyAssistantRevision(
 
   const document = parseFormDocument(loaded.version.document);
   const result = enforceResponsibilities(document, loaded.instance.variantKey, draft);
+  const revisedStores = refuseUnknownOfferStores(document.style?.compose, result.values);
+  for (const item of revisedStores.rejected) delete result.values[item.key];
+  result.rejected.push(...revisedStores.rejected);
   const fields = fieldsForVariant(document, loaded.instance.variantKey);
   const refused = refuseUnverifiedPolicyValues(fields, result.values, {});
   // A redraft keeps the version's required closings, exactly as a first draft does.
@@ -1279,6 +1305,15 @@ export function finalizePreflight(before: LoadedInstance, options: FinalizeOptio
       variant: variantsOf(before.version).find((entry) => entry.key === before.instance.variantKey) ?? null,
     });
     if (blank.length > 0) throw new RequiredFieldsBlankError(blank, blankBeforeSubmissionMessage(blank));
+  }
+  /*
+   * A filled location or bonus location that is not one store is refused here,
+   * while the letter is still a draft. The PDF is not the first place that
+   * says so.
+   */
+  if (document.style?.compose === "offer-letter") {
+    const storeProblem = offerStoredStoreProblem(before.values);
+    if (storeProblem) throw new OfferStoreError(storeProblem.message);
   }
   if (exitForm && (allFieldsRequiredEnabled() || exitAllFieldsRequiredEnabled())) {
     const incomplete = exitSubmissionProblems(document, before.instance.variantKey, before.values);

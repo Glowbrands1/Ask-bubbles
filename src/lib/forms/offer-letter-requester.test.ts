@@ -22,8 +22,8 @@ const store: FakeStore = {
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseAdmin: () => fakeSupabase(store) }));
 
 const { ensureTemplateLibrary } = await import("./repository");
-const { createInstance, loadInstance, saveInstanceValues } = await import("./instances");
-const { composeOfferLetter } = await import("./offer-letter-library");
+const { createInstance, loadInstance, saveInstanceValues, finalizePreflight } = await import("./instances");
+const { composeOfferLetter, OfferStoreError } = await import("./offer-letter-library");
 
 const USER_A = "user-a-casey";
 
@@ -65,5 +65,93 @@ describe("an offer letter created by user A", () => {
     expect(letter).toContain("Regional Manager");
     expect(letter).toContain("at our NE Kearney location");
     expect(letter).not.toContain("Alex Quinn");
+  });
+
+  it("refuses an unknown bonus location when it is typed, and keeps the other lines", async () => {
+    const created = await createInstance({
+      templateKey: "offer-letter-general-manager",
+      variantKey: null,
+      employeeName: "Riley Navarro",
+      locationId: "loc-66",
+      locationName: "Kearney, NE",
+      createdBy: USER_A,
+      createdByRole: "regional_manager",
+      createdByName: "Casey Marin",
+      source: "manual",
+    });
+
+    const saved = await saveInstanceValues(
+      created.id,
+      { values: { bonus_location: "Atlantis", supervisor_title: "District Manager" }, checked: {} },
+      USER_A,
+    );
+    expect(saved.rejected).toEqual([
+      expect.objectContaining({ key: "bonus_location", reason: expect.stringMatching(/Enter a valid store/) }),
+    ]);
+    const afterSave = await loadInstance(created.id);
+    expect(afterSave?.values.find((row) => row.fieldKey === "bonus_location")?.value ?? "").toBe("");
+    expect(afterSave?.values.find((row) => row.fieldKey === "supervisor_title")?.value).toBe("District Manager");
+
+    const kept = await saveInstanceValues(
+      created.id,
+      { values: { bonus_location: "Kearney, NE" }, checked: {} },
+      USER_A,
+    );
+    expect(kept.rejected).toEqual([]);
+    const again = await loadInstance(created.id);
+    expect(again?.values.find((row) => row.fieldKey === "bonus_location")?.value).toBe("Kearney, NE");
+  });
+
+  it("refuses to start a letter at a store that is not one, and refuses to send a letter that already has a bad bonus location", async () => {
+    await expect(
+      createInstance({
+        templateKey: "offer-letter-general-manager",
+        variantKey: null,
+        employeeName: "Riley Navarro",
+        locationId: "loc-nowhere",
+        locationName: "Atlantis",
+        createdBy: USER_A,
+        createdByRole: "regional_manager",
+        createdByName: "Casey Marin",
+        source: "manual",
+      }),
+    ).rejects.toBeInstanceOf(OfferStoreError);
+    expect(store.form_instances).toHaveLength(0);
+
+    const created = await createInstance({
+      templateKey: "offer-letter-general-manager",
+      variantKey: null,
+      employeeName: "Riley Navarro",
+      locationId: "loc-66",
+      locationName: "Kearney, NE",
+      createdBy: USER_A,
+      createdByRole: "regional_manager",
+      createdByName: "Casey Marin",
+      source: "manual",
+    });
+    await saveInstanceValues(
+      created.id,
+      {
+        values: {
+          supervisor_title: "District Manager",
+          start_date: "2026-12-15",
+          pay_line: "Annual Salary of $ 52,000",
+          bonus_location: "Kearney, NE",
+          bonus_effective_date: "2027-01-01",
+          cell_phone_allowance: "N/A",
+          signer_phone: "402-555-0199",
+        },
+        checked: {},
+      },
+      USER_A,
+    );
+    const planted = store.form_instance_values!.find(
+      (row) => row.instance_id === created.id && row.field_key === "bonus_location",
+    );
+    expect(planted?.value).toBe("Kearney, NE");
+    planted!.value = "Atlantis";
+    const loaded = await loadInstance(created.id);
+    expect(() => finalizePreflight(loaded!)).toThrow(OfferStoreError);
+    expect(() => finalizePreflight(loaded!)).toThrow(/Enter a valid store/);
   });
 });
