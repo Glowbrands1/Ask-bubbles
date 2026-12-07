@@ -38,6 +38,8 @@ export const EDIT_PERMISSION_BY_TEMPLATE: Readonly<Record<string, Permission>> =
   "Team Member Interview Form": "create_hiring_form",
   "First Round Management Interview Form": "create_hiring_form",
   "Second Round Management Interview Form": "create_hiring_form",
+  "Assistant Manager Offer Letter": "create_hiring_form",
+  "General Manager Offer Letter": "create_hiring_form",
 };
 
 /** The permission editing a form of this template needs, as the server decides it. */

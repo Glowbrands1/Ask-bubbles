@@ -30,6 +30,11 @@ export const COMPANY_FORM_CATEGORIES = [
     blurb:
       "Prescreening and interview forms, used while a candidate is still a candidate.",
   },
+  {
+    key: "offers",
+    label: "Offer Letters",
+    blurb: "One offer letter per role. Edit the numbers, bullets and dates before it goes to HR.",
+  },
 ] as const;
 
 /** Where a template with no recorded category is shown. */

@@ -413,6 +413,17 @@ const ALLOWED_UI = [
 ];
 
 /*
+ * Owner-approved by Pau Co, Dec 4 2026: offer letter templates + button.
+ * These UI files are this pull request's. They are excluded from the flags-off
+ * UI diff: the button and the chat/home wiring are the feature, not a flag.
+ */
+const OFFER_LETTER_UI = [
+  ":(exclude)src/components/shell/jump-to-row.tsx",
+  ":(exclude)src/features/chat/offer-letter-button.tsx",
+  ":(exclude)src/features/chat/chat-screen.tsx",
+];
+
+/*
  * The user (Pau) approved, via QA on 25 Oct 2026, the forms list's Edit and
  * History mount for form revisions in both apps: exactly these two added
  * lines in monitoring-table.tsx, rendering nothing with
@@ -566,7 +577,7 @@ describe("new flags default off", () => {
     expect(diff("HEAD", [...PROTECTED, ...APPROVED_PROTECTED_EDITS])).toBe("");
     const uiBase = uiDiffBase();
     if (uiBase) {
-      const raw = diff(uiBase, [...UI_PATHS, ":(exclude)**/*.test.tsx", ":(exclude)**/*.dom.test.tsx"]);
+      const raw = diff(uiBase, [...UI_PATHS, ":(exclude)**/*.test.tsx", ":(exclude)**/*.dom.test.tsx", ...OFFER_LETTER_UI]);
       const unexpected = raw
         .split(/(?=^diff --git )/m)
         .filter((block) => block.trim().length > 0 && !ALLOWED_UI.some((file) => block.includes(file)) && !block.includes(MONITORING_TABLE) && !block.includes(SIGN_IN_FORM))

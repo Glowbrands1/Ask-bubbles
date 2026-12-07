@@ -54,6 +54,9 @@ describe("which forms wait for HR — every template in the library, by name", (
     "Prescreen / Phone Interview Form": true,
     "First Round Management Interview Form": true,
     "Second Round Management Interview Form": true,
+    // Offer letters wait for HR (Colene), the same rule as every form that is not coaching.
+    "Assistant Manager Offer Letter": true,
+    "General Manager Offer Letter": true,
   };
 
   it("lists every template exactly once", () => {

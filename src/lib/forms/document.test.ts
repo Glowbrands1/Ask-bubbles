@@ -305,10 +305,10 @@ describe("responsibility is per template, not per field name", () => {
 describe("the library matches the verified inventory", () => {
   // Seventeen again (Pau, 23 Nov 2026): the consultant interview removed on 21 Nov is back as the Team Member Interview
   // Form, under its old key, after the prescreen. CHANGED ON PURPOSE.
-  it("has exactly the seventeen templates, once each", () => {
-    expect(TEMPLATE_SEEDS).toHaveLength(17);
+  it("has exactly the seventeen migrated templates, plus the two offer letters, once each", () => {
+    expect(TEMPLATE_SEEDS).toHaveLength(19);
     const keys = TEMPLATE_SEEDS.map((entry) => entry.key);
-    expect(new Set(keys).size).toBe(17);
+    expect(new Set(keys).size).toBe(19);
     expect(keys).toEqual([
       "coaching",
       "dpoa",
@@ -344,6 +344,9 @@ describe("the library matches the verified inventory", () => {
       "tanning-consultant-interview",
       "management-interview-round-1",
       "management-interview-round-2",
+      // Buff City Soap's own offer letters, one per role. Not part of the migrated snapshot.
+      "offer-letter-assistant-manager",
+      "offer-letter-general-manager",
     ]);
   });
 
@@ -356,7 +359,7 @@ describe("the library matches the verified inventory", () => {
      * one the honest answer is "none, it comes from the framework".
      */
     const paper = TEMPLATE_SEEDS.filter((entry) => entry.provenance === undefined);
-    expect(paper).toHaveLength(16); // 16 again: the Team Member Interview Form is back (Pau, 23 Nov 2026)
+    expect(paper).toHaveLength(18); // 16 again: the Team Member Interview Form is back (Pau, 23 Nov 2026); plus the two offer letters.
 
     const framework = TEMPLATE_SEEDS.filter((entry) => entry.provenance !== undefined);
     expect(framework.map((entry) => entry.key)).toEqual(["follow-up-coaching"]);
@@ -370,7 +373,7 @@ describe("the library matches the verified inventory", () => {
     expect(framework[0]!.revisionNote).toContain("Framework-defined");
   });
 
-  it("builds them from six layouts, in the proportions the references showed", () => {
+  it("builds them from the reference layouts, plus the offer letters' standard layout", () => {
     const counts = TEMPLATE_SEEDS.reduce<Record<string, number>>((acc, entry) => {
       acc[entry.layoutFamily] = (acc[entry.layoutFamily] ?? 0) + 1;
       return acc;
@@ -389,6 +392,8 @@ describe("the library matches the verified inventory", () => {
       interview: 4, // 4 again: the Team Member Interview Form is back (Pau, 23 Nov 2026)
       // The Resignation/Exit Form. Not a rung of the ladder, so not `corrective`.
       exit: 1,
+      // The two offer letters. `standard` is the single-page family already in the enum.
+      standard: 2,
     });
   });
 

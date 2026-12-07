@@ -13,6 +13,7 @@ import {
   type LoadedInstance,
 } from "./instances";
 import { authorizeLocation, authorizedLocationIds } from "./location-scope";
+import { offerLetterDraftAccess } from "./offer-letter-library";
 import { hiddenAsPrivate } from "./private-creators";
 import { awaitingHr, hiddenWhileAwaitingHr, hrApprovalEnabled } from "./hr-approval-rules";
 import { getTemplateByKey } from "./repository";
@@ -98,6 +99,18 @@ export function actorMaySeeInstance(
 ): boolean {
   // PRIVATE_CREATOR_FORMS: before every other rule, global and preview included. See `private-creators.ts`.
   if (hiddenAsPrivate(actor, instance, options)) return false;
+  /*
+   * AN UNSENT OFFER LETTER IS PRIVATE TO ITS CREATOR. HR and an administrator
+   * can still open it, which is how employee search finds a draft. Anyone else
+   * at the store does not see it. A filed letter follows the ordinary rules.
+   * The creator falls through, so the form they just started stays openable.
+   */
+  const offerDraft = offerLetterDraftAccess(
+    { id: actor.id, hrApprover: actor.hrApprover, admin: opensAsAdmin(actor) },
+    instance,
+  );
+  if (offerDraft === "deny") return false;
+  if (offerDraft === "allow") return true;
   // HR APPROVAL: a form HR has not approved exists only for its creator and HR — administrators and preview included.
   /*
    * HR AND ADMINISTRATORS OPEN EVERY FORM WITH HR, whatever its store (task H, 27 Nov 2026; ported from the sibling app). The

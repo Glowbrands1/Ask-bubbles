@@ -32,6 +32,7 @@ import { locationById } from "@/lib/locations";
 import { COMPANY_LOCATION_NICKNAMES } from "@/config/company/locations";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
+import { offerLetterBlankFields } from "@/lib/forms/offer-letter-library";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { authorizedSalonIds, PLACE_LEVEL, readSalonMentions, rosterSalonName, salonStreet } from "./places";
 import { withinRosterLimit, type DirectoryRosterRow } from "@/lib/forms/employee-roster";
@@ -61,6 +62,7 @@ import {
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
   separatedCardKeepsDateEnabled,
+  signedDayNotFormDateEnabled,
   parallelReadsEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { correctedText } from "@/lib/forms/typo-match";
@@ -100,7 +102,7 @@ import type { SourceCitation } from "@/types";
 import { followUpChangeAsked, followUpForCard, followUpLine, statedFollowUpDate } from "@/lib/forms/follow-up-default";
 import type { AccessScope, ChatFormProposal, ChatMessage, Role } from "@/types";
 import { adviceNotForm } from "@/lib/ai/agent-loop/advice-not-form";
-import { formAskedOutsideLibrary, formsYouCanCreate } from "@/lib/ai/agent-loop/form-not-in-library";
+import { formAskedOutsideLibrary, formsYouCanCreate, libraryFormsNamed } from "@/lib/ai/agent-loop/form-not-in-library";
 import { accountKey, personKey, replyTurns, shownTextKey, type CardRecord, type ExitOfferRecord, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
 import { TEAM_SUBJECT_LABEL } from "@/lib/forms/team-subject";
 import { withHr } from "@/lib/forms/prior-forms-lines";
@@ -4152,6 +4154,8 @@ function sentenceBefore(text: string, index: number): string {
 }
 
 /** Words before a date that make it an earlier step's date, in the same sentence. */
+/** A day written right after "signed", "received", "given", "issued" or "coached", in the same clause: a comma, "happened", "occurred" or "again" ends it ("all the same information given, it happened again on 11/20" is a new incident). */
+const SIGNED_DAY_BEFORE = /\b(?:coached|signed|received|given|issued)\b(?:(?!\b(?:happened|occurred|again)\b)[^.,;\n])*$/i;
 const PRIOR_STEP_BEFORE = /\b(?:coached|previous(?:ly)?|prior|signed|received|given|issued|already|had (?:a|her|his|their) (?:verbal|written|ca|coaching))\b[^.\n]*$/i;
 const ACCOUNT_TIME = /\b\d{1,2}(?::|;)\d{2}\s*(?:am|pm)?\b|\b\d{1,2}\s*(?:am|pm)\b/gi;
 const ACCOUNT_MONEY = /\$\s?\d+(?:\.\d{2})?/g;
@@ -4528,6 +4532,31 @@ export async function proposeForm(
   if (!templates) return { reason_code: "read_failed", error: "The forms library could not be read just now." };
   const template = templates.find((row) => row.key === key);
   if (!template) return { reason_code: "scope", error: "This manager cannot create that form. Use one of these template keys.", templates: templates.map((row) => ({ key: row.key, name: row.name })) };
+  /*
+   * The form the manager asked for, from the templates' own names (Pau, 4 Dec 2026: the loop picks the offer letter
+   * from the form). One name in the words is that form. Two (both offer letters, and no role) is the question, and
+   * no card until they choose.
+   */
+  {
+    const letters = templates.filter((row) => /\bletter$/i.test(row.name.trim()));
+    const named = libraryFormsNamed(context.question, letters);
+    if (named.length === 1 && named[0]!.key !== template.key) {
+      return {
+        reason_code: "form_asked_is_another",
+        template_key: named[0]!.key,
+        error: `The manager asked for the ${named[0]!.name}, not the ${template.name}. Propose the ${named[0]!.name} (template_key "${named[0]!.key}").`,
+      };
+    }
+    if (named.length > 1) {
+      const list = named.map((row) => row.name);
+      return {
+        reason_code: "which_form",
+        templates: named.map((row) => ({ key: row.key, name: row.name })),
+        ask_exactly: `Which one: ${list.join(" or ")}?`,
+        error: `The manager's words name more than one form (${list.join(", ")}). End the reply with ask_exactly, exactly, and propose no card until they choose.`,
+      };
+    }
+  }
   /*
    * Board f099 on the loop (QA's live check of #1095, 23 Nov 2026): "create a store manager interview form for <P>" made
    * a Prescreen / Phone Interview Form card, silently. The form the manager asked for (form_asked_evidence, a quote of this
@@ -6039,7 +6068,11 @@ export async function proposeForm(
    * Round 3 U21 (QA, 22 Nov 2026): the steps' dates keep the year written ("signed the jba policys on 6/24/24" is
    * 2024-06-24, which this year's 06-24 never matched), and this person's earlier cards' steps count too.
    */
-  const priorDates = priorStepDates([...statedSteps, askedPriorActions, ...earlierSteps], today);
+  /* SIGNED_DAY_NOT_FORM_DATE_ENABLED (port, 2 Dec 2026): a day written after "signed", "received" and the like is an earlier step's day. */
+  const signedDays = signedDayNotFormDateEnabled()
+    ? readDates(requestWords).filter((read) => SIGNED_DAY_BEFORE.test(sentenceBefore(requestWords, read.index))).map((read) => `${read.month}/${read.day}${read.year ? `/${read.year}` : ""}`)
+    : [];
+  const priorDates = priorStepDates([...statedSteps, askedPriorActions, ...earlierSteps, ...signedDays], today);
   const incidentIsos = new Set(datesGiven.map((given) => monthDayToIso(given, today)));
   const isPriorDate = (iso: string | null | undefined) => Boolean(iso && priorDates.has(iso) && !incidentIsos.has(iso));
   const dateIsPriorAction = isPriorDate(date);
@@ -7189,6 +7222,26 @@ export async function proposeForm(
     ...(priorActionsRefused ? { prior_actions_not_kept: priorActionsRefused } : {}),
     /* Board f099 on the loop: the form asked for is not in the library, and this card is offered in its place. */
     ...(insteadOfAsked ? { instead_of_asked: { asked: insteadOfAsked, say_exactly: `There's no ${insteadOfAsked} in the forms library, so this is the ${template.name} instead.` } } : {}),
+    ...(() => {
+      let document;
+      try {
+        document = parseFormDocument(template.currentVersion?.document);
+      } catch {
+        return {};
+      }
+      const missing = offerLetterBlankFields(document, {
+        candidate: employee.name,
+        hasLocation: Boolean(card.locationId),
+        hasFormDate: Boolean(card.formDate),
+      });
+      return missing.length > 0
+        ? {
+            missing_fields: missing,
+            missing_fields_note:
+              "Ask only for these blank fields, by their labels. Do not ask about any other field: the form already has it. Do not ask again for a field the manager already answered.",
+          }
+        : {};
+    })(),
     ...(priorStepsLeftOff.length > 0 ? { prior_steps_left_off: priorStepsLeftOff, prior_steps_note: "These earlier steps were left off the card's Prior actions; the others are on it. Say which one and why in one line, and ask the manager for that step's date if it was meant to be an earlier one." } : {}),
     ...((await outsideScopeSalon(context)) ?? (card.namedLocationOutOfScope ? { store_outside_scope: card.namedLocationOutOfScope } : {})),
   };

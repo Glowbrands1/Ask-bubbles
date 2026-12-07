@@ -34,6 +34,7 @@ import type { AccessScope, ChatFormProposal, ChatMessage } from "@/types";
  * that the forms library block in the requests no longer lists the six EPPs.
  * Re-recorded on purpose on 23 Nov 2026 (Pau, 23 Nov: BCS terms in the forms): the only change is that the forms library
  * block lists the six forms unhidden under Buff City Soap's names (three EPPs, three interviews).
+ * Re-recorded on purpose on 4 Dec 2026 (Pau: offer letters): the only change is those two letters in the forms library block.
  */
 
 const sent = vi.hoisted(() => ({ bodies: [] as string[] }));

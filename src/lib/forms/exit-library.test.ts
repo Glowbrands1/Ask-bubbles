@@ -306,11 +306,12 @@ describe("where it is offered, and to whom", () => {
       "Separation & Exit Forms",
       "Employment Change Forms",
       "Hiring & Interview Forms",
+      "Offer Letters",
     ]);
     expect(groups[1]!.templates.map((entry) => entry.key)).toEqual(["resignation-exit"]);
-    // An unknown category still falls into the LAST section, as it always did.
+    // An unknown category still falls into the LAST section.
     const unknown = groupTemplatesByCategory([{ key: "x", category: "from-a-newer-build" }]);
-    expect(unknown[0]!.label).toBe("Hiring & Interview Forms");
+    expect(unknown[0]!.label).toBe("Offer Letters");
   });
 
   it("is granted to exactly the roles that file a Corrective Action Form", () => {

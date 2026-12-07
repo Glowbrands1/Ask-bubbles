@@ -29,6 +29,7 @@ import {
 } from "./responsibility";
 import { selectStatedFacts } from "./employment-change";
 import { withPayrollDeductAmountField } from "./payroll-deduct-amount";
+import { OFFER_LETTER_TEMPLATE_KEYS, offerRequesterSignoff } from "./offer-letter-library";
 import { refreshedActionPlan } from "./ca-action-plan";
 import { needsFollowUp } from "./follow-up";
 import {
@@ -465,6 +466,8 @@ export interface NewInstance {
   locationName?: string | null;
   createdBy: string;
   createdByRole?: string | null;
+  /** The creator's name, for an offer letter's signature. */
+  createdByName?: string | null;
   source: InstanceSource;
   formDate?: string;
   /** The chat card this form was created from; recorded so a repeated press finds it. */
@@ -681,9 +684,34 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
 
   const seeded: Record<string, string> = {};
   for (const field of fieldsForVariant(version.document, input.variantKey ?? null)) {
-    if (field.responsibility !== "system") continue;
-    const value = fromRecord[field.key];
-    if (typeof value === "string" && value.trim() !== "") seeded[field.key] = value;
+    if (field.responsibility === "system") {
+      const value = fromRecord[field.key];
+      if (typeof value === "string" && value.trim() !== "") seeded[field.key] = value;
+      continue;
+    }
+    /*
+     * A template's own starting text (an offer letter's position, bonus program,
+     * hours and discount line). It is the role's wording, not a person's, and
+     * the manager edits it before the letter is sent. Written as system the way
+     * the record lines are: the manager's later edit is what marks it as theirs.
+     */
+    if (
+      field.responsibility === "manager" &&
+      typeof field.defaultValue === "string" &&
+      field.defaultValue.trim() !== ""
+    ) {
+      seeded[field.key] = field.defaultValue;
+    }
+  }
+  /*
+   * AN OFFER LETTER IS SIGNED BY THE PERSON WHO CREATES IT. Their name and
+   * the title of their role, not a name typed into the letter and not the
+   * supervisor on the reports-to line.
+   */
+  if (OFFER_LETTER_TEMPLATE_KEYS.has(input.templateKey)) {
+    const signoff = offerRequesterSignoff({ name: input.createdByName ?? "", role: input.createdByRole });
+    seeded.signer_name = signoff.signer_name;
+    seeded.signer_title = signoff.signer_title;
   }
   if (Object.keys(seeded).length > 0) {
     await writeValues(String(data.id), { values: seeded, checked: {} }, "system");
@@ -902,6 +930,17 @@ export async function saveInstanceValues(
 
   const document = parseFormDocument(loaded.version.document);
   const result = enforcePersonEdit(document, loaded.instance.variantKey, options.base ? touchedSinceLoad(submitted, options.base) : submitted);
+  /*
+   * The offer letter's signature stays the person who created it. A later
+   * edit cannot put another name or title on that line.
+   */
+  if (document.style?.compose === "offer-letter") {
+    for (const key of ["signer_name", "signer_title"]) {
+      if (!(key in result.values)) continue;
+      delete result.values[key];
+      result.rejected.push({ key, reason: "The signature is the person who created the letter." });
+    }
+  }
   /*
    * A NOTICE DATE TYPED WHILE "SUBMITTED & FULFILLED NOTICE" IS UNTICKED IS REFUSED, and said so (Pau, 25 Nov 2026).
    * The box as it will stand after this save: what was sent, else what is stored.
@@ -1227,23 +1266,29 @@ export function finalizePreflight(before: LoadedInstance, options: FinalizeOptio
    * completed or the form will not submit to HR"). With either flag, its Permanent Address must also be a full mailing
    * address with the ZIP (`exit-submission-rules.ts`).
    */
-  const exitForm = isExitDocument(parseFormDocument(before.version.document), before.instance.variantKey);
-  if (allFieldsRequiredEnabled() || (exitForm && exitAllFieldsRequiredEnabled())) {
-    const blank = blankBeforeSubmission(parseFormDocument(before.version.document), before.instance.variantKey, before.values, {
+  const document = parseFormDocument(before.version.document);
+  const exitForm = isExitDocument(document, before.instance.variantKey);
+  /*
+   * A version that says `requireAllFields` (the offer letters) is held to every
+   * field even while ALL_FIELDS_REQUIRED_ENABLED is off. Signatures stay out of
+   * it, the same way the flag leaves them out.
+   */
+  if (allFieldsRequiredEnabled() || document.style?.requireAllFields === true || (exitForm && exitAllFieldsRequiredEnabled())) {
+    const blank = blankBeforeSubmission(document, before.instance.variantKey, before.values, {
       reEvaluation: before.events.some((event) => event.kind === "created" && event.detail?.kind === "reevaluated"),
       variant: variantsOf(before.version).find((entry) => entry.key === before.instance.variantKey) ?? null,
     });
     if (blank.length > 0) throw new RequiredFieldsBlankError(blank, blankBeforeSubmissionMessage(blank));
   }
   if (exitForm && (allFieldsRequiredEnabled() || exitAllFieldsRequiredEnabled())) {
-    const incomplete = exitSubmissionProblems(parseFormDocument(before.version.document), before.instance.variantKey, before.values);
+    const incomplete = exitSubmissionProblems(document, before.instance.variantKey, before.values);
     if (incomplete.length > 0) throw new RequiredFieldsBlankError(incomplete, PERMANENT_ADDRESS_INCOMPLETE_MESSAGE);
   }
-  const blankRequired = !requiredFieldsAtFinalizeEnabled() ? [] : blankRequiredFields(parseFormDocument(before.version.document), before.instance.variantKey, before.values);
+  const blankRequired = !requiredFieldsAtFinalizeEnabled() ? [] : blankRequiredFields(document, before.instance.variantKey, before.values);
   if (blankRequired.length > 0) throw new RequiredFieldsBlankError(blankRequired);
 
   const unverifiedFields = unverifiedPolicyFields(
-    parseFormDocument(before.version.document),
+    document,
     before.instance.variantKey,
     before.values,
   );
