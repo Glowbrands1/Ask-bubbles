@@ -25,6 +25,7 @@ import {
 
 import { submitLessonResponse } from "./actions";
 import { SubmissionList } from "./submission-list";
+import { AttachmentPicker, uploadAttachments, useAttachments } from "./submission-files";
 import { TrainingBlocks, TrainingMarkdown, TrainingRich } from "./training-markdown";
 
 /**
@@ -465,7 +466,7 @@ function PrevNext({ nav }: { nav: LessonNav }) {
   );
 }
 
-/* ---------------- the submit dialog (unchanged) ---------------- */
+/* ---------------- the submit dialog ---------------- */
 
 function SubmitDialog({
   open,
@@ -481,6 +482,7 @@ function SubmitDialog({
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [link, setLink] = useState("");
+  const attachments = useAttachments();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -493,11 +495,19 @@ function SubmitDialog({
             e.preventDefault();
             setError(null);
             start(async () => {
-              const result = await submitLessonResponse({ lessonId: lesson.id, title, body, linkUrl: link });
+              let files: { path: string; name: string }[];
+              try {
+                files = await uploadAttachments(attachments.items);
+              } catch (problem) {
+                setError(problem instanceof Error ? problem.message : "The files could not be uploaded. Try again.");
+                return;
+              }
+              const result = await submitLessonResponse({ lessonId: lesson.id, title, body, linkUrl: link, files });
               if (result.ok) {
                 setTitle("");
                 setBody("");
                 setLink("");
+                attachments.reset();
                 onSent();
               } else setError(result.message);
             });
@@ -522,6 +532,7 @@ function SubmitDialog({
             <Label htmlFor="submission-link">Link (optional)</Label>
             <Input id="submission-link" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https:// — a shared chat, a document, a screenshot" />
           </div>
+          <AttachmentPicker id="submission-files" items={attachments.items} onChange={attachments.setItems} disabled={pending} />
           <p className="text-xs text-muted-foreground">Only you and the training administrators can see your submission.</p>
           {error ? <p className="text-sm text-status-failed" role="alert">{error}</p> : null}
           <DialogActions>
