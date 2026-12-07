@@ -105,6 +105,7 @@ export function Scorecard({
   today = "",
   wide,
   onWide,
+  byLocation = false,
 }: {
   doc: MeetingDoc;
   edit: (fn: (d: MeetingDoc) => MeetingDoc) => void;
@@ -115,6 +116,8 @@ export function Scorecard({
   /** Ask Bubbles: the table uses the whole page (the agenda column hidden); with `onWide`, a Full width / Collapse button. */
   wide?: boolean;
   onWide?: (wide: boolean) => void;
+  /** The scorecard is set up by store (config.ts scorecardByLocation): each store's divider, and no Who column. */
+  byLocation?: boolean;
 }) {
   const order = newestFirst(doc);
   const [metric, setMetric] = useState("");
@@ -213,7 +216,7 @@ export function Scorecard({
       {/* Bloom-style: the form opens above the table when "Add metric" is pressed. */}
       {bloom && adding && <div id="add-metric-form">{form}</div>}
       {doc.scorecard.length > 0 && bloom ? (
-        <BloomTable doc={doc} edit={edit} order={order} today={today} />
+        <BloomTable doc={doc} edit={edit} order={order} today={today} byLocation={byLocation} />
       ) : doc.scorecard.length === 0 ? (
         <p className="m-0 rounded-[10px] border border-dashed border-line p-4 text-sm text-muted">No metrics yet. {bloom ? "Press Add metric to add the first one." : "Add the first one below."}</p>
       ) : (
@@ -275,18 +278,22 @@ const tableHead = "bg-ink text-xs font-bold tracking-[0.06em] text-gold-head";
  * Each group starts with a divider row naming it, so each store's metrics stand apart on the GM L10 (QA, 19 Nov 2026:
  * a divider around each store, "It will make it easier to view"). Same row as the sibling app's.
  */
-function BloomTable({ doc, edit, order, today }: { doc: MeetingDoc; edit: (fn: (d: MeetingDoc) => MeetingDoc) => void; order: number[]; today: string }) {
+function BloomTable({ doc, edit, order, today, byLocation = false }: { doc: MeetingDoc; edit: (fn: (d: MeetingDoc) => MeetingDoc) => void; order: number[]; today: string; byLocation?: boolean }) {
   const groups = new Map<string, ScorecardRow[]>();
   for (const r of doc.scorecard) groups.set(r.owner, [...(groups.get(r.owner) ?? []), r]);
+  // A store scorecard (the BCS GM L10) has no Who column: each store's divider already names it (Pau, 7 Dec 2026).
+  const who = !byLocation;
   const current = (i: number) => inWeek(doc.weekEndings[i], today);
   return (
     <div className="overflow-x-auto rounded-[10px] border border-line bg-white shadow-card" data-testid="bloom-scorecard">
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className={tableHead}>
-            <th scope="col" className="sticky left-0 z-10 w-12 bg-ink px-3 py-2.5 text-left">
-              Who
-            </th>
+            {who && (
+              <th scope="col" className="sticky left-0 z-10 w-12 bg-ink px-3 py-2.5 text-left">
+                Who
+              </th>
+            )}
             <th scope="col" className="px-3 py-2.5 text-left">
               Metric
             </th>
@@ -318,18 +325,20 @@ function BloomTable({ doc, edit, order, today }: { doc: MeetingDoc; edit: (fn: (
         {[...groups].map(([owner, rows]) => (
           <tbody key={owner} aria-label={`${owner}'s metrics`} className="border-t-[10px] border-cream first-of-type:border-t-0">
             <tr data-group-row className="border-t-2 border-ink/70 bg-cream/70">
-              <th scope="rowgroup" colSpan={3 + order.length} className="px-3 py-1.5 text-left text-sm">
+              <th scope="rowgroup" colSpan={(who ? 3 : 2) + order.length} className="px-3 py-1.5 text-left text-sm">
                 <span className="sticky left-3 font-bold">{owner}</span>
               </th>
             </tr>
             {rows.map((r) => (
               <tr key={r.id} data-owner-row={ownerColor(owner)} className="border-t border-rule">
-                <td className="sticky left-0 z-10 bg-white px-3 py-2">
-                  <span title={owner} data-owner-color={ownerColor(owner)} className="flex size-8 items-center justify-center rounded-full text-[11px] font-bold">
-                    <span aria-hidden>{initials(owner)}</span>
-                    <span className="sr-only">{owner}</span>
-                  </span>
-                </td>
+                {who && (
+                  <td className="sticky left-0 z-10 bg-white px-3 py-2">
+                    <span title={owner} data-owner-color={ownerColor(owner)} className="flex size-8 items-center justify-center rounded-full text-[11px] font-bold">
+                      <span aria-hidden>{initials(owner)}</span>
+                      <span className="sr-only">{owner}</span>
+                    </span>
+                  </td>
+                )}
                 <td className="min-w-[120px] px-3 py-2 font-semibold sm:min-w-[170px]">
                   <span className="flex items-center justify-between gap-2">
                     {r.metric}
