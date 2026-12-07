@@ -262,6 +262,8 @@ export function InlineForm({
   const [load, setLoad] = React.useState<LoadState>({ kind: "loading" });
   const [edits, setEdits] = React.useState<ResponsiveFormValues>({ values: {}, checked: {} });
   const [save, setSave] = React.useState<SaveState>({ kind: "clean" });
+  /** A store line the last save refused. The field itself says the same thing while it is typed. */
+  const [refusedNote, setRefusedNote] = React.useState<string | null>(null);
   /*
    * BUMPED WHEN A CHAT TURN CORRECTED THIS FORM ("change her new location to
    * salon 24"), so the fetch below re-reads the canonical instance. See
@@ -481,6 +483,7 @@ export function InlineForm({
 
   function change(next: ResponsiveFormValues) {
     setEdits(next);
+    setRefusedNote(null);
     // "Saved" must never survive a keystroke — it would be describing the
     // previous state of the form.
     setSave({ kind: "dirty" });
@@ -714,7 +717,7 @@ export function InlineForm({
     if (save.kind === "saving") return;
     setSave({ kind: "saving" });
     try {
-      const result = await call<LoadedInstance>(
+      const result = await call<LoadedInstance & { rejected?: { key: string; reason: string }[] }>(
         `/api/forms/instances/${instanceId}`,
         {
           method: "PATCH",
@@ -726,6 +729,8 @@ export function InlineForm({
           body: JSON.stringify({ values: edits.values, checked: edits.checked, base: splitValues(loaded.values) }),
         },
       );
+      const refused = (result.rejected ?? []).map((item) => item.reason).filter((reason) => reason.trim() !== "");
+      setRefusedNote(refused.length > 0 ? refused.join(" ") : null);
       /*
        * The response carries the RELOADED instance, so what is displayed after
        * a save is what the server stored — including any value it rejected
@@ -1011,6 +1016,8 @@ export function InlineForm({
               unchanged until the new draft is finalized and replaces it.
             </p>
           ) : (
+            <>
+            {refusedNote ? <Notice tone="attention">{refusedNote}</Notice> : null}
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 size="sm"
@@ -1038,6 +1045,7 @@ export function InlineForm({
                 </span>
               ) : null}
             </div>
+            </>
           )}
 
           {/*

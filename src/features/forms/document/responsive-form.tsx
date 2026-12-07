@@ -27,6 +27,7 @@ import {
 import { canPersonEdit } from "@/lib/forms/responsibility";
 import { cn } from "@/lib/utils/cn";
 import { NO_AUTOFILL } from "./autofill";
+import { offerLocationIssue } from "@/lib/forms/offer-letter-library";
 import { shownHelp } from "@/lib/forms/required-fields";
 
 /**
@@ -201,6 +202,7 @@ function BlockField({
           readOnly={readOnly}
           onValue={onValue}
           missing={missing.has(block.field.key)}
+          problem={storeLineProblem(style, block.field.key, values.values[block.field.key] ?? "")}
         />
       );
 
@@ -233,6 +235,7 @@ function BlockField({
                   : undefined
               }
               missing={missing.has(field.key)}
+              problem={storeLineProblem(style, field.key, values.values[field.key] ?? "")}
             />
           ))}
         </div>
@@ -523,6 +526,7 @@ function FieldControl({
   onValue,
   lockedNote,
   missing = false,
+  problem,
 }: {
   field: FormField;
   variant: FormVariant | null;
@@ -533,6 +537,8 @@ function FieldControl({
   /** Why this line cannot be typed in yet; shown instead of the input's value. */
   lockedNote?: string;
   missing?: boolean;
+  /** A store line that is not one store. Shown as the person types it. */
+  problem?: string;
 }) {
   const mayType = !readOnly && !lockedNote && canPersonEdit(field.responsibility);
   const label = interpolate(field.label, variant);
@@ -547,7 +553,8 @@ function FieldControl({
           id={id}
           className="min-w-0"
           rows={Math.max(4, field.minLines ?? 0)}
-          aria-invalid={missing || undefined}
+          aria-invalid={missing || Boolean(problem) || undefined}
+          aria-describedby={problem ? `${id}-problem` : undefined}
           value={value}
           readOnly={!mayType}
           disabled={!mayType}
@@ -565,7 +572,8 @@ function FieldControl({
            * one stays a date picker, which stores ISO whatever it displays.
            */
           type={field.input === "date" && (mayType || style?.dateFormat !== "us") ? "date" : "text"}
-          aria-invalid={missing || undefined}
+          aria-invalid={missing || Boolean(problem) || undefined}
+          aria-describedby={problem ? `${id}-problem` : undefined}
           value={field.input === "date" && !mayType ? displayDate(value, style) : value}
           readOnly={!mayType}
           disabled={!mayType}
@@ -574,6 +582,11 @@ function FieldControl({
       )}
       {shownHelp(field) ? (
         <p className="text-xs leading-snug text-subtle-foreground">{shownHelp(field)}</p>
+      ) : null}
+      {problem ? (
+        <p id={`${id}-problem`} className="text-xs font-medium text-status-failed">
+          {problem}
+        </p>
       ) : null}
       {missing ? <MissingNote /> : null}
       {lockedNote && !readOnly ? (
@@ -595,6 +608,12 @@ const MISSING_OUTLINE = "rounded-[var(--radius-sm)] outline outline-2 outline-of
 /** `data-missing-field` is what the pop-up's "Show me" scrolls to. */
 function missingAttributes(key: string, missing: boolean): Record<string, string> {
   return missing ? { "data-missing-field": key } : {};
+}
+
+/** A location or bonus location that is not exactly one store, said under the field. */
+function storeLineProblem(style: FormDocumentStyle | undefined, key: string, value: string): string | undefined {
+  if (style?.compose !== "offer-letter" || (key !== "location" && key !== "bonus_location")) return undefined;
+  return offerLocationIssue(value) ?? undefined;
 }
 
 function MissingNote({ text = "Required — fill this in before finalizing or sending for approval." }: { text?: string }) {

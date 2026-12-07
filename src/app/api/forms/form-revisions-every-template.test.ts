@@ -165,7 +165,14 @@ describe("finalize, revise with a reason, edit and finalize, for every template"
      * Fill the rest, then write the line this test checks.
      */
     const document = parseFormDocument(loaded.version.document);
-    const values: Record<string, string> = { [field!.key]: "As finalized." };
+    /*
+     * A location or bonus location has to be a real store. "Filled in." is
+     * refused before the letter can be sent, so those lines use a store.
+     */
+    const storeLine = field!.key === "location" || field!.key === "bonus_location";
+    const finalizedValue = storeLine ? "NE Kearney" : "As finalized.";
+    const correctedValue = storeLine ? "NE Grand Island" : "As corrected.";
+    const values: Record<string, string> = { [field!.key]: finalizedValue };
     const checked: Record<string, string[]> = {};
     if (document.style?.requireAllFields === true) {
       for (const block of blocksForVariant(document, loaded.instance.variantKey)) {
@@ -173,7 +180,12 @@ describe("finalize, revise with a reason, edit and finalize, for every template"
           for (const entry of block.kind === "field" ? [block.field] : block.fields) {
             if (["manual", "employee", "signature"].includes(entry.responsibility)) continue;
             if (entry.key === field!.key) continue;
-            values[entry.key] = entry.input === "date" ? "2026-10-20" : "Filled in.";
+            values[entry.key] =
+              entry.key === "location" || entry.key === "bonus_location"
+                ? "NE Kearney"
+                : entry.input === "date"
+                  ? "2026-10-20"
+                  : "Filled in.";
           }
         } else if (block.kind === "checkbox_group" && !["manual", "employee", "signature"].includes(block.responsibility)) {
           checked[block.key] = [block.options[0]!.key];
@@ -190,13 +202,13 @@ describe("finalize, revise with a reason, edit and finalize, for every template"
     const created_ = store.form_instance_events.find((event) => event.instance_id === revision && event.kind === "created");
     expect(created_?.detail).toMatchObject({ revisionOf: original, reason, revisionNumber: 1 });
 
-    await send("PATCH", `/api/forms/instances/${revision}`, { values: { [field!.key]: "As corrected." }, checked: {} });
+    await send("PATCH", `/api/forms/instances/${revision}`, { values: { [field!.key]: correctedValue }, checked: {} });
     await send("POST", `/api/forms/instances/${revision}`, { action: "finalize", acknowledgeUnverifiedPolicy: true });
 
     const valueOf = (id: string) =>
       store.form_instance_values.find((row) => row.instance_id === id && row.field_key === field!.key)?.value;
-    expect(valueOf(original)).toBe("As finalized.");
-    expect(valueOf(revision)).toBe("As corrected.");
+    expect(valueOf(original)).toBe(finalizedValue);
+    expect(valueOf(revision)).toBe(correctedValue);
     expect(store.form_instances.find((row) => row.id === original)?.status).toBe("revised");
     expect(store.form_instances.find((row) => row.id === revision)?.status).toBe("finalized");
   });

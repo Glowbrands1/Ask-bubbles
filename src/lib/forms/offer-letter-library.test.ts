@@ -23,8 +23,10 @@ import {
   composeOfferLetter,
   offerAllowanceLine,
   offerLetterBlankFields,
+  offerLocationIssue,
   offerLocationName,
   offerRequesterSignoff,
+  refuseUnknownOfferStores,
   offerStoreLabel,
   offerLetterDraftAccess,
   offerLetterTemplateKey,
@@ -210,7 +212,23 @@ describe("the printed letter", () => {
     expect(offerLocationName("Omaha, NE")).toBe(`${omaha} location`);
     expect(offerLocationName("West Dodge location")).toBe(`${omaha} location`);
     expect(offerLocationName("NE Kearney")).toBe(`${kearney} location`);
-    expect(() => offerLocationName("Midtown")).toThrow(/not a Buff City Soap store/);
+    expect(() => offerLocationName("Midtown")).toThrow(/Enter a valid store/);
+    expect(offerLocationIssue("")).toBeNull();
+    expect(offerLocationIssue("   ")).toBeNull();
+    expect(offerLocationIssue("Kearney, NE")).toBeNull();
+    expect(offerLocationIssue("West Dodge")).toBeNull();
+    expect(offerLocationIssue("Atlantis")).toMatch(/not a Buff City Soap store/);
+    expect(offerLocationIssue("Atlantis")).toMatch(/Enter a valid store/);
+    expect(offerLocationIssue("Sioux Falls")).toMatch(/Enter one store/);
+    const refused = refuseUnknownOfferStores("offer-letter", {
+      bonus_location: "Atlantis",
+      pay_line: "Annual Salary of $ 52,000",
+    });
+    expect(refused.rejected).toEqual([
+      expect.objectContaining({ key: "bonus_location", reason: expect.stringMatching(/Enter a valid store/) }),
+    ]);
+    expect(refused.values).toEqual({ pay_line: "Annual Salary of $ 52,000" });
+    expect(refuseUnknownOfferStores("standard", { bonus_location: "Atlantis" }).rejected).toEqual([]);
     expect(() => offerStoreLabel({ code: "0", name: "Nowhere", state: null })).toThrow(/no state/);
     const assistant = composeOfferLetter("assistant-manager", {
       ...FILLED,
