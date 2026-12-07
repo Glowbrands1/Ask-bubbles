@@ -195,6 +195,44 @@ describe("GM L10 scorecard: a divider around each store (QA, 19 Nov 2026, port f
     expect(north[0].hasAttribute("data-group-row")).toBe(true);
     expect(north).toHaveLength(3);
   });
+
+  // Pau, 7 Dec 2026: "You can also remove the "who" under the store scorecards since these are set up by location, we
+  // wouldnt need the DM name."
+  it("a store scorecard has no Who column: the divider names the store", () => {
+    const doc = {
+      weekEndings: ["11/01/2026", "11/08/2026"],
+      scorecard: [row("a1", "N - AOV PTD", "Store North", [1, 2]), row("b1", "S - AOV PTD", "Store South", [3, 4])],
+    } as unknown as MeetingDoc;
+    render(<Scorecard doc={doc} edit={() => {}} people={["Store North", "Store South"]} bloom byLocation today="2026-11-05" />);
+    const table = screen.getByTestId("bloom-scorecard");
+    expect([...table.querySelectorAll("thead th")].map((h) => h.textContent)).toEqual(["Metric", "Goal", "2 Nov / 8 Nov", "26 Oct / 1 Nov"]);
+    expect(within(table).queryByTitle("Store North")).toBeNull();
+    expect([...table.querySelectorAll("[data-group-row]")].map((r) => r.textContent)).toEqual(["Store North", "Store South"]);
+    expect(table.querySelector("[data-group-row] th")?.getAttribute("colspan")).toBe("4");
+  });
+
+  // QA, 7 Dec 2026: "Store dividers: keep a stable order (sort by store name), and make grouping tolerant of
+  // spacing/case differences in the store prefix."
+  it("district rows (the meeting's people) first, then stores sorted by name, one divider whatever the spacing or case", () => {
+    const doc = {
+      weekEndings: ["11/01/2026", "11/08/2026"],
+      scorecard: [
+        row("s1", "S - AOV PTD", "Store South", [1, 2]),
+        row("d1", "District AOV", "Avery Quill", [1, 2]),
+        row("n1", "N - AOV PTD", "Store North", [3, 4]),
+        row("s2", "S - Fullness %", "store  south", [1, 2]),
+      ],
+    } as unknown as MeetingDoc;
+    render(<Scorecard doc={doc} edit={() => {}} people={["Avery Quill"]} bloom byLocation today="2026-11-05" />);
+    const table = screen.getByTestId("bloom-scorecard");
+    expect([...table.querySelectorAll("[data-group-row]")].map((r) => r.textContent)).toEqual(["Avery Quill", "Store North", "Store South"]);
+    expect(within(screen.getByRole("rowgroup", { name: "Store South's metrics" })).getAllByRole("row")).toHaveLength(3);
+  });
+
+  it("the DM L10 scorecard keeps Who", () => {
+    render(<Scorecard doc={start()} edit={() => {}} people={["Avery Quill"]} bloom today="2026-11-12" />);
+    expect(screen.getByTestId("bloom-scorecard").querySelector("thead th")?.textContent).toBe("Who");
+  });
 });
 
 // The Hub's silent-failure audit, 23 Nov 2026: a scorecard entry that is not a number ("12x") closed the cell and
