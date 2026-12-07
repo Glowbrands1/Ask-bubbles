@@ -31,6 +31,7 @@ import { readLocationMentions } from "@/lib/forms/location-mention";
 import { locationById } from "@/lib/locations";
 import { COMPANY_LOCATION_NICKNAMES } from "@/config/company/locations";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
+import { blankFormPhrase } from "@/lib/forms/forms-guide";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
 import { offerLetterBlankFields } from "@/lib/forms/offer-letter-library";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
@@ -61,6 +62,8 @@ import {
   onFileRemoveClearsEnabled,
   typedEmployeeEveryCardEnabled,
   adminCardAsksSalonEnabled,
+  blankTemplatePreviewEnabled,
+  nonStoreEmployeeNoLocationEnabled,
   loopCardCitesConductLineEnabled,
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
@@ -4438,6 +4441,20 @@ export function holdsWeekday(name: string): boolean {
   return name.toLowerCase().split(/[^\p{L}]+/u).some((word) => CALENDAR_WEEKDAYS.has(word) || (word.endsWith("s") && CALENDAR_WEEKDAYS.has(word.slice(0, -1))));
 }
 
+/**
+ * BLANK_TEMPLATE_PREVIEW_ENABLED: the request asks to see a blank form or a form's template ("show me a blank policy
+ * review", "can I see a blank coaching form", "the exit form template") and names nobody: no employee from the model and
+ * no "for <someone>" in the words.
+ */
+export function blankTemplateAsked(question: string, input: { employee_id?: unknown; employee_name?: unknown }): boolean {
+  const named = [input.employee_id, input.employee_name].some((value) => typeof value === "string" && value.trim() !== "");
+  if (named) return false;
+  if (blankFormPhrase(question) === null) return false;
+  /* "blank" / "empty" asks for the form itself; "template" alone only with a word that asks to see it ("show me the CA template"). */
+  if (!/\b(?:blank|empty|unfilled)\b/i.test(question) && !/\b(?:show|see|view|preview|pull up|bring up|look at|look like|display)\b/i.test(question)) return false;
+  return !/\bfor\s+(?!(?:a|an|the|me|us|my|our|reference|now|later|review|training)\b)[a-z]/i.test(question);
+}
+
 export async function proposeForm(
   context: ToolContext,
   effects: ToolEffects,
@@ -4560,6 +4577,17 @@ export async function proposeForm(
         };
       }
     }
+  }
+  /*
+   * BLANK_TEMPLATE_PREVIEW_ENABLED (port from Ask Sunny; Pau, 7 Dec 2026): "show me a blank policy review" was answered
+   * "Who is this Policy Review for?". A request to see a blank form or a form's template, naming nobody, is no card:
+   * read_forms_guide with blank true shows the form, and this never asks who it is for.
+   */
+  if (blankTemplatePreviewEnabled() && !effects.proposal && blankTemplateAsked(context.question, input)) {
+    return {
+      reason_code: "blank_template_asked",
+      error: "The manager asked to see a blank form (or its template), for nobody. Propose no card and never ask who the form is for: call read_forms_guide with blank true and form, and show the form's sections and lines it returns.",
+    };
   }
   const key = typeof input.template_key === "string" ? input.template_key.trim() : "";
   const templates = await creatableTemplates(context.actor.role).catch(() => null);
@@ -6281,7 +6309,15 @@ export async function proposeForm(
    * asked again; any other login's form still needs its store.
    */
   const globalPlaces = await import("./places");
-  const noStoreStated = globalPlaces.globalNonAdminNeedsSalon(context.actor.role, context.actor.scope) && answerEvidence(context, input.no_store_evidence, "request", evidencePerson, { requestTurnIds }).ok;
+  /*
+   * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED (port from Ask Sunny; Pau, 7 Dec 2026: "A policy review for a non-store employee
+   * (corporate office) must not ask for a store."): on, it applies to every global login (an admin's card asks which store
+   * too), and the manager's own words of this request ("she works at the corporate office": `no-location.ts`) count as the
+   * evidence does. Off, as before.
+   */
+  const noLocationFlag = nonStoreEmployeeNoLocationEnabled();
+  const noStoreLogin = noLocationFlag ? context.actor.scope?.level === "global" : globalPlaces.globalNonAdminNeedsSalon(context.actor.role, context.actor.scope);
+  const noStoreStated = noStoreLogin && (answerEvidence(context, input.no_store_evidence, "request", evidencePerson, { requestTurnIds }).ok || (noLocationFlag && !typedSalon && !globalPlaces.salonIdNamedIn(requestWords) && (await import("./no-location")).saysNoLocation(requestWords, locationWord())));
   const storeNotRead = !noStoreStated && typedSalon !== "" && answeredSalonIds.filter((id) => managerSalonIds.includes(id)).length !== 1;
   /*
    * PLACE_SPAN_GUARD (batch H8): each of this person's turns is read on its own, so "cite animals in the workplace
@@ -6693,10 +6729,22 @@ export async function proposeForm(
     wovenAndForms = await wovenDiffersFromForms(card.locationId);
     if (wovenAndForms) askWhichStore();
   }
+  /*
+   * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED (port from Ask Sunny): a global login's card for someone the staff list marks as
+   * at no store (Woven's primary location reviewed as not a store: `employee-roster.ts`), with no store typed or named and
+   * none of theirs in scope, is filed with no store as a stated one is (Create accepts it: `noStoreStated`).
+   */
+  const noStoreMarked = !noStoreStated && noLocationFlag && context.actor.scope?.level === "global" && !wovenAndForms && !card.locationId && Boolean(card.employeeName) && !typedSalon && turnSalonIds.length === 0 && !globalAsk.salonIdNamedIn(requestWords) && employee.salonIds.length === 0
+    && Boolean(employee.id && read.kind === "read" && read.roster.find((row) => row.id === employee.id)?.nonLocation);
   if (wovenAndForms) {
     /* Asked below with which_store_woven_and_forms. */
-  } else if (noStoreStated && !card.locationId) {
+  } else if ((noStoreStated || noStoreMarked) && !card.locationId) {
     Object.assign(card, { locationId: null, locationResolution: "not_applicable", status: card.status === "needs_location" ? "ready" : card.status, noStoreStated: true as const });
+    if (noLocationFlag) {
+      whichSalon = false;
+      salonFromWoven = null;
+      if (card.status === "ready") card.supportsInlineDraft = card.supportsInlineDraft || supportsInlineDraft(template.key, template.currentVersion?.variants ?? []);
+    }
   } else if (!card.locationId && card.employeeName && context.actor.scope?.level === "global" && !globalAsk.globalNonAdminNeedsSalon(context.actor.role, context.actor.scope)) {
     /*
      * Board f140, then A2 (QA's live re-run, 23 Nov 2026): an admin's card with no store was filed with no store unasked,
@@ -7272,6 +7320,7 @@ export async function proposeForm(
     ...(accountKeptAsShown ? { account_kept_as_shown: { note: "The card keeps the Observation as it was shown: the manager's latest message did not change what happened. Never say the account was reworded or changed." } } : {}),
     ...(storePhraseLeft ? { store_phrase_in_account: { phrase: storePhraseLeft, note: `The card shows its ${locationWord()} on its own line; "${storePhraseLeft}" is that ${locationWord()}, so leave it out of what_happened. Propose again with what_happened without it, everything else the same.` } } : {}),
     ...(noStoreStated && !card.locationId ? { no_store: { say_exactly: `Filed with no ${locationWord()}, as you said.` } } : {}),
+    ...(noStoreMarked && !card.locationId ? { no_store: { say_exactly: `Filed with no ${locationWord()}: ${staffSystem()} places ${(card.employeeName ?? "").split(/\s+/)[0] || card.employeeName} at no ${locationWord()}.` } } : {}),
     /* U21: the account was copied from <A>'s card; a level and payroll answer are the manager's to state for this person. */
     ...(copiedFromCard
       ? {

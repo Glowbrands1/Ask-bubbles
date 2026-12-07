@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { AccessScope } from "@/types";
 
-import { rosterStoreScopedEnabled } from "@/lib/config/chat-quality-flags";
+import { nonStoreEmployeeNoLocationEnabled, rosterStoreScopedEnabled } from "@/lib/config/chat-quality-flags";
 
 import { noteAccountNames } from "./account-names";
 import { isServiceAccountName, type RosterEmployee } from "./employee-match";
@@ -81,6 +81,8 @@ export interface DirectoryRosterRow {
   readonly locationIds: readonly string[];
   readonly positionName?: string | null;
   readonly lastSyncedAt?: string | null;
+  /** NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED: Woven's primary location for this person is no store (a corporate office). */
+  readonly nonLocation?: boolean;
 }
 
 /** Restricts the directory to what this actor may see. Pure. */
@@ -112,6 +114,7 @@ export function scopeRoster(
       positionName: row.positionName?.trim() || null,
       employmentStatus: row.employmentStatus,
       lastSyncedAt: row.lastSyncedAt ?? null,
+      ...(row.nonLocation ? { nonLocation: true as const } : {}),
     });
   }
   return roster;
@@ -215,6 +218,8 @@ export interface DirectoryFact extends RosterEmployee {
    * "filed at the store Woven lists"); null otherwise. Matched by the primary location's name.
    */
   readonly primaryLocationId: string | null;
+  /** NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED only: Woven's primary location id, to tell a non-store one (`withNonStorePeople`). */
+  readonly primaryWovenLocationId?: string;
 }
 
 /** The location id, among `locationIds`, whose roster name is `primaryName` (case and spacing aside); else null. */
@@ -373,6 +378,11 @@ const text = (value: unknown): string => (typeof value === "string" ? value.trim
 
 /** The active people at the actor's own stores, with title and primary store. */
 export async function readStoreRoster(scope: AccessScope | null): Promise<DirectoryFact[]> {
+  const facts = await readLocationRoster(scope);
+  return nonStoreEmployeeNoLocationEnabled() && scope ? withNonStorePeople(scope, facts) : facts;
+}
+
+async function readLocationRoster(scope: AccessScope | null): Promise<DirectoryFact[]> {
   if (!scope) return [];
   const stores = authorizedLocationIds(scope);
   if (stores.length === 0) return [];
@@ -421,18 +431,21 @@ export async function readStoreRoster(scope: AccessScope | null): Promise<Direct
   if (storesByEmployee.size === 0) return [];
 
   const people: Row[] = [];
+  /* NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED reads the primary location's id too (`withNonStorePeople`); off, the select is as before. */
+  const columns: string = nonStoreEmployeeNoLocationEnabled()
+    ? "id, external_employee_id, first_name, last_name, preferred_first_name, employment_status, position_name, last_synced_at, primary_location_name, primary_woven_location_id"
+    : "id, external_employee_id, first_name, last_name, preferred_first_name, employment_status, position_name, last_synced_at, primary_location_name";
   for (const ids of chunks([...storesByEmployee.keys()], IN_CHUNK)) {
     people.push(
       ...(await readAllPages<Row>((from, to) =>
-        supabase
+        // A select from a variable column list is typed as an error row; the rows are plain records.
+        (supabase
           .from("employee_access_directory")
-          .select(
-            "id, external_employee_id, first_name, last_name, preferred_first_name, employment_status, position_name, last_synced_at, primary_location_name",
-          )
+          .select(columns)
           .in("id", ids)
           .eq("employment_status", "active")
           .order("id", { ascending: true })
-          .range(from, to),
+          .range(from, to) as unknown as Page<Row>),
       )),
     );
   }
@@ -458,6 +471,7 @@ export async function readStoreRoster(scope: AccessScope | null): Promise<Direct
       title: position,
       primaryLocationName: text(row.primary_location_name) || null,
       primaryLocationId: primaryLocationIdOf([...(storesByEmployee.get(text(row.id)) ?? [])], text(row.primary_location_name) || null),
+      ...(nonStoreEmployeeNoLocationEnabled() && text(row.primary_woven_location_id) ? { primaryWovenLocationId: text(row.primary_woven_location_id) } : {}),
     });
   }
   return facts.sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName) || a.id.localeCompare(b.id));
@@ -474,5 +488,87 @@ function rosterEmployeeOf(fact: DirectoryFact): RosterEmployee {
     positionName: fact.positionName ?? null,
     employmentStatus: fact.employmentStatus ?? "active",
     lastSyncedAt: fact.lastSyncedAt ?? null,
+    ...(fact.nonLocation ? { nonLocation: true as const } : {}),
   };
+}
+
+/*
+ * ============================================================================
+ * PEOPLE WOVEN PLACES AT NO STORE (NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED; port from Ask Sunny, Pau, 7 Dec 2026)
+ * ============================================================================
+ *
+ * "A policy review for a non-store employee (corporate office) must not ask for a store." A Woven location a reviewer
+ * marked `ignored` in `woven_location_map` is a deliberate non-store location (a corporate office). A person whose
+ * PRIMARY location is one of those, or is named like one (Corporate, Home Office, Support Center), is marked
+ * `nonLocation` on the staff list, so the agent loop's card files them with no store instead of asking which.
+ *
+ * A GLOBAL LOGIN ALSO SEES THE ONES WITH NO STORE AT ALL. The store roster above only reaches people affiliated with a
+ * mapped store; for a global scope (which excludes nobody) the active people whose primary location is a non-store one
+ * are added, with no stores. Any other scope is unchanged. Shared and service accounts are left out as above. Reads
+ * only; a failed read leaves the roster as it was.
+ */
+const NON_STORE_LOCATION_NAME = /\b(?:corporate|home office|head office|support cent(?:er|re))\b/i;
+
+/** Woven's primary location name reads as a non-store location (Corporate, Home Office, Support Center). */
+export function namesNonStoreLocation(name: string | null | undefined): boolean {
+  return typeof name === "string" && NON_STORE_LOCATION_NAME.test(name);
+}
+
+async function withNonStorePeople(scope: AccessScope, facts: DirectoryFact[]): Promise<DirectoryFact[]> {
+  let ignored: Set<string>;
+  try {
+    const supabase = getSupabaseAdmin();
+    const rows = await readAllPages<Row>((from, to) =>
+      supabase.from("woven_location_map").select("woven_location_id").eq("status", "ignored").order("woven_location_id", { ascending: true }).range(from, to));
+    ignored = new Set(rows.map((row) => text(row.woven_location_id)).filter(Boolean));
+  } catch {
+    ignored = new Set();
+  }
+  const extra: DirectoryFact[] = [];
+  if (scope.level === "global" && ignored.size > 0) {
+    try {
+      const supabase = getSupabaseAdmin();
+      const known = new Set(facts.map((fact) => fact.id));
+      for (const wovenIds of chunks([...ignored], IN_CHUNK)) {
+        const people = await readAllPages<Row>((from, to) =>
+          supabase
+            .from("employee_access_directory")
+            .select("id, external_employee_id, first_name, last_name, preferred_first_name, employment_status, position_name, last_synced_at, primary_location_name, primary_woven_location_id")
+            .in("primary_woven_location_id", wovenIds)
+            .eq("employment_status", "active")
+            .order("id", { ascending: true })
+            .range(from, to));
+        for (const row of people) {
+          const first = text(row.first_name);
+          const last = text(row.last_name);
+          if (!first || !last || known.has(text(row.id))) continue;
+          if (isServiceAccountName(first, last) || isNonPersonWovenId(text(row.external_employee_id))) continue;
+          known.add(text(row.id));
+          const position = text(row.position_name) || null;
+          extra.push({
+            id: text(row.id),
+            firstName: first,
+            lastName: last,
+            preferredFirstName: text(row.preferred_first_name) || null,
+            locationIds: [],
+            positionName: position,
+            employmentStatus: "active",
+            lastSyncedAt: text(row.last_synced_at) || null,
+            nonLocation: true,
+            title: position,
+            primaryLocationName: text(row.primary_location_name) || null,
+            primaryLocationId: null,
+          });
+        }
+      }
+    } catch {
+      /* The store roster stands as it was. */
+    }
+  }
+  const marked = facts.map((fact) =>
+    !fact.primaryLocationId && (namesNonStoreLocation(fact.primaryLocationName) || (fact.primaryWovenLocationId !== undefined && ignored.has(fact.primaryWovenLocationId)))
+      ? { ...fact, nonLocation: true as const }
+      : fact,
+  );
+  return [...marked, ...extra].sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName) || a.id.localeCompare(b.id));
 }

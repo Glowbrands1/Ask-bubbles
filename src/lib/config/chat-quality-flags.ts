@@ -6598,7 +6598,9 @@ export function exitRequestNameIsSubjectEnabled(): boolean {
  */
 export function exitTermShorthandAsksEnabled(): boolean {
   return envFlag("EXIT_TERM_SHORTHAND_ASKS_ENABLED");
+}
 
+/**
  * READ_VERB_NOT_CREATE_ENABLED (Pau, 7 Dec 2026; a district manager's report; default off; same flag in both apps): "look
  * for the exit form for <P>" and "recall <P>'s forms" started a new card: the rules book named only open / edit / put up /
  * pull up / show me as words that bring a form on file to the screen. On: a message that asks with a read verb for forms
@@ -6609,4 +6611,30 @@ export function exitTermShorthandAsksEnabled(): boolean {
  */
 export function readVerbNotCreateEnabled(): boolean {
   return envFlag("READ_VERB_NOT_CREATE_ENABLED");
+}
+
+/**
+ * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED (Pau, 7 Dec 2026; default off; port from Ask Sunny, whose flag is
+ * NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED): "A policy review for a non-store employee (corporate office) must not ask for a
+ * store." A card for someone who works at no store was asked "Which store is this about?", and no_store_evidence only
+ * helped a global non-admin after the manager said so. On: the staff list carries Woven's non-store marker (a primary
+ * location reviewed as `ignored`, or one named Corporate / Home Office / Support Center; `employee-roster.ts`), and a
+ * global login's card (an admin's too) for that person, or for someone the manager says works at the corporate or home
+ * office or at no store (no_store_evidence, or those words in the request), with no store typed and none of theirs in
+ * scope, is filed with no store: ready, never asked which store, and the reply says so once (no_store). Off, as before.
+ */
+export function nonStoreEmployeeNoLocationEnabled(): boolean {
+  return envFlag("NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED");
+}
+
+/**
+ * BLANK_TEMPLATE_PREVIEW_ENABLED (Pau, 7 Dec 2026; default off; same flag in both apps): "'Show a blank <form>' must show
+ * the template without asking for an employee." No loop tool showed a blank template, so the model called propose_form
+ * and asked who the form was for. On: read_forms_guide takes blank: true and returns the one form's sections and field
+ * labels from its published template (and the template page's link for a login that may open it); the rules book says a
+ * blank form or a "<form> template" uses it, never propose_form and never a who-question; and propose_form refuses a
+ * blank/template request that names nobody (blank_template_asked) instead of asking who it is for. Off, as before.
+ */
+export function blankTemplatePreviewEnabled(): boolean {
+  return envFlag("BLANK_TEMPLATE_PREVIEW_ENABLED");
 }

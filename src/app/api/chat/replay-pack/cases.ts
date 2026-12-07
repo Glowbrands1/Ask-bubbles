@@ -187,6 +187,8 @@ export interface DirectoryRow {
   positionName: string | null;
   /** Woven's primary store for this person (the loop's store_from_woven); none unless a case gives one. */
   primaryLocationId?: string;
+  /** NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED: Woven places this person at no store (a corporate office), as the staff list marks them. */
+  nonLocation?: boolean;
 }
 
 export interface ReplayCase {
