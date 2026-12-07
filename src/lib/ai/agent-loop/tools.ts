@@ -40,6 +40,7 @@ import { inlineDraftVariantKey, supportsInlineDraft } from "@/lib/forms/inline-d
 import { authorizeInstance, InstanceNotVisibleError, instanceListFilterFor, visibleInstances } from "@/lib/forms/instance-scope";
 import { applyAssistantRevision, deleteInstance, listInstances } from "@/lib/forms/instances";
 import { countFormsOnFile } from "@/lib/forms/forms-on-file-counts";
+import { asksToRemoveOnFile, onFileAskShort, priorActionsNowLine } from "./prior-on-file-choice";
 import {
   cardPersonThisRequestEnabled,
   formDateIsTodayEnabled,
@@ -56,6 +57,8 @@ import {
   retrievalRecallEnabled,
   priorFormsUpToTodayEnabled,
   priorOnFileOnCardEnabled,
+  priorStatedOnlyEnabled,
+  onFileRemoveClearsEnabled,
   typedEmployeeEveryCardEnabled,
   adminCardAsksSalonEnabled,
   loopCardCitesConductLineEnabled,
@@ -5947,6 +5950,10 @@ export async function proposeForm(
   /* The forms on file could not be read (audit, 29 Nov 2026): the history is unknown, never empty (FORMS_ON_FILE_UNAVAILABLE). */
   const priorFormsUnread = priorsRead.unread;
   const onFileLine = priorsOnFile.length > 0 ? priorsOnFileLine(priorsOnFile) : null;
+  /* PRIOR_STATED_ONLY_ENABLED / ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026; port from Ask Sunny): `prior-on-file-choice.ts`. */
+  const statedOnly = priorStatedOnlyEnabled();
+  const removeClears = onFileRemoveClearsEnabled();
+  const removingOnFile = removeClears && priorsOnFile.length > 0 && asksToRemoveOnFile(context.question);
   /*
    * PAU'S RULING (23 Nov 2026, via QA; a manager did not like it): the forms on file are never added to Prior actions on
    * their own. It reverses the old auto-fill (QA item 22 / f029). The card's reply offers them in one line ("<P> has a
@@ -5958,7 +5965,8 @@ export async function proposeForm(
   const offeredDates = new Set(offeredCard?.onFileOffered ?? []);
   const onFileDateOf = (prior: PriorOnFile) => (prior.date && /^\d{4}-\d{2}-\d{2}/.test(prior.date) ? prior.date.slice(0, 10) : null);
   const onFileAnswered = priorsOnFile.filter((prior) => { const iso = onFileDateOf(prior); return iso !== null && offeredDates.has(iso); });
-  const onFileAcceptedLine = onFileAnswered.length > 0 ? priorsOnFileLine(onFileAnswered) : null;
+  // A removal takes back a "yes" to the offer too: the forms on file leave the card (ON_FILE_REMOVE_CLEARS_ENABLED).
+  const onFileAcceptedLine = onFileAnswered.length > 0 && !removingOnFile ? priorsOnFileLine(onFileAnswered) : null;
   /*
    * QA's Bubbles round 2 (22 Nov 2026, U09): "JBA Policy Manual 1-1-2026, Verbal CA 11-1-2026. On 11-1-26 <P> violated …"
    * dropped BOTH steps because one carries the incident's date. Each step is checked on its own (`priorActionsSplit`):
@@ -5987,7 +5995,8 @@ export async function proposeForm(
   const thisCardOnScreen = samePersonOnScreen && context.cardOnScreen?.templateKey === template.key;
   const heldOnScreen = new Set(thisCardOnScreen ? (context.cardOnScreen?.priorDates ?? []) : []);
   const keptDates = priorActionsRead ? readDates([priorActionsRead, ...listedSteps].join("\n")) : [];
-  const onFileBeside = thisCardOnScreen && keptPriorActions && priorActionsRead
+  // PRIOR_STATED_ONLY_ENABLED / ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026): never a form on file beside the manager's typed steps, nor after a removal.
+  const onFileBeside = thisCardOnScreen && keptPriorActions && priorActionsRead && !statedOnly && !removingOnFile
     ? priorsOnFile.filter((prior) => {
       const iso = onFileDateOf(prior);
       return iso !== null && heldOnScreen.has(iso) && !readDates(priorsOnFileLine([prior])).some((onFile) => keptDates.some((kept) => sameDate(kept, onFile)));
@@ -6002,8 +6011,15 @@ export async function proposeForm(
    * They are never "as you said": the manager's quote does not hold their dates. Off, they are offered, as before.
    */
   const statedDates = priorActionsStated ? readDates(priorActionsStated) : [];
-  const onFileToAdd = !priorOnFileOnCardEnabled() ? [] : priorsOnFile.filter((prior) => {
+  /*
+   * PRIOR_STATED_ONLY_ENABLED (Pau, 7 Dec 2026, decided): the manager typed prior actions, so only those are on the card;
+   * the forms on file are asked about once (below), never added on top. ON_FILE_REMOVE_CLEARS_ENABLED: on a removal, none
+   * is added. With either on, a form on file this card already offered (or the manager removed) is never added unasked.
+   */
+  const noOnFileFill = (statedOnly && priorActionsRead !== null) || removingOnFile;
+  const onFileToAdd = !priorOnFileOnCardEnabled() || noOnFileFill ? [] : priorsOnFile.filter((prior) => {
     const iso = onFileDateOf(prior);
+    if ((statedOnly || removeClears) && iso !== null && offeredDates.has(iso)) return false;
     if (iso === null) return true;
     return !statedDates.some((held) => sameDate(held, { month: Number(iso.slice(5, 7)), day: Number(iso.slice(8, 10)), year: Number(iso.slice(0, 4)) }));
   });
@@ -6050,13 +6066,16 @@ export async function proposeForm(
    * "before the incident" is unknown, and a form on file dated after the incident would be offered (U09 T1).
    */
   const incidentKnown = onFileBefore !== null || modelAccount !== "" || Boolean(ownCard?.accountKey);
-  const toOffer = !incidentKnown ? [] : priorsOnFile.filter((prior) => {
+  const toOffer = !incidentKnown || removingOnFile ? [] : priorsOnFile.filter((prior) => {
     const iso = onFileDateOf(prior);
     if (iso === null || offeredDates.has(iso)) return false;
     return !heldDates.some((held) => sameDate(held, { month: Number(iso.slice(5, 7)), day: Number(iso.slice(8, 10)), year: Number(iso.slice(0, 4)) }));
   });
-  const onFileOffer = toOffer.length > 0 ? priorsOnFileOffer(employee.name, toOffer) : null;
-  effects.proposalOnFileOffered = [...new Set([...offeredDates, ...toOffer.map(onFileDateOf).filter((iso): iso is string => iso !== null)])];
+  // PRIOR_STATED_ONLY_ENABLED: next to the manager's own steps, the one short question ("There's also … on file — add it?").
+  const onFileOffer = toOffer.length > 0 ? (statedOnly && priorActionsRead !== null ? onFileAskShort(toOffer) : priorsOnFileOffer(employee.name, toOffer)) : null;
+  // A removed form on file counts as offered: never offered again, never added back unasked (ON_FILE_REMOVE_CLEARS_ENABLED).
+  const removedDates = removingOnFile ? priorsOnFile.map(onFileDateOf).filter((iso): iso is string => iso !== null) : [];
+  effects.proposalOnFileOffered = [...new Set([...offeredDates, ...removedDates, ...toOffer.map(onFileDateOf).filter((iso): iso is string => iso !== null)])];
   if (priorStated && (await import("@/lib/forms/prior-actions")).statedPriorActions(context.question, today).length > 0) statedThisTurn.push("prior_actions");
   /*
    * QA's production audit (20 Nov 2026): "I need a verbal CA wrote up for <A>. I need the JBA policy for dress code
@@ -7101,6 +7120,7 @@ export async function proposeForm(
      * with; on the manager's yes (or when they name one), propose again with prior_actions holding it.
      */
     ...(priorFormsUnread ? { forms_on_file_unavailable: { note: FORMS_ON_FILE_UNAVAILABLE, say_exactly: formsOnFileUnreadLine(card.employeeName ?? employee.name) } } : {}),
+    ...(removingOnFile ? { on_file_removed: { note: "The manager asked to take the forms on file off Prior actions; they are off this card and are not added back unless the manager asks. Say what Prior actions holds now with say_exactly, on its own line.", say_exactly: priorActionsNowLine(priorActions) } } : {}),
     ...(priorsOnFile.length > 0 ? { prior_on_file: { forms: priorsOnFile, line: onFileLine, on_card: onFileToAdd.length > 0, ...(onFileToAdd.length > 0 ? { used_on_card: true } : {}), ...(onFileOffer ? { ask_exactly: onFileOffer } : {}) } } : {}),
     /* The owner (24 Nov 2026): a form of theirs for this person already with HR is said, with its offense and policy. */
     ...(otherWithHr.length > 0 ? { with_hr: { forms: otherWithHr.map(({ instanceId, form, date, state, offense, policy }) => ({ instance_id: instanceId, form, date, state, offense, policy })), say_exactly: formsWithHrLine(card.employeeName ?? employee.name, otherWithHr) } } : {}),
