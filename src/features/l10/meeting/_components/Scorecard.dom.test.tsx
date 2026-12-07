@@ -211,6 +211,24 @@ describe("GM L10 scorecard: a divider around each store (QA, 19 Nov 2026, port f
     expect(table.querySelector("[data-group-row] th")?.getAttribute("colspan")).toBe("4");
   });
 
+  // QA, 7 Dec 2026: "Store dividers: keep a stable order (sort by store name), and make grouping tolerant of
+  // spacing/case differences in the store prefix."
+  it("district rows (the meeting's people) first, then stores sorted by name, one divider whatever the spacing or case", () => {
+    const doc = {
+      weekEndings: ["11/01/2026", "11/08/2026"],
+      scorecard: [
+        row("s1", "S - AOV PTD", "Store South", [1, 2]),
+        row("d1", "District AOV", "Avery Quill", [1, 2]),
+        row("n1", "N - AOV PTD", "Store North", [3, 4]),
+        row("s2", "S - Fullness %", "store  south", [1, 2]),
+      ],
+    } as unknown as MeetingDoc;
+    render(<Scorecard doc={doc} edit={() => {}} people={["Avery Quill"]} bloom byLocation today="2026-11-05" />);
+    const table = screen.getByTestId("bloom-scorecard");
+    expect([...table.querySelectorAll("[data-group-row]")].map((r) => r.textContent)).toEqual(["Avery Quill", "Store North", "Store South"]);
+    expect(within(screen.getByRole("rowgroup", { name: "Store South's metrics" })).getAllByRole("row")).toHaveLength(3);
+  });
+
   it("the DM L10 scorecard keeps Who", () => {
     render(<Scorecard doc={start()} edit={() => {}} people={["Avery Quill"]} bloom today="2026-11-12" />);
     expect(screen.getByTestId("bloom-scorecard").querySelector("thead th")?.textContent).toBe("Who");

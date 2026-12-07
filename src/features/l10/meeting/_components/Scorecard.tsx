@@ -216,7 +216,7 @@ export function Scorecard({
       {/* Bloom-style: the form opens above the table when "Add metric" is pressed. */}
       {bloom && adding && <div id="add-metric-form">{form}</div>}
       {doc.scorecard.length > 0 && bloom ? (
-        <BloomTable doc={doc} edit={edit} order={order} today={today} byLocation={byLocation} />
+        <BloomTable doc={doc} edit={edit} order={order} today={today} byLocation={byLocation} people={people} />
       ) : doc.scorecard.length === 0 ? (
         <p className="m-0 rounded-[10px] border border-dashed border-line p-4 text-sm text-muted">No metrics yet. {bloom ? "Press Add metric to add the first one." : "Add the first one below."}</p>
       ) : (
@@ -278,9 +278,26 @@ const tableHead = "bg-ink text-xs font-bold tracking-[0.06em] text-gold-head";
  * Each group starts with a divider row naming it, so each store's metrics stand apart on the GM L10 (QA, 19 Nov 2026:
  * a divider around each store, "It will make it easier to view"). Same row as the sibling app's.
  */
-function BloomTable({ doc, edit, order, today, byLocation = false }: { doc: MeetingDoc; edit: (fn: (d: MeetingDoc) => MeetingDoc) => void; order: number[]; today: string; byLocation?: boolean }) {
-  const groups = new Map<string, ScorecardRow[]>();
-  for (const r of doc.scorecard) groups.set(r.owner, [...(groups.get(r.owner) ?? []), r]);
+function BloomTable({ doc, edit, order, today, byLocation = false, people = [] }: { doc: MeetingDoc; edit: (fn: (d: MeetingDoc) => MeetingDoc) => void; order: number[]; today: string; byLocation?: boolean; people?: string[] }) {
+  // On a store scorecard (QA, 7 Dec 2026: "keep a stable order (sort by store name), and make grouping tolerant of
+  // spacing/case differences"): owners are grouped whatever their spacing or case; the meeting's people (the DMs'
+  // district rows) come first as they are, then the stores sorted by name. Other scorecards group by owner as before.
+  const key = (owner: string) => (byLocation ? owner.replace(/\s+/g, " ").trim().toLowerCase() : owner);
+  const byKey = new Map<string, [string, ScorecardRow[]]>();
+  for (const r of doc.scorecard) {
+    const k = key(r.owner);
+    const g = byKey.get(k);
+    if (g) g[1].push(r);
+    else byKey.set(k, [r.owner.replace(/\s+/g, " ").trim(), [r]]);
+  }
+  const isPerson = (k: string) => people.some((p) => key(p) === k);
+  const entries = [...byKey];
+  const groups = new Map<string, ScorecardRow[]>(
+    (byLocation
+      ? [...entries.filter(([k]) => isPerson(k)), ...entries.filter(([k]) => !isPerson(k)).sort(([, [a]], [, [b]]) => a.localeCompare(b, "en", { sensitivity: "base" }))]
+      : entries
+    ).map(([, [label, rows]]) => [label, rows]),
+  );
   // A store scorecard (the BCS GM L10) has no Who column: each store's divider already names it (Pau, 7 Dec 2026).
   const who = !byLocation;
   const current = (i: number) => inWeek(doc.weekEndings[i], today);
