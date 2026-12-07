@@ -67,6 +67,8 @@ import {
   separatedCardKeepsDateEnabled,
   signedDayNotFormDateEnabled,
   parallelReadsEnabled,
+  exitRequestNameIsSubjectEnabled,
+  exitTermShorthandAsksEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
@@ -4780,6 +4782,31 @@ export async function proposeForm(
     employee = { ...employee, name: offRosterName };
   }
   /*
+   * EXIT_REQUEST_NAME_IS_SUBJECT_ENABLED (a district manager's report, owner Pau, 7 Dec 2026): "create exit for <A>. She
+   * told her store manager <B> she quits …" — the exit form's person is the one this message asks it for
+   * (`exitRequestName`), never another person in the story; and a person the manager's words name only after a title
+   * ("store manager <B>") is never the person leaving, unless the request names them.
+   */
+  if (exitRequestNameIsSubjectEnabled() && template.key === appConfig().formKeys.exit) {
+    const subject = await import("@/lib/forms/exit-request-subject");
+    const row = employee.id && read.kind === "read" ? read.roster.find((candidate) => candidate.id === employee.id) : undefined;
+    const names = [employee.name, ...(row ? [...fullNamesOf(row), row.firstName, row.preferredFirstName ?? ""] : [])].map((name) => name.trim()).filter(Boolean);
+    const asked = subject.exitRequestName(withoutMessageIdTags(context.question), read.kind === "read" ? read.roster.map(displayName) : []);
+    if (asked && !names.some((name) => subject.sameRequestedPerson(asked, name))) {
+      return {
+        reason_code: "exit_subject_is_request_name", request_name: asked,
+        error: `The manager asked for the ${template.name} for ${asked} ("exit … for ${asked}"); ${employee.name} is someone else in their story. No card was made. Propose the ${template.name} for ${asked} (employee_name "${asked}", or their employee_id from find_staff), never for ${employee.name}.`,
+      };
+    }
+    if (!asked && subject.onlyAfterATitle(names, managerTurns(context))) {
+      const who = await askWhoFor(context, template, effects);
+      return {
+        reason_code: "exit_subject_is_a_title_mention", ask_exactly: who.ask_exactly,
+        error: `${employee.name} is named in the manager's words only after a title (a manager in the story), never as the person leaving. No card was made. Propose the ${template.name} for the person who is leaving; if that is unclear, end your reply with ask_exactly, exactly, once.`,
+      };
+    }
+  }
+  /*
    * HARD GUARD: the draft on screen keeps the manager's turns (OPEN_DRAFT_KEEPS_TURNS; a report of lost typing). With a
    * draft open, a second card for the same form AND the same person is refused unless the manager asked for another or
    * a new one. Another person ("the same form for <C>", "<A> and <B>") always gets their own card.
@@ -6296,6 +6323,23 @@ export async function proposeForm(
         return { date: effective ?? today, dated_today: !effective };
       })()
     : null;
+  /*
+   * EXIT_TERM_SHORTHAND_ASKS_ENABLED (a district manager's report, owner Pau, 7 Dec 2026): "create exit for <A>, involuntary
+   * term", "immediate term for <A> exit form", "exit form for <A> - term". An exit card the model makes as a resignation
+   * (or with no type) while this request's words carry a termination word and no resignation word is not made: one plain
+   * question instead, never a resignation filed silently. Still a lock on the manager's words; the model decides.
+   */
+  if (exitTermShorthandAsksEnabled() && template.key === appConfig().formKeys.exit && input.exit_type !== "termination") {
+    const { saysTerminationWord: termWord, saysResignationWord } = await import("@/lib/forms/termination-word");
+    const said = `${ownRequestWords}\n${withoutMessageIdTags(context.question)}`;
+    if (termWord(said) && !saysResignationWord(said)) {
+      return {
+        reason_code: "exit_type_unclear", missing_input: "exit_type",
+        ask_exactly: `Is this a termination or a resignation for ${employee.name}?`,
+        error: `The manager's words for this exit carry a termination word ("term", "involuntary", "terminate" …) and no resignation word, and the card was proposed as a resignation. No card was made. If their words say it is a termination, propose again with exit_type "termination"; otherwise end your reply with ask_exactly, exactly, once.`,
+      };
+    }
+  }
   /*
    * Port from the sibling app (a real manager's exit form, 20 Nov 2026): "Make me an exit form for immideate volunatary
    * termination for <P>" ticked no resignation type (the exit form's reader does not read the misspelling). The MODEL reads

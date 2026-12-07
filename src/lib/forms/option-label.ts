@@ -1,3 +1,4 @@
+import { exitTermShorthandAsksEnabled } from "@/lib/config/chat-quality-flags";
 import { editDistance } from "@/lib/forms/employee-match";
 
 /**
@@ -22,8 +23,18 @@ export function quoteNamesOption(quote: string, label: string): boolean {
     while (shared < a.length && shared < b.length && a[shared] === b[shared]) shared += 1;
     return shared >= 6;
   };
+  /*
+   * EXIT_TERM_SHORTHAND_ASKS_ENABLED (a district manager's report, 7 Dec 2026): "involuntary" is the opposite of the label's
+   * "Voluntary", not a close spelling of it; a typed word that is the label word with in- / non- / un- / im- before it
+   * never names it.
+   */
+  const negates = (typed: string, word: string) => {
+    if (!exitTermShorthandAsksEnabled()) return false;
+    const bare = /^(?:in|non|un|im)-?(.+)$/.exec(typed)?.[1];
+    return Boolean(bare && !word.startsWith(typed.slice(0, typed.length - bare.length)) && (bare === word || stem(bare, word) || (bare.length >= 5 && editDistance(bare, word) <= 1)));
+  };
   const named = labelWords.filter((word) =>
-    quoted.some((typed) => typed === word || (typed.length >= 3 && word.startsWith(typed)) || (word.length >= 4 && typed.startsWith(word)) || stem(typed, word) || (typed.length >= 5 && word.length >= 5 && editDistance(typed, word) <= 2)),
+    quoted.some((typed) => !negates(typed, word) && (typed === word || (typed.length >= 3 && word.startsWith(typed)) || (word.length >= 4 && typed.startsWith(word)) || stem(typed, word) || (typed.length >= 5 && word.length >= 5 && editDistance(typed, word) <= 2))),
   );
   return named.length >= Math.max(1, Math.ceil(labelWords.length / 2)) && (labelWords.length < 2 || named.length >= 2);
 }
