@@ -6118,7 +6118,12 @@ export async function proposeForm(
    */
   const onScreenStepDates = sameCardOnScreen(context.cardOnScreen, template.key, employee) ? (context.cardOnScreen?.priorDates ?? []) : [];
   const givenBack = new Set(priorActions ? [...priorStepDates([priorActions], today).keys()] : []);
-  const stepsLost = onScreenStepDates.filter((iso) => !givenBack.has(iso));
+  /*
+   * ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026): "Remove everything listed as on file" takes the forms on file off
+   * on purpose, so their dates are not steps the card would lose; a step the manager typed herself still is.
+   */
+  const removedOnFile = new Set(removingOnFile ? priorsOnFile.map(onFileDateOf).filter((iso): iso is string => iso !== null) : []);
+  const stepsLost = onScreenStepDates.filter((iso) => !givenBack.has(iso) && !removedOnFile.has(iso));
   if (!askedPriorActions && stepsLost.length > 0 && !effects.cardPriorAsked) {
     effects.cardPriorAsked = true;
     return {
