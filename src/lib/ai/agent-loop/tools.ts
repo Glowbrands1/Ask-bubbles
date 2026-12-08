@@ -62,6 +62,7 @@ import {
   loopCardCitesConductLineEnabled,
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
+  formNameLastWordEnabled,
   separatedCardKeepsDateEnabled,
   signedDayNotFormDateEnabled,
   parallelReadsEnabled,
@@ -509,7 +510,11 @@ export function levelFormWords(formName: string): string[] {
  * Action"), either without "Form", or the initials of a name of two or more words ("CA"). Hyphens read as spaces
  * ("follow up coaching"). The form's own names, never a list of what words mean.
  */
-export function quoteNamesForm(text: string, template: { readonly name: string; readonly shortName?: string | null }): boolean {
+export function quoteNamesForm(
+  text: string,
+  template: { readonly name: string; readonly shortName?: string | null },
+  library?: readonly { readonly name: string; readonly shortName?: string | null }[],
+): boolean {
   const spaced = (value: string) => value.replace(/[-‐-―]+/g, " ");
   /*
    * QA (23 Nov 2026, the exit-lock gap): a name with alternatives ("Resignation/Exit Form") answers to each of them with its
@@ -526,6 +531,19 @@ export function quoteNamesForm(text: string, template: { readonly name: string; 
   const said = ` ${foldName(withoutMessageIdTags(spaced(text))).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
   const holds = (words: string) => [...new Set([...names, ...initials])].some((name) => words.includes(` ${foldName(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `));
   if (holds(said)) return true;
+  /*
+   * FORM_NAME_LAST_WORD_ENABLED (port from the sibling app, a54dac9; HR's own chats there, audited 8 Dec 2026): "create a
+   * transfer form" got "There's no transfer form in the forms library", though the Position Transfer Form is in it. A name
+   * of two or more words also answers to its last word ("Transfer"), only when no other form in the library has that word
+   * in its names. Only with the library given; the form's own names, never a list of words.
+   */
+  if (library && formNameLastWordEnabled()) {
+    const wordsOf = (row: { readonly name: string; readonly shortName?: string | null }) =>
+      [row.name, row.shortName ?? ""].flatMap(alternatives).flatMap((name) => foldName(spaced(name)).toLowerCase().split(/[^\p{L}\p{N}]+/u)).filter((word) => word && word !== "form");
+    const others = library.filter((row) => row.name !== template.name).flatMap(wordsOf);
+    const lastWords = [...new Set(names.map((name) => foldName(name).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)).filter((parts) => parts.length > 1).map((parts) => parts.at(-1)!))];
+    if (lastWords.some((word) => word.length >= 4 && !others.includes(word) && said.includes(` ${word} `))) return true;
+  }
   /*
    * FORM_NAME_CLOSE_SPELLING_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026): "make me a coching
    * document for <P>" was answered "There's no \"coching document\" form in the library". A word of the form's own name
@@ -4583,13 +4601,13 @@ export async function proposeForm(
      * named document that no library form answers to), so the check never waits on the model's quote holding the title
      * word.
      */
-    const outside = !quoteNamesForm(context.question, template) ? formAskedOutsideLibrary(context.question, templates, quoteNamesForm) : null;
-    if ((asked && readsAsTitle && !quoteNamesForm(asked, template)) || outside) {
-      const other = asked && readsAsTitle ? templates.find((row) => row.key !== template.key && quoteNamesForm(asked, row)) : undefined;
+    const outside = !quoteNamesForm(context.question, template, templates) ? formAskedOutsideLibrary(context.question, templates, quoteNamesForm) : null;
+    if ((asked && readsAsTitle && !quoteNamesForm(asked, template, templates)) || outside) {
+      const other = asked && readsAsTitle ? templates.find((row) => row.key !== template.key && quoteNamesForm(asked, row, templates)) : undefined;
       if (other) {
         return { reason_code: "form_asked_is_another", template_key: other.key, error: `The manager asked for the ${other.name} ("${asked}"), not the ${template.name}. Propose the ${other.name} (template_key "${other.key}").` };
       }
-      const named = formAskedName(asked && readsAsTitle && !quoteNamesForm(asked, template) ? asked : outside ?? asked);
+      const named = formAskedName(asked && readsAsTitle && !quoteNamesForm(asked, template, templates) ? asked : outside ?? asked);
       if (input.instead_of_asked !== true) {
         const names = templates.map((row) => row.name);
         return {

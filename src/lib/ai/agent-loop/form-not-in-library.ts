@@ -49,11 +49,12 @@ function namedDocuments(question: string): string[] {
 export function formAskedOutsideLibrary<T extends { name: string; shortName?: string | null }>(
   question: string,
   templates: readonly T[],
-  namesForm: (text: string, template: T) => boolean,
+  namesForm: (text: string, template: T, library?: readonly T[]) => boolean,
 ): string | null {
   const asked = namedDocuments(question);
   if (asked.length === 0 || templates.length === 0) return null;
-  if (asked.some((phrase) => templates.some((template) => namesForm(phrase, template)))) return null;
+  /* The library goes with each check, so a form's own last word can name it (FORM_NAME_LAST_WORD_ENABLED). */
+  if (asked.some((phrase) => templates.some((template) => namesForm(phrase, template, templates)))) return null;
   if (asked.some((phrase) => libraryFormsNamed(phrase, templates).length > 0)) return null;
   return asked[0]!;
 }
