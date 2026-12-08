@@ -89,6 +89,13 @@ export function segueName(_key: string): string {
  */
 export const bloomStyle = (key: string): boolean => key === "bcs-dm" || key === "bcs-gm";
 
+/**
+ * The meetings whose scorecard is set up by store, one block of metrics per store under its divider: the BCS GM L10.
+ * Its table has no Who column (Pau, 7 Dec 2026: "remove the 'who' under the store scorecards since these are set up by
+ * location, we wouldnt need the DM name"). The Leadership Hub does the same.
+ */
+export const scorecardByLocation = (key: string): boolean => key === "bcs-gm";
+
 /** The meetings whose cadence line shows the total of the agenda the page runs (QA, 15 Nov 2026): the BCS DM and GM L10s. */
 export const CADENCE_FROM_AGENDA: readonly string[] = ["bcs-dm", "bcs-gm"];
 
