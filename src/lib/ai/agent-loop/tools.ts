@@ -56,6 +56,7 @@ import {
   retrievalRecallEnabled,
   priorFormsUpToTodayEnabled,
   priorOnFileOnCardEnabled,
+  priorActionsOnlyStatedEnabled,
   typedEmployeeEveryCardEnabled,
   adminCardAsksSalonEnabled,
   loopCardCitesConductLineEnabled,
@@ -4441,6 +4442,7 @@ export async function proposeForm(
     payroll_evidence?: unknown;
     template_key?: unknown;
     form_asked_evidence?: unknown;
+    prior_actions_only_evidence?: unknown;
     instead_of_asked?: unknown;
     employee_id?: unknown;
     employee_name?: unknown;
@@ -5987,7 +5989,17 @@ export async function proposeForm(
   const thisCardOnScreen = samePersonOnScreen && context.cardOnScreen?.templateKey === template.key;
   const heldOnScreen = new Set(thisCardOnScreen ? (context.cardOnScreen?.priorDates ?? []) : []);
   const keptDates = priorActionsRead ? readDates([priorActionsRead, ...listedSteps].join("\n")) : [];
-  const onFileBeside = thisCardOnScreen && keptPriorActions && priorActionsRead
+  /*
+   * PRIOR_ACTIONS_ONLY_STATED_ENABLED (HR's own chats, 17 and 20 Nov 2026, audited 8 Dec 2026): "Remove everything listed
+   * as being on file …" and "under prior coaching remove all and only list JBA Policy Manual 9-1-25" left the forms on file
+   * on the card: they are put back beside the steps the model lists (above, and PRIOR_ON_FILE_ON_CARD below). When the
+   * manager's message says the list is replaced (prior_actions_only_evidence, a quote of THIS message, checked by code),
+   * Prior actions are exactly the steps given in prior_actions: no form on file is added back. The model reads the
+   * meaning; code checks only that the words are hers, this turn.
+   */
+  const priorActionsOnlyStated = priorActionsOnlyStatedEnabled() && Boolean(priorActionsRead) &&
+    verifyEvidence(input.prior_actions_only_evidence, identifiedTurns(context.history as ChatMessage[], context.question, context.questionMessageId), { thisTurnOnly: true }).ok;
+  const onFileBeside = !priorActionsOnlyStated && thisCardOnScreen && keptPriorActions && priorActionsRead
     ? priorsOnFile.filter((prior) => {
       const iso = onFileDateOf(prior);
       return iso !== null && heldOnScreen.has(iso) && !readDates(priorsOnFileLine([prior])).some((onFile) => keptDates.some((kept) => sameDate(kept, onFile)));
@@ -6002,7 +6014,7 @@ export async function proposeForm(
    * They are never "as you said": the manager's quote does not hold their dates. Off, they are offered, as before.
    */
   const statedDates = priorActionsStated ? readDates(priorActionsStated) : [];
-  const onFileToAdd = !priorOnFileOnCardEnabled() ? [] : priorsOnFile.filter((prior) => {
+  const onFileToAdd = !priorOnFileOnCardEnabled() || priorActionsOnlyStated ? [] : priorsOnFile.filter((prior) => {
     const iso = onFileDateOf(prior);
     if (iso === null) return true;
     return !statedDates.some((held) => sameDate(held, { month: Number(iso.slice(5, 7)), day: Number(iso.slice(8, 10)), year: Number(iso.slice(0, 4)) }));
