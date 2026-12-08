@@ -17,7 +17,7 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loo
 
 const REPORT = "Port from the sibling app (a54dac9; HR's own chat there, 25 Nov 2026, audited 8 Dec 2026): \"create a transfer form for <P>\" — \"There's no transfer form in the forms library …\", and no card";
 /* Invented; not on the directory. */
-const WREN: DirectoryRow = { id: "e-wren-halloway", firstName: "Wren", lastName: "Halloway", preferredFirstName: null, employmentStatus: "active", locationIds: ["loc-264"], positionName: "Team Member Part Time" };
+const BRIAR: DirectoryRow = { id: "e-briar-lindqvist", firstName: "Briar", lastName: "Lindqvist", preferredFirstName: null, employmentStatus: "active", locationIds: ["loc-264"], positionName: "Team Member Part Time" };
 const NO_TRANSFER = /no "?transfer form"? in the forms library/i;
 
 type Result = { card?: unknown; reason_code?: string; ask_exactly?: string } | null;
@@ -26,7 +26,7 @@ const skip = (t: ReplayContext) => !t.loopOn?.() || process.env.AGENT_LOOP_LIVE 
 
 function start(t: ReplayContext, at: string) {
   vi.setSystemTime(new Date(at));
-  t.directory([...LOOP_STAFF, WREN]);
+  t.directory([...LOOP_STAFF, BRIAR]);
   t.as("location_manager", WEST_DODGE);
 }
 
@@ -42,12 +42,12 @@ export const DEC8_HR_TRANSFER_FORM_CASES: ReplayCase[] = [
       start(t, "2026-11-25T17:41:00Z");
       t.loopModel!(loopStandIn((view): LoopDecision => {
         const result = lastResult(view, "propose_form") as Result;
-        if (result?.card) return { text: "Here's the Position Transfer Form for **Wren**." };
+        if (result?.card) return { text: "Here's the Position Transfer Form for **Briar**." };
         if (result) return { text: result.ask_exactly ?? `refused: ${result.reason_code}` };
-        return { tool: "propose_form", input: { template_key: "position-transfer", employee_id: WREN.id, form_asked_evidence: { message_id: lastId(view), quote: "transfer form" } } };
+        return { tool: "propose_form", input: { template_key: "position-transfer", employee_id: BRIAR.id, form_asked_evidence: { message_id: lastId(view), quote: "transfer form" } } };
       }));
       const thread = t.thread();
-      const reply = await thread.say("create a transfer form for Wren Halloway");
+      const reply = await thread.say("create a transfer form for Briar Lindqvist");
       expect(reply.content, "the Position Transfer Form was read as no form").not.toMatch(NO_TRANSFER);
       expect(thread.proposal?.templateKey, reply.content).toBe("position-transfer");
     },

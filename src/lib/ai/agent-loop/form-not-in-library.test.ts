@@ -100,22 +100,22 @@ describe("withLibraryForms", () => {
 });
 
 /*
- * Port from the sibling app (a54dac9; HR's own chats there, 25 Nov 2026, audited 8 Dec 2026): "create a transfer form" and "create a transfer form for
- * <P>" were answered "There's no transfer form in the forms library" — the Position Transfer Form is in it. Her exact
- * words (the person invented). FORM_NAME_LAST_WORD_ENABLED: a form answers to its name's last word when no other form
- * in the library has that word.
+ * Port from the sibling app (a54dac9; HR's own chats there, 25 Nov 2026, audited 8 Dec 2026): "create a transfer form" and
+ * "create a transfer form for <P>" were answered "There's no transfer form in the forms library" — the Position Transfer
+ * Form is in it. Her exact words (the person invented), against this app's own form names. FORM_NAME_LAST_WORD_ENABLED.
  */
 describe("a form's own last word (FORM_NAME_LAST_WORD_ENABLED)", () => {
   const LIBRARY = [
     ...TEMPLATES,
     { name: "Position Transfer Form", shortName: "Position Transfer" },
     { name: "Demotion Form", shortName: "Demotion" },
-    { name: "Policy Review", shortName: null },
-    { name: "DMIT EPP — TSD Review", shortName: null },
-    { name: "SDIT EPP", shortName: null },
-    { name: "TSD EPP", shortName: null },
+    { name: "Team Member Interview Form", shortName: null },
+    { name: "Second Round Management Interview Form", shortName: null },
+    { name: "Team Member Performance EPP", shortName: null },
+    { name: "General Manager Performance EPP", shortName: null },
     { name: "Follow-Up Coaching Form", shortName: null },
   ];
+  const byName = (name: string) => LIBRARY.find((row) => row.name === name)!;
   const outsideOf = (said: string) => formAskedOutsideLibrary(said, LIBRARY, quoteNamesForm);
   const withFlag = (on: boolean, run: () => void) => {
     const before = process.env.FORM_NAME_LAST_WORD_ENABLED;
@@ -123,10 +123,10 @@ describe("a form's own last word (FORM_NAME_LAST_WORD_ENABLED)", () => {
     try { run(); } finally { if (before === undefined) delete process.env.FORM_NAME_LAST_WORD_ENABLED; else process.env.FORM_NAME_LAST_WORD_ENABLED = before; }
   };
 
-  it.each(["create a transfer form", "create a transfer form for Wren Halloway"])("her words, flag on: %s names the Position Transfer Form", (said) => {
+  it.each(["create a transfer form", "create a transfer form for Briar Lindqvist"])("her words, flag on: %s names the Position Transfer Form", (said) => {
     withFlag(true, () => {
       expect(outsideOf(said)).toBeNull();
-      expect(quoteNamesForm(said, LIBRARY[3]!, LIBRARY)).toBe(true);
+      expect(quoteNamesForm(said, byName("Position Transfer Form"), LIBRARY)).toBe(true);
     });
   });
 
@@ -136,14 +136,14 @@ describe("a form's own last word (FORM_NAME_LAST_WORD_ENABLED)", () => {
 
   it("a last word another form shares names neither form", () => {
     withFlag(true, () => {
-      expect(quoteNamesForm("create a review form", LIBRARY.find((row) => row.name === "Policy Review")!, LIBRARY)).toBe(false);
-      expect(quoteNamesForm("create an epp form", LIBRARY.find((row) => row.name === "SDIT EPP")!, LIBRARY)).toBe(false);
-      expect(quoteNamesForm("create a coaching form", LIBRARY.find((row) => row.name === "Follow-Up Coaching Form")!, LIBRARY)).toBe(false);
+      expect(quoteNamesForm("create an interview form", byName("Team Member Interview Form"), LIBRARY)).toBe(false);
+      expect(quoteNamesForm("create an epp form", byName("Team Member Performance EPP"), LIBRARY)).toBe(false);
+      expect(quoteNamesForm("create a coaching form", byName("Follow-Up Coaching Form"), LIBRARY)).toBe(false);
     });
   });
 
   it("without the library, only the full names count", () => {
-    withFlag(true, () => expect(quoteNamesForm("create a transfer form", LIBRARY[3]!)).toBe(false));
+    withFlag(true, () => expect(quoteNamesForm("create a transfer form", byName("Position Transfer Form"))).toBe(false));
   });
 
   it("a document the library does not have is still outside it", () => {
