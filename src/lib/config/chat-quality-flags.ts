@@ -6496,6 +6496,15 @@ export function roleSlashStoreEnabled(): boolean {
 }
 
 /**
+ * OFFER_ROLE_SHORT_FORM_ENABLED (HR's own chats audited 8 Dec 2026; default off): "create offer letter for <P> for gm /
+ * dodge" asked which offer letter. On the loop, when the letters' titles leave more than one, the role's short form
+ * ("gm", "agm", read by `offerLetterTemplateKey`) picks one (`agent-loop/tools.ts`). Off, as before.
+ */
+export function offerRoleShortFormEnabled(): boolean {
+  return envFlag("OFFER_ROLE_SHORT_FORM_ENABLED");
+}
+
+/**
  * OPEN_FORM_STATE_IN_LOOP_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026; default off; same flag in both apps): the
  * manager finalized <P>'s 11/28 Coaching Form, and the loop went on saying "The Coaching Form for <P> above (dated
  * 11/28) is still open — press Create", then "you already have an open Coaching Form draft … only one draft per

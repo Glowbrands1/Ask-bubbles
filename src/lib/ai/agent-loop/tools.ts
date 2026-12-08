@@ -32,7 +32,7 @@ import { locationById } from "@/lib/locations";
 import { COMPANY_LOCATION_NICKNAMES } from "@/config/company/locations";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
-import { offerLetterBlankFields } from "@/lib/forms/offer-letter-library";
+import { offerLetterBlankFields, offerLetterTemplateKey } from "@/lib/forms/offer-letter-library";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { authorizedSalonIds, PLACE_LEVEL, readSalonMentions, rosterSalonName, salonStreet } from "./places";
 import { withinRosterLimit, type DirectoryRosterRow } from "@/lib/forms/employee-roster";
@@ -63,6 +63,7 @@ import {
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
   formNameLastWordEnabled,
+  offerRoleShortFormEnabled,
   separatedCardKeepsDateEnabled,
   signedDayNotFormDateEnabled,
   parallelReadsEnabled,
@@ -4559,7 +4560,20 @@ export async function proposeForm(
    */
   {
     const letters = templates.filter((row) => /\bletter$/i.test(row.name.trim()));
-    const named = libraryFormsNamed(context.question, letters);
+    let named = libraryFormsNamed(context.question, letters);
+    /*
+     * OFFER_ROLE_SHORT_FORM_ENABLED (HR's own chats audited 8 Dec 2026, found porting ROLE_SLASH_STORE): "create offer
+     * letter for <P> for gm / dodge at 20/hr" asked "Which one: Assistant Manager Offer Letter or General Manager Offer
+     * Letter?". "Offer letter" names both titles, and the role's short form was never read here, though the old path's
+     * role reader (`offerLetterTemplateKey`: "gm" is the General Manager letter, "agm" the Assistant Manager one, and
+     * "assistant general manager" neither) already knows it. When the titles leave more than one letter, the role that
+     * reader finds picks one; no role, or both, still asks.
+     */
+    if (named.length > 1 && offerRoleShortFormEnabled()) {
+      const roleKey = offerLetterTemplateKey(context.question);
+      const one = roleKey ? named.find((row) => row.key === roleKey) : undefined;
+      if (one) named = [one];
+    }
     if (named.length === 1 && named[0]!.key !== template.key) {
       return {
         reason_code: "form_asked_is_another",
