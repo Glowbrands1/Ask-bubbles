@@ -6486,6 +6486,16 @@ export function formNameLastWordEnabled(): boolean {
 }
 
 /**
+ * ROLE_SLASH_STORE_ENABLED (port from the sibling app's ROLE_SLASH_SALON, 6efcb4c; HR's own chat there, audited 8 Dec 2026;
+ * default off): "<title> / <store>" ("gm / dodge") names no store, so the letter has no location. A
+ * store title's short form followed by "/" reads as "<title> at" for the store readers (`forms/place-from-cue.ts`). Off, as
+ * before.
+ */
+export function roleSlashStoreEnabled(): boolean {
+  return envFlag("ROLE_SLASH_STORE_ENABLED");
+}
+
+/**
  * OPEN_FORM_STATE_IN_LOOP_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026; default off; same flag in both apps): the
  * manager finalized <P>'s 11/28 Coaching Form, and the loop went on saying "The Coaching Form for <P> above (dated
  * 11/28) is still open — press Create", then "you already have an open Coaching Form draft … only one draft per
