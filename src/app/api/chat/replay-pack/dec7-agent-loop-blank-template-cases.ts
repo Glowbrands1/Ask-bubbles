@@ -8,7 +8,7 @@ import { lastResult, loopStandIn, type LoopView } from "./loop-stand-in";
 
 /**
  * ============================================================================
- * "SHOW ME A BLANK POLICY REVIEW" SHOWS THE FORM, FOR NOBODY (BLANK_TEMPLATE_PREVIEW_ENABLED; port from Ask Sunny, Pau, 7 Dec 2026)
+ * "SHOW ME A BLANK POLICY REVIEW" SHOWS THE FORM, FOR NOBODY (BLANK_TEMPLATE_PREVIEW_ENABLED; port from the sibling app, Pau, 7 Dec 2026)
  * ============================================================================
  *
  * "'Show a blank <form>' must show the template without asking for an employee." The loop had no tool that shows a blank

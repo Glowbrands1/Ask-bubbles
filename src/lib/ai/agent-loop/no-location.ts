@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * A FORM FOR SOMEONE WHO WORKS AT NO LOCATION (NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED; port from Ask Sunny, Pau, 7 Dec 2026)
+ * A FORM FOR SOMEONE WHO WORKS AT NO LOCATION (NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED; port from the sibling app, Pau, 7 Dec 2026)
  * ============================================================================
  *
  * "A policy review for a non-store employee (corporate office) must not ask for a store." The manager's own words that say

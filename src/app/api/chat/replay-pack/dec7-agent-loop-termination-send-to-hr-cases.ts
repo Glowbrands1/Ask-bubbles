@@ -12,7 +12,7 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision } from "./loop
  * requested". Both cards (2 Dec 2026, made by a district manager) said "Termination needs your DM/HR approval before you
  * finalize." She downloaded each draft two or three times and never pressed "Finalize and send for approval", which is
  * the only way the app asks HR. TERMINATION_FINALIZE_SENDS_TO_HR_WORDING_ENABLED (default off) names the button. Invented
- * names only (Remy Calder). Port from Ask Sunny; the two drafts were Ask Sunny's, the same card line is here.
+ * names only (Remy Calder). port from the sibling app; the two drafts were the sibling app's, the same card line is here.
  */
 
 const REPORT = "Pau, 7 Dec 2026: two termination CA drafts were exported several times but never finalized, and no HR approval was requested";

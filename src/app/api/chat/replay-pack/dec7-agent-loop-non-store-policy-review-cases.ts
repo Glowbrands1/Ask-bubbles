@@ -8,7 +8,7 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView
  * A POLICY REVIEW FOR SOMEONE AT THE CORPORATE OFFICE NEVER ASKS WHICH STORE (NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED)
  * ============================================================================
  *
- * Port from Ask Sunny (Pau, 7 Dec 2026: "A policy review for a non-store employee (corporate office) must not ask for a
+ * Port from the sibling app (Pau, 7 Dec 2026: "A policy review for a non-store employee (corporate office) must not ask for a
  * store."). An Admin's card with no store asks which store (board f140), and no_store_evidence only helped a global
  * non-admin, so a Policy Review for someone who works at the corporate office got "Which store is this about?" though no
  * store fits. On: the staff list carries Woven's non-store marker (a primary location reviewed as not a store), and the

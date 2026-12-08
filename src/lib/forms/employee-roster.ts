@@ -494,7 +494,7 @@ function rosterEmployeeOf(fact: DirectoryFact): RosterEmployee {
 
 /*
  * ============================================================================
- * PEOPLE WOVEN PLACES AT NO STORE (NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED; port from Ask Sunny, Pau, 7 Dec 2026)
+ * PEOPLE WOVEN PLACES AT NO STORE (NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED; port from the sibling app, Pau, 7 Dec 2026)
  * ============================================================================
  *
  * "A policy review for a non-store employee (corporate office) must not ask for a store." A Woven location a reviewer

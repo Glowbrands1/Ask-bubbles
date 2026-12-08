@@ -17,7 +17,7 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loo
  * must say what is now on the card." Live, PRIOR_ON_FILE_ON_CARD_ENABLED put every form on file back on each new card.
  *
  * PRIOR_STATED_ONLY_ENABLED and ON_FILE_REMOVE_CLEARS_ENABLED (default off) fix them. The person is invented (Thaddea
- * Kroll, the pack's loop roster); her Corrective Action on file is dated 10/12/2026. Port from Ask Sunny.
+ * Kroll, the pack's loop roster); her Corrective Action on file is dated 10/12/2026. Port from the sibling app.
  */
 
 const REPORT = "Pau, 7 Dec 2026 (district manager hand-fixing drafts): \"when a manager types prior actions (\"previous coaching: ...\"), ONLY those go on the card. Never add forms-on-file on top of them\" and \"Remove everything listed as on file must clear on-file items, and the reply must say what is now on the card\"";

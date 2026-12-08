@@ -4579,7 +4579,7 @@ export async function proposeForm(
     }
   }
   /*
-   * BLANK_TEMPLATE_PREVIEW_ENABLED (port from Ask Sunny; Pau, 7 Dec 2026): "show me a blank policy review" was answered
+   * BLANK_TEMPLATE_PREVIEW_ENABLED (port from the sibling app; Pau, 7 Dec 2026): "show me a blank policy review" was answered
    * "Who is this Policy Review for?". A request to see a blank form or a form's template, naming nobody, is no card:
    * read_forms_guide with blank true shows the form, and this never asks who it is for.
    */
@@ -6034,7 +6034,7 @@ export async function proposeForm(
   /* The forms on file could not be read (audit, 29 Nov 2026): the history is unknown, never empty (FORMS_ON_FILE_UNAVAILABLE). */
   const priorFormsUnread = priorsRead.unread;
   const onFileLine = priorsOnFile.length > 0 ? priorsOnFileLine(priorsOnFile) : null;
-  /* PRIOR_STATED_ONLY_ENABLED / ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026; port from Ask Sunny): `prior-on-file-choice.ts`. */
+  /* PRIOR_STATED_ONLY_ENABLED / ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026; port from the sibling app): `prior-on-file-choice.ts`. */
   const statedOnly = priorStatedOnlyEnabled();
   const removeClears = onFileRemoveClearsEnabled();
   const removingOnFile = removeClears && priorsOnFile.length > 0 && asksToRemoveOnFile(context.question);
@@ -6310,7 +6310,7 @@ export async function proposeForm(
    */
   const globalPlaces = await import("./places");
   /*
-   * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED (port from Ask Sunny; Pau, 7 Dec 2026: "A policy review for a non-store employee
+   * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED (port from the sibling app; Pau, 7 Dec 2026: "A policy review for a non-store employee
    * (corporate office) must not ask for a store."): on, it applies to every global login (an admin's card asks which store
    * too), and the manager's own words of this request ("she works at the corporate office": `no-location.ts`) count as the
    * evidence does. Off, as before.
@@ -6730,7 +6730,7 @@ export async function proposeForm(
     if (wovenAndForms) askWhichStore();
   }
   /*
-   * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED (port from Ask Sunny): a global login's card for someone the staff list marks as
+   * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED (port from the sibling app): a global login's card for someone the staff list marks as
    * at no store (Woven's primary location reviewed as not a store: `employee-roster.ts`), with no store typed or named and
    * none of theirs in scope, is filed with no store as a stated one is (Create accepts it: `noStoreStated`).
    */

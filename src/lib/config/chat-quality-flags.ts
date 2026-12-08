@@ -6614,7 +6614,7 @@ export function readVerbNotCreateEnabled(): boolean {
 }
 
 /**
- * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED (Pau, 7 Dec 2026; default off; port from Ask Sunny, whose flag is
+ * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED (Pau, 7 Dec 2026; default off; port from the sibling app, whose flag is
  * NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED): "A policy review for a non-store employee (corporate office) must not ask for a
  * store." A card for someone who works at no store was asked "Which store is this about?", and no_store_evidence only
  * helped a global non-admin after the manager said so. On: the staff list carries Woven's non-store marker (a primary

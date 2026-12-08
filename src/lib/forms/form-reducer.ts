@@ -342,8 +342,8 @@ export function copiesMessage(value: string, message: string): boolean {
 /*
  * FORM_EDIT_NOOP_GUARD_ENABLED (Pau, 8 Dec 2026, from the 7 Dec replay run with the guard on): `copies_message` is for
  * the request written into a field ("Can you do the same thing for … but switch it to a written"). A message that is
- * the fact itself ("she also left 20 minutes early", "oswin marked a lotion order as picked up but the client hadn't
- * come in yet") is the manager's own words, and adding it is the edit she asked for.
+ * the fact itself ("she also left 20 minutes early", "oswin marked an order as shipped but the customer hadn't picked
+ * it up yet") is the manager's own words, and adding it is the edit she asked for.
  */
 const ASKS_SOMEONE = /\b(?:can|could|would|will)\s+(?:you|u)\b|\bplease\b|\bpls\b|\bi\s+(?:need|want)\s+(?:you|it|this|that)\b|\bdo\s+the\s+same\b/i;
 const IMPERATIVE_START = /^(?:ok(?:ay)?[,\s]+|so[,\s]+|and[,\s]+|now[,\s]+)?(?:change|switch|make|put|add|write|update|edit|fix|set|remove|delete|replace|redo|create|start|use|include|type|list|say|mark|tick|check|uncheck|move|copy|fill)\b/i;
