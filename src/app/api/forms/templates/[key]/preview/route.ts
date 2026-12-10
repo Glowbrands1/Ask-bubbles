@@ -3,6 +3,7 @@ import { businessToday } from "@/lib/business-date";
 import { authorizeForms } from "@/lib/forms/access";
 import { fieldsForVariant } from "@/lib/forms/document";
 import { withPayrollDeductAmountField } from "@/lib/forms/payroll-deduct-amount";
+import { withOfferPayBoxes } from "@/lib/forms/offer-pay-boxes";
 import { renderFormPdf } from "@/lib/forms/pdf-render";
 import { getCurrentVersion, getTemplateByKey, listVersions } from "@/lib/forms/repository";
 
@@ -47,7 +48,7 @@ export async function GET(request: Request, context: { params: Promise<{ key: st
     const variant =
       version.variants.find((entry) => entry.key === variantKey) ?? version.variants[0] ?? null;
 
-    const document = withPayrollDeductAmountField(version.document);
+    const document = withOfferPayBoxes(withPayrollDeductAmountField(version.document));
     const values: Record<string, string> = {};
     for (const field of fieldsForVariant(document, variant?.key ?? null)) {
       values[field.key] =

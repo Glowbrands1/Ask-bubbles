@@ -12,6 +12,8 @@ import { locationById as salonById } from "@/lib/locations";
 import { errorResponse } from "@/lib/api/respond";
 import { turnsWithoutPastedReview } from "@/lib/ai/pasted-review";
 import { parseHistory } from "@/lib/api/validation";
+import { OFFER_LETTER_TEMPLATE_KEYS } from "@/lib/forms/offer-letter-library";
+import { OFFER_PAY_BOX_KEYS, offerPayBoxesEnabled, offerPayBoxRefusal, offerPayFromWords } from "@/lib/forms/offer-pay-boxes";
 import { authorizeForms } from "@/lib/forms/access";
 import { isIsoCalendarDate } from "@/lib/forms/form-date-answer";
 import {
@@ -533,6 +535,18 @@ export async function POST(request: Request) {
           readerWarningLevel(card) === card.warningLevel)
           ? card.warningLevel
           : null;
+      /*
+       * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): the pay the manager gave in chat goes into the box their words name, as
+       * their statement ("$45,000 per year" in Annual salary). An amount with no per hour or per year is not written: the
+       * chat asked "Is $45,000 per hour or per year?" (`offer-pay-boxes.ts`). The form must have the boxes.
+       */
+      if (offerPayBoxesEnabled() && OFFER_LETTER_TEMPLATE_KEYS.has(card.templateKey ?? "") && Array.isArray(card.conversation)) {
+        const managerTurns = (await readingTurns(parseHistory(card.conversation))).filter((turn) => turn.role === "user").map((turn) => String(turn.content));
+        const pay = offerPayFromWords(managerTurns.join("\n"), managerTurns.at(-1) ?? "");
+        if (pay?.kind === "stated" && !offerPayBoxRefusal(pay.key, pay.amount)) {
+          await applyStatedFacts(instanceId, { values: { [pay.key]: pay.amount }, checked: {} }, actor.id, OFFER_PAY_BOX_KEYS);
+        }
+      }
       /*
        * TERMINATION_STATED_TICKS_ENABLED (ported from the sibling app: Pau's P15 ruling "A", 10 Nov 2026): with no
        * verbal or written stated, a termination the manager STATED for this form in chat ("I need a term CA for …") is
