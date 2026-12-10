@@ -70,7 +70,9 @@ const ALLOW_LIST: readonly Allowed[] = [
     // Still one write per stated fact, at creation, onto the new form; only for a card that carries `fromAgentLoop`.
     // Changed on purpose (22 Nov 2026, round 2 U54): 5 → 6. The loop transfer card's New Location, written as the
     // manager's statement only after its quote is found in the chat and its words read again as one store.
-    count: 6,
+    // Changed on purpose (HR, 9 Dec 2026; OFFER_PAY_BOXES_ENABLED): 6 → 7. An offer letter's pay, in the box the manager's
+    // words name, written as their statement at creation.
+    count: 7,
     reason: "Create: the card's answers stated at creation, written once onto a new, empty form (design: create is step 6).",
   },
   {
