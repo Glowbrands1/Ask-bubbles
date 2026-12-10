@@ -66,6 +66,8 @@ const store: FakeStore = {
   // The Calendar (26 Nov 2026, migration 20261127001000): personal reminders and the Hub read's nonces.
   calendar_reminders: [],
   calendar_partner_nonces: [],
+  // HR's tracking spreadsheet (port of Ask Sunny, 10 Dec 2026, migration 20261210001000): find_past_forms adds a person's lines for HR.
+  hr_tracking_records: [],
 } as unknown as FakeStore;
 
 // Production builds with it (NEXT_PUBLIC_, read once when the role table loads): an Assistant Manager may create forms.

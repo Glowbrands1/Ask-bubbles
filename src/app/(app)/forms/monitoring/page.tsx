@@ -31,6 +31,8 @@ import { fetchSiblingHrQueue, type SiblingHrQueue } from "@/lib/partner/sibling-
 import { mayReadHrDecision, needsHrDecision } from "@/lib/forms/hr-approval-rules";
 import { hrQueueSummary, listHrApproved, listHrQueue, listMyFormsWithHr, type HrApprovedRow, type HrQueueRow, type MyHrFormRow } from "@/lib/forms/hr-approval";
 import { ACTIVE_BRAND } from "@/lib/brand";
+import { HrTrackingUpload, type HrTrackingUploadStatus } from "@/features/forms/hr-tracking-upload";
+import { hrTrackingStatus } from "@/lib/forms/hr-tracking-import";
 import { supabaseSecretKeyConfigured } from "@/lib/config/server-env";
 import { privateAwareLimit, privateCreatorsActive } from "@/lib/forms/private-creators";
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
@@ -158,6 +160,14 @@ export default async function FormMonitoringPage({
     }
   }
 
+  /*
+   * HR'S TRACKING SPREADSHEET (port of Ask Sunny, 10 Dec 2026): HR and administrators upload the latest file here, and
+   * the AI reads its rows (`hr-tracking-import.ts`, `hr-tracking-read.ts`). Shown on the forms list and HR's Pending
+   * tab; a failed status read shows the panel as not uploaded rather than hiding it.
+   */
+  const hrTrackingOffered = connected && access !== null && mayUseEmployeeFormSearch(access.actor) && access.actor.verified === true && !siblingView && !approvedView && !employeeQuery;
+  const hrTracking: HrTrackingUploadStatus | null = hrTrackingOffered ? await hrTrackingStatus().catch(() => null) : null;
+
   if (connected && access && !noStore && !employeeQuery) {
     try {
       /*
@@ -269,6 +279,7 @@ export default async function FormMonitoringPage({
           </Notice>
         ) : null}
         {!hrView ? <MyFormsWithHr rows={myWithHr} /> : null}
+        {hrTrackingOffered ? <HrTrackingUpload status={hrTracking} assistantName={ACTIVE_BRAND.assistantName} /> : null}
 
         {approvedView ? (
           <HrApprovedList
