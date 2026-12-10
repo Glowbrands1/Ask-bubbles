@@ -66,6 +66,8 @@ const store: FakeStore = {
   // The Calendar (26 Nov 2026, migration 20261127001000): personal reminders and the Hub read's nonces.
   calendar_reminders: [],
   calendar_partner_nonces: [],
+  // HR's tracking spreadsheet (port of Ask Sunny, 10 Dec 2026, migration 20261210001000): find_past_forms adds a person's lines for HR.
+  hr_tracking_records: [],
 } as unknown as FakeStore;
 
 // Production builds with it (NEXT_PUBLIC_, read once when the role table loads): an Assistant Manager may create forms.
@@ -886,7 +888,8 @@ function joinOverview() {
     const version = store.form_template_versions.find((entry) => entry.id === row.template_version_id);
     // A row a case puts on file directly (no template in the store) keeps the form it names.
     if (!template && row.template_name) continue;
-    Object.assign(row, { template_key: template?.key, template_name: template?.name, layout_family: template?.layout_family, template_version: version?.version });
+    // required_permission: the overview carries the template's permission (migration 20261123002000); it says which forms are coaching forms.
+    Object.assign(row, { template_key: template?.key, template_name: template?.name, layout_family: template?.layout_family, template_version: version?.version, required_permission: template?.required_permission });
   }
   /* The overview's employee_name_folded, as migration 20261120002000 defines it (lower(unaccent(employee_name))). */
   for (const row of store.form_instances ?? []) {

@@ -41,7 +41,8 @@ import {
 } from "./prior-actions";
 import { applyRequiredClosings } from "./required-closing";
 import { offeredOffenseKeys } from "./offense-keys";
-import { allFieldsRequiredEnabled, exitAllFieldsRequiredEnabled, caSalesPolicyEnabled, requiredFieldsAtFinalizeEnabled, revisionArchivedNotOpenEnabled } from "@/lib/config/chat-quality-flags";
+import { allFieldsRequiredEnabled, exitAllFieldsRequiredEnabled, caSalesPolicyEnabled, followUpDateRequiredEnabled, requiredFieldsAtFinalizeEnabled, revisionArchivedNotOpenEnabled } from "@/lib/config/chat-quality-flags";
+import { missingFollowUpDate } from "./follow-up-required";
 import {
   exitSubmissionProblems,
   isNoticeDateField,
@@ -58,6 +59,7 @@ import { getCurrentVersion, getVersion, type TemplateVersionRow } from "./reposi
 import { HELD_FOR_HR, asHrApprovalState, heldForHr, withoutHeldForHr, type HrApprovalState } from "./hr-approval-rules";
 import { editableDraftNow, inHrEditScope } from "./hr-edit-scope";
 import { hrHoldLive, releaseStaleHold } from "./hr-approval-approvers";
+import { COACHING_PERMISSION } from "./hr-coaching-hidden";
 
 /** The form's own Date line — the same day as `form_instances.form_date`. */
 const FORM_DATE_KEY = "form_date";
@@ -121,6 +123,11 @@ export interface InstanceRow {
    * 20261127003000). Null: the creator, as before. See `follow-up-owner.ts`.
    */
   followUpOwner?: string | null;
+  /**
+   * The template's `required_permission`, as `form_instance_overview` carries it (migration 20261123002000). Says
+   * which forms are coaching forms (`hr-coaching-hidden.ts`). Absent on a row built without it.
+   */
+  requiredPermission?: string | null;
 }
 
 export interface InstanceValueRow {
@@ -171,6 +178,7 @@ function mapInstance(row: Record<string, unknown>): InstanceRow {
     hrApprovalRequestedBy: (row.hr_approval_requested_by as string | null | undefined) ?? null,
     hrApprovalSenders: Array.isArray(row.hr_approval_senders) ? (row.hr_approval_senders as unknown[]).map(String) : [],
     followUpOwner: typeof row.follow_up_owner === "string" && row.follow_up_owner.length > 0 ? row.follow_up_owner : null,
+    requiredPermission: typeof row.required_permission === "string" && row.required_permission.length > 0 ? row.required_permission : null,
   };
 }
 
@@ -266,6 +274,13 @@ export interface InstanceListFilter {
    * as it is, so an unrestricted reader stays unrestricted otherwise.
    */
   hideAwaitingHrExceptCreatedBy?: string;
+  /**
+   * HR'S LISTS LEAVE OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026; `hr-coaching-hidden.ts`): leave out every
+   * coaching form except those this account created or owns the follow-up of. Set only for the Forms Register's list,
+   * for an HR approver who is not an administrator, while FORMS_HR_COACHING_HIDDEN_ENABLED is on. Never set for a
+   * search by employee or for the AI's readers.
+   */
+  hideCoachingExceptFor?: string;
 }
 
 export async function listInstances(
@@ -285,6 +300,9 @@ export async function listInstances(
   const hideAwaitingHrRaw = filter?.hideAwaitingHrExceptCreatedBy;
   if (hideAwaitingHrRaw !== undefined && !/^[A-Za-z0-9:_-]{1,120}$/.test(hideAwaitingHrRaw)) return [];
   const hideAwaitingHrFor = hideAwaitingHrRaw;
+  const hideCoachingRaw = filter?.hideCoachingExceptFor;
+  if (hideCoachingRaw !== undefined && !/^[A-Za-z0-9:_-]{1,120}$/.test(hideCoachingRaw)) return [];
+  const hideCoachingFor = hideCoachingRaw;
 
   /*
    * Port from the sibling app's #1171 (QA's f072, 20 Nov 2026): "lucia ramirez" never found a form stored as "Lucía
@@ -308,6 +326,11 @@ export async function listInstances(
     if (hideAwaitingHrFor) {
       query = query.or(
         `hr_approval_state.is.null,hr_approval_state.eq.approved,created_by.eq."${hideAwaitingHrFor}",hr_approval_senders.cs.{"${hideAwaitingHrFor}"}`,
+      );
+    }
+    if (hideCoachingFor) {
+      query = query.or(
+        `required_permission.is.null,required_permission.neq.${COACHING_PERMISSION},created_by.eq."${hideCoachingFor}",follow_up_owner.eq."${hideCoachingFor}"`,
       );
     }
     // No archived shelf (Pau, 23 Nov 2026): a form is Draft or Finalized, and every one is listed.
@@ -1261,6 +1284,11 @@ export interface FinalizeOptions {
    * written: the box is never called empty unlooked.
    */
   readonly reader?: FormsActor;
+  /**
+   * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): the follow-up date this Finalize (or send for approval) would save.
+   * Absent: not checked (HR's approval keeps the date the manager sent).
+   */
+  readonly followUpDate?: string | null;
 }
 
 /**
@@ -1269,6 +1297,25 @@ export interface FinalizeOptions {
  * what Finalize would have asked of it, while the manager can still fix it.
  */
 export function finalizePreflight(before: LoadedInstance, options: FinalizeOptions = {}): { unverified: string[] } {
+  /*
+   * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026: "the manager submitting either the corrective action or the exit form
+   * they should always be the one to put in the follow-up date"): a Corrective Action, exit form or offer letter with no
+   * follow-up date is refused like a blank required field, before the policy acknowledgement, and in the same refusal
+   * as any blank field. See `follow-up-required.ts`.
+   */
+  const followUpMissing =
+    followUpDateRequiredEnabled() && options.followUpDate !== undefined ? missingFollowUpDate(before.instance, options.followUpDate) : null;
+  if (followUpMissing) {
+    try {
+      finalizePreflight(before, { ...options, followUpDate: undefined });
+    } catch (error) {
+      if (error instanceof RequiredFieldsBlankError) {
+        throw new RequiredFieldsBlankError([...error.fields, followUpMissing.field], `${error.message} ${followUpMissing.message}`);
+      }
+      if (!(error instanceof UnverifiedPolicyError)) throw error;
+    }
+    throw new RequiredFieldsBlankError([followUpMissing.field], followUpMissing.message);
+  }
   // A required field left blank is refused while the record is still a draft the manager can fix.
   /*
    * ALL_FIELDS_REQUIRED_ENABLED (Pau, 25 Nov 2026): every field the creator fills, not only the ones a version marks
@@ -1380,7 +1427,8 @@ export async function finalizeInstance(
     throw new HeldForHrError();
   }
   const checked = options.fromHrApproval === true ? before : await fillNoPriorActionsFound(before, actor, options.reader ?? null);
-  const { unverified } = finalizePreflight(checked, options);
+  // The follow-up date is checked on the manager's Finalize; HR's approval keeps the one sent with the form.
+  const { unverified } = finalizePreflight(checked, options.fromHrApproval === true ? options : { ...options, followUpDate });
 
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
