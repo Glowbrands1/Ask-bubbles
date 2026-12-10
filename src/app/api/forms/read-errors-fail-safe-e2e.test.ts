@@ -213,7 +213,9 @@ async function fillAllButPriorActions(id: string) {
 
 const priorActionsOf = async (id: string) => (await loadInstance(id))!.values.find((row) => row.fieldKey === PRIOR_ACTIONS_KEY)?.value ?? "";
 const managerActor = { id: PEOPLE.manager.subject, role: "location_manager", verified: true, scope: STORE, visibility: STORE, hrApprover: false } as never;
-const FINALIZE = { action: "finalize", acknowledgeUnverifiedPolicy: true };
+// Changed on purpose (10 Dec 2026): FOLLOW_UP_DATE_REQUIRED_ENABLED is on in production-flags.json, so the manager
+// enters a follow-up date before Finalize, as HR asked (9 Dec 2026); the date is the form's own day, which HR allows.
+const FINALIZE = { action: "finalize", followUpDate: "2026-11-25", acknowledgeUnverifiedPolicy: true };
 
 beforeEach(async () => {
   for (const key of Object.keys(store) as (keyof FakeStore)[]) store[key] = [];
