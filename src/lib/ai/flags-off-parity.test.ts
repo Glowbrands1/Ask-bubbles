@@ -412,7 +412,13 @@ const ALLOWED_UI = [
    * filter menu gains the close-on-pick it needs. Admin pages only; no chat or form behaviour changes.
    */
   "src/features/admin/analytics/feedback-queue.tsx",
-  "src/features/reports/filter-menu.tsx",
+  "src/features/reports/filter-menu.tsx",  /*
+   * HR'S TRACKING SPREADSHEET (the owner, 9 Dec 2026, both apps: "is there a way we can sync the spreadsheet to the web
+   * apps so when coleen updates it, sunny or b ubble can reference to it"): an upload panel on the Forms Register,
+   * rendered only for an HR approver or administrator with a verified account. It replaces the imported rows the AI
+   * reads; no chat or form behaviour changes.
+   */
+  "src/features/forms/hr-tracking-upload.tsx",
 ];
 
 /*
