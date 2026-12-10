@@ -17,7 +17,7 @@ import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/mod
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
 import { openFormsInChatEnabled } from "@/lib/config/chat-quality-flags";
-import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
+import { blankTemplatePreviewEnabled, chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
 import { held } from "../held-promise";
 import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
 import { countModelCalls } from "../model-call-scope";
@@ -490,7 +490,8 @@ export function agentLoopTools(config: AppConfig = appConfig()) {
   const planSteps = statedPlanStepsEnabled();
   const formsGuide = formsGuideEnabled();
   const terminationLetter = terminationIntakeEnabled();
-  const key = `${planSteps}|${formsGuide}|${terminationLetter}`;
+  /* BLANK_TEMPLATE_PREVIEW_ENABLED changes read_forms_guide's spec (its blank input), so it is part of the key. */
+  const key = `${planSteps}|${formsGuide}|${terminationLetter}|${blankTemplatePreviewEnabled()}`;
   let byFlag = toolsBuilt.get(config);
   if (!byFlag) {
     byFlag = new Map();

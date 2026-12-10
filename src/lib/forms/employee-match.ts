@@ -40,6 +40,11 @@ export interface RosterEmployee {
   readonly preferredFirstName?: string | null;
   /** Ask Bubbles location ids (`loc-NNNN`) the employee is actively assigned to. */
   readonly locationIds: readonly string[];
+  /**
+   * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED: Woven places this person at no store (their primary location was reviewed as
+   * a non-store location, such as a corporate office). Set only with the flag on (`employee-roster.ts`); absent, as before.
+   */
+  readonly nonLocation?: true;
   /** Woven's position for the employee, exactly as Woven names it. Never edited here. */
   readonly positionName?: string | null;
   /** Woven's employment status: `active`, `terminated` or `unknown`. */

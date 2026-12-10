@@ -120,6 +120,7 @@ export const NOV4_EDIT_TOOL_CASES: readonly ReplayCase[] = [
         expect(t.values(id).observation ?? "", "the first name was dropped").toMatch(/\bMarnie Quill\b/);
         // Changed on purpose (12 Nov 2026, Gate-Sunny-2's finding on the sibling app): with STEP_B_REPLY_KEEPS_LINES on, a field
         // written on several lines is quoted line by line ("Changed Observation of Offense to:\n> …").
+        // Pau, 10 Dec 2026 (port from the sibling app): "Changed … to …" with FORM_EDIT_NOOP_GUARD_ENABLED on or off.
         expect(reply.content).toMatch(/^Changed Observation of Offense to(?: "|:\n> )/);
         expect(reply.content, "the tool's text was shown").not.toContain("I added that");
         // One model call: the main one; no revision, no draft.
