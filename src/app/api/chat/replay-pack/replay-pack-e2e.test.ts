@@ -66,6 +66,8 @@ const store: FakeStore = {
   // The Calendar (26 Nov 2026, migration 20261127001000): personal reminders and the Hub read's nonces.
   calendar_reminders: [],
   calendar_partner_nonces: [],
+  // HR's tracking spreadsheet (port of Ask Sunny, 10 Dec 2026, migration 20261210001000): find_past_forms adds a person's lines for HR.
+  hr_tracking_records: [],
 } as unknown as FakeStore;
 
 // Production builds with it (NEXT_PUBLIC_, read once when the role table loads): an Assistant Manager may create forms.
@@ -126,6 +128,11 @@ const state = vi.hoisted(() => ({
   lastAttachments: [] as unknown[],
   /** The REPORT DATA and the system prompt the answering model was last given (`lastReportData`, `lastSystem`). */
   lastReportData: "",
+  /**
+   * `t.googleReviewsMonthsOnFile(data)` (10 Dec 2026): the Google Reviews page's day, its month-by-month figures and the
+   * reviews Google removed, this case only (null: the fixed figures of 18 Nov below, and no removed review).
+   */
+  reviewsMonths: null as null | import("./cases").GoogleReviewsMonthsOnFile,
   lastSystem: "",
   directory: [] as unknown[],
 }));
@@ -575,7 +582,7 @@ vi.mock("@/lib/google-reviews/views", async (importOriginal) => {
   return {
     ...actual,
     readGoalData: async () => ({
-      context: goalContext("2026-11-18"),
+      context: goalContext(state.reviewsMonths?.today ?? "2026-11-18"),
       rows: APPROVED_GOOGLE_STORES.map((entry) => ({
         storeCode: entry.code,
         displayName: entry.displayName,
@@ -596,9 +603,38 @@ vi.mock("@/lib/google-reviews/views", async (importOriginal) => {
       { start: "2026-11-16", reviewCount: 2, qualifyingCount: 2, averageRating: 5 },
     ],
     readReviewPage: async () => ({ total: 0, rows: [], page: 1, pageSize: 20 }),
+    /*
+     * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (10 Dec 2026): the case's removed reviews (none unless it gives them).
+     * Only the database read is replaced: the flag check, the counting rule and the wiring are the app's.
+     */
+    readRemovedReviews: async () => [...(state.reviewsMonths?.removed ?? [])],
     /* L3, L6 and YTD (19 Nov 2026): every store counted 2 qualifying reviews in each full month this year, 1 so far in Nov. */
-    readMonthlyProgress: async () => {
+    readMonthlyProgress: async (...args: Parameters<typeof actual.readMonthlyProgress>) => {
       const { monthlyProgress, progressMonths } = await import("@/lib/google-reviews/monthly-progress");
+      const onFile = state.reviewsMonths;
+      if (onFile) {
+        // The case's own figures (`t.googleReviewsMonthsOnFile`), with whatever removed reviews the app read for them.
+        return monthlyProgress(
+          progressMonths(onFile.today).map((month) => ({
+            month,
+            rows: APPROVED_GOOGLE_STORES.map((entry) => ({
+              storeCode: entry.code,
+              displayName: entry.displayName,
+              monthlyTarget: 10,
+              baselineReviewId: `baseline-${entry.code}`,
+              baselineReviewTime: "2025-12-01T06:00:00.000Z",
+              countFrom: null,
+              qualifyingThisWeek: 0,
+              qualifyingLastWeek: 0,
+              qualifyingMonthToDate: onFile.months[entry.code]?.[month] ?? 0,
+              historical: 0,
+            })),
+          })),
+          onFile.today,
+          undefined,
+          args[2],
+        );
+      }
       const today = "2026-11-18";
       return monthlyProgress(
         progressMonths(today).map((month) => ({
@@ -886,7 +922,8 @@ function joinOverview() {
     const version = store.form_template_versions.find((entry) => entry.id === row.template_version_id);
     // A row a case puts on file directly (no template in the store) keeps the form it names.
     if (!template && row.template_name) continue;
-    Object.assign(row, { template_key: template?.key, template_name: template?.name, layout_family: template?.layout_family, template_version: version?.version });
+    // required_permission: the overview carries the template's permission (migration 20261123002000); it says which forms are coaching forms.
+    Object.assign(row, { template_key: template?.key, template_name: template?.name, layout_family: template?.layout_family, template_version: version?.version, required_permission: template?.required_permission });
   }
   /* The overview's employee_name_folded, as migration 20261120002000 defines it (lower(unaccent(employee_name))). */
   for (const row of store.form_instances ?? []) {
@@ -907,6 +944,7 @@ beforeEach(async () => {
   state.lastFormRecords = "";
   state.lastAttachments = [];
   state.lastReportData = "";
+  state.reviewsMonths = null;
   state.lastSystem = "";
   fullManual.document = null;
   state.remapObservation = null;
@@ -1147,6 +1185,9 @@ function context(): ReplayContext {
     lastFormRecords: () => state.lastFormRecords,
     lastAttachments: () => state.lastAttachments,
     lastReportData: () => state.lastReportData,
+    googleReviewsMonthsOnFile: (data) => {
+      state.reviewsMonths = data;
+    },
     lastSystem: () => state.lastSystem,
     draftPrompts: () => [...draftAsked],
     revisionPrompts: () =>

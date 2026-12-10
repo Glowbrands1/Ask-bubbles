@@ -1,4 +1,5 @@
 import "server-only";
+import { OFFER_PAY_BOX_KEYS } from "./offer-pay-boxes";
 
 import type { AskResponse } from "@/lib/ai/types";
 import { payrollAmounts } from "@/lib/ai/intent-slots";
@@ -891,6 +892,18 @@ export async function statedFieldsWrite(instanceId: string, values: Record<strin
   } catch {
     return { saved: [], rejected: keys.map((key) => ({ key, reason: "not_draft" })) };
   }
+}
+
+/**
+ * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): an offer letter's pay, in the box the manager's words named (the agent
+ * loop's edit_form has checked the amount and the unit against their words, `routeOfferPay`), saved as the manager's own
+ * edit via chat, as the form page saves their typing. Only the two pay boxes; the save refuses anything but an amount.
+ */
+export async function offerPayWrite(instanceId: string, values: Record<string, string>, actorId: string): Promise<{ rejected: { key: string; reason: string }[] }> {
+  const pay = Object.fromEntries(Object.entries(values).filter(([key]) => OFFER_PAY_BOX_KEYS.has(key)));
+  if (Object.keys(pay).length === 0) return { rejected: [] };
+  const result = await saveInstanceValues(instanceId, { values: pay, checked: {} }, actorId, { via: "chat" });
+  return { rejected: result.rejected.filter((row) => OFFER_PAY_BOX_KEYS.has(row.key)) };
 }
 
 /**

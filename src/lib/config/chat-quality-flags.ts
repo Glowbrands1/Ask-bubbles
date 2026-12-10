@@ -1673,6 +1673,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "MADE_ABOUT_EMPTY_PATCH_ANSWERS_SAVED_ENABLED",
   // ADD_ALREADY_ON_FORM_SAYS_SO (default off; QA's live 17u test, item 5, 13 Nov 2026): in the list, as every chat flag.
   "ADD_ALREADY_ON_FORM_SAYS_SO_ENABLED",
+  // GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES (port from the sibling app, 10 Dec 2026; default off; same flag in both apps).
+  "GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED",
 ] as const;
 
 /**
@@ -6539,4 +6541,30 @@ export function separatedCardKeepsDateEnabled(): boolean {
  */
 export function signedDayNotFormDateEnabled(): boolean {
   return envFlag("SIGNED_DAY_NOT_FORM_DATE_ENABLED");
+}
+
+/**
+ * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR meeting, 9 Dec 2026; port from the sibling app; default off; same flag in both apps): HR:
+ * "the manager submitting either the corrective action or the exit form they should always be the one to put in the
+ * follow-up date." On: the agent loop sets no automatic follow-up date (today: the form date plus seven days) on any form
+ * it creates (a date the manager stated still wins); a Corrective Action, exit form or offer letter card with no date
+ * asks for one ("Follow-up date: not set — enter <first name>'s next scheduled shift."; an offer letter: "usually within 3
+ * days"); Finalize and "Finalize and send for approval" refuse those forms without one; and the form's follow-up date
+ * control says it is required. See `lib/forms/follow-up-required.ts`. Off, as before.
+ */
+export function followUpDateRequiredEnabled(): boolean {
+  return envFlag("FOLLOW_UP_DATE_REQUIRED_ENABLED");
+}
+
+/**
+ * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (port from the sibling app, 10 Dec 2026; default off; same flag in both
+ * apps). The report: a screenshot showed every location at 10+ November Google reviews, but several finished below the
+ * minimum. A month's figure leaves out reviews Google removed, so a removal found after the month closed lowered it with
+ * nothing on screen to say so. On: each closed month shown also says, per store, how many reviews counted in it Google
+ * removed after the month ended (the Month by month table, the leaderboard's single closed month, the chat block and
+ * read_reviews). The figures themselves are unchanged. See `lib/google-reviews/closed-month-changes.ts`. Off, nothing
+ * reads the removed reviews and every reader is as before.
+ */
+export function googleReviewsClosedMonthChangesEnabled(): boolean {
+  return envFlag("GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED");
 }

@@ -29,7 +29,7 @@ import {
 } from "./responsibility";
 import { selectStatedFacts } from "./employment-change";
 import { withPayrollDeductAmountField } from "./payroll-deduct-amount";
-import { OFFER_LETTER_TEMPLATE_KEYS, offerRequesterSignoff } from "./offer-letter-library";
+import { OFFER_LETTER_TEMPLATE_KEYS, offerPayQuestion, offerRequesterSignoff, withOfferPayLine } from "./offer-letter-library";
 import { refreshedActionPlan } from "./ca-action-plan";
 import { needsFollowUp } from "./follow-up";
 import {
@@ -41,7 +41,8 @@ import {
 } from "./prior-actions";
 import { applyRequiredClosings } from "./required-closing";
 import { offeredOffenseKeys } from "./offense-keys";
-import { allFieldsRequiredEnabled, exitAllFieldsRequiredEnabled, caSalesPolicyEnabled, requiredFieldsAtFinalizeEnabled, revisionArchivedNotOpenEnabled } from "@/lib/config/chat-quality-flags";
+import { allFieldsRequiredEnabled, exitAllFieldsRequiredEnabled, caSalesPolicyEnabled, followUpDateRequiredEnabled, requiredFieldsAtFinalizeEnabled, revisionArchivedNotOpenEnabled } from "@/lib/config/chat-quality-flags";
+import { missingFollowUpDate } from "./follow-up-required";
 import {
   exitSubmissionProblems,
   isNoticeDateField,
@@ -53,11 +54,13 @@ import {
   PERMANENT_ADDRESS_INCOMPLETE_MESSAGE,
 } from "./exit-submission-rules";
 import { blankBeforeSubmission, blankBeforeSubmissionMessage, blankRequiredFields, requiredFieldsMessage } from "./required-fields";
+import { OFFER_PAY_BOX_KEYS, offerPayBoxRefusal, offerPaySubmissionIssue, withOfferPayBoxes } from "./offer-pay-boxes";
 import { isIsoCalendarDate } from "./form-date-answer";
 import { getCurrentVersion, getVersion, type TemplateVersionRow } from "./repository";
 import { HELD_FOR_HR, asHrApprovalState, heldForHr, withoutHeldForHr, type HrApprovalState } from "./hr-approval-rules";
 import { editableDraftNow, inHrEditScope } from "./hr-edit-scope";
 import { hrHoldLive, releaseStaleHold } from "./hr-approval-approvers";
+import { COACHING_PERMISSION } from "./hr-coaching-hidden";
 
 /** The form's own Date line — the same day as `form_instances.form_date`. */
 const FORM_DATE_KEY = "form_date";
@@ -121,6 +124,11 @@ export interface InstanceRow {
    * 20261127003000). Null: the creator, as before. See `follow-up-owner.ts`.
    */
   followUpOwner?: string | null;
+  /**
+   * The template's `required_permission`, as `form_instance_overview` carries it (migration 20261123002000). Says
+   * which forms are coaching forms (`hr-coaching-hidden.ts`). Absent on a row built without it.
+   */
+  requiredPermission?: string | null;
 }
 
 export interface InstanceValueRow {
@@ -171,6 +179,7 @@ function mapInstance(row: Record<string, unknown>): InstanceRow {
     hrApprovalRequestedBy: (row.hr_approval_requested_by as string | null | undefined) ?? null,
     hrApprovalSenders: Array.isArray(row.hr_approval_senders) ? (row.hr_approval_senders as unknown[]).map(String) : [],
     followUpOwner: typeof row.follow_up_owner === "string" && row.follow_up_owner.length > 0 ? row.follow_up_owner : null,
+    requiredPermission: typeof row.required_permission === "string" && row.required_permission.length > 0 ? row.required_permission : null,
   };
 }
 
@@ -266,6 +275,13 @@ export interface InstanceListFilter {
    * as it is, so an unrestricted reader stays unrestricted otherwise.
    */
   hideAwaitingHrExceptCreatedBy?: string;
+  /**
+   * HR'S LISTS LEAVE OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026; `hr-coaching-hidden.ts`): leave out every
+   * coaching form except those this account created or owns the follow-up of. Set only for the Forms Register's list,
+   * for an HR approver who is not an administrator, while FORMS_HR_COACHING_HIDDEN_ENABLED is on. Never set for a
+   * search by employee or for the AI's readers.
+   */
+  hideCoachingExceptFor?: string;
 }
 
 export async function listInstances(
@@ -285,6 +301,9 @@ export async function listInstances(
   const hideAwaitingHrRaw = filter?.hideAwaitingHrExceptCreatedBy;
   if (hideAwaitingHrRaw !== undefined && !/^[A-Za-z0-9:_-]{1,120}$/.test(hideAwaitingHrRaw)) return [];
   const hideAwaitingHrFor = hideAwaitingHrRaw;
+  const hideCoachingRaw = filter?.hideCoachingExceptFor;
+  if (hideCoachingRaw !== undefined && !/^[A-Za-z0-9:_-]{1,120}$/.test(hideCoachingRaw)) return [];
+  const hideCoachingFor = hideCoachingRaw;
 
   /*
    * Port from the sibling app's #1171 (QA's f072, 20 Nov 2026): "lucia ramirez" never found a form stored as "Lucía
@@ -308,6 +327,11 @@ export async function listInstances(
     if (hideAwaitingHrFor) {
       query = query.or(
         `hr_approval_state.is.null,hr_approval_state.eq.approved,created_by.eq."${hideAwaitingHrFor}",hr_approval_senders.cs.{"${hideAwaitingHrFor}"}`,
+      );
+    }
+    if (hideCoachingFor) {
+      query = query.or(
+        `required_permission.is.null,required_permission.neq.${COACHING_PERMISSION},created_by.eq."${hideCoachingFor}",follow_up_owner.eq."${hideCoachingFor}"`,
       );
     }
     // No archived shelf (Pau, 23 Nov 2026): a form is Draft or Finalized, and every one is listed.
@@ -444,7 +468,8 @@ export async function loadInstance(id: string): Promise<LoadedInstance | null> {
 
   return {
     instance,
-    version: { ...version, document: withPayrollDeductAmountField(version.document) },
+    // OFFER_PAY_BOXES_ENABLED: an offer letter's pay line is loaded as two amount boxes (`offer-pay-boxes.ts`).
+    version: { ...version, document: withOfferPayBoxes(withPayrollDeductAmountField(version.document)) },
     values: mapped,
     events: (events.data ?? []).map((event) => ({
       kind: String(event.kind),
@@ -731,6 +756,17 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
   return loaded.instance;
 }
 
+/*
+ * HR (8 Dec 2026): an offer letter's pay the chat wrote that reads neither hourly nor yearly ("42000" on the hourly
+ * letter) is not saved; it goes back as refused with the question, so the reply asks the manager instead of guessing.
+ */
+function holdUnclearOfferPay(document: ReturnType<typeof parseFormDocument>, result: { values: Record<string, string>; rejected: { key: string; reason: string }[] }): void {
+  const ask = offerPayQuestion(document, result.values);
+  if (!ask) return;
+  delete result.values.pay_line;
+  result.rejected.push({ key: "pay_line", reason: `The pay does not say per hour or per year. Ask the manager exactly: "${ask}" Do not guess.` });
+}
+
 async function writeValues(
   instanceId: string,
   accepted: DraftValues,
@@ -942,6 +978,16 @@ export async function saveInstanceValues(
     }
   }
   /*
+   * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): an offer letter's pay box takes an amount. Anything else, or an amount in
+   * the wrong box ($45,000 per hour), is refused with the reason and never printed. See `offer-pay-boxes.ts`.
+   */
+  for (const key of OFFER_PAY_BOX_KEYS) {
+    const refusal = key in result.values ? offerPayBoxRefusal(key, result.values[key]) : null;
+    if (!refusal) continue;
+    delete result.values[key];
+    result.rejected.push({ key, reason: refusal });
+  }
+  /*
    * A NOTICE DATE TYPED WHILE "SUBMITTED & FULFILLED NOTICE" IS UNTICKED IS REFUSED, and said so (Pau, 25 Nov 2026).
    * The box as it will stand after this save: what was sent, else what is stored.
    */
@@ -963,7 +1009,7 @@ export async function saveInstanceValues(
    * Deleting it in the textarea, or typing after it, does not take it off the
    * record — see `required-closing.ts`. Nothing else they typed is changed.
    */
-  const values = applyRequiredClosings(document, loaded.instance.variantKey, result.values);
+  const values = withOfferPayLine(document, applyRequiredClosings(document, loaded.instance.variantKey, result.values));
   /*
    * ONLY WHAT THE MANAGER CHANGED IS REWRITTEN AS THEIRS.
    *
@@ -1078,6 +1124,7 @@ export async function applyAssistantDraft(
    * trail instead of the record simply never mentioning it.
    */
   const fields = fieldsForVariant(document, loaded.instance.variantKey);
+  holdUnclearOfferPay(document, result);
   const refused = refuseUnverifiedPolicyValues(fields, result.values, provenance);
   /*
    * THE VERSION'S REQUIRED CLOSINGS, AT THE WRITE — after every guard, which
@@ -1087,7 +1134,7 @@ export async function applyAssistantDraft(
    */
   const guarded = {
     ...refused,
-    values: applyRequiredClosings(document, loaded.instance.variantKey, refused.values),
+    values: withOfferPayLine(document, applyRequiredClosings(document, loaded.instance.variantKey, refused.values)),
   };
 
   await writeValues(
@@ -1139,11 +1186,12 @@ export async function applyAssistantRevision(
   const document = parseFormDocument(loaded.version.document);
   const result = enforceResponsibilities(document, loaded.instance.variantKey, draft);
   const fields = fieldsForVariant(document, loaded.instance.variantKey);
+  holdUnclearOfferPay(document, result);
   const refused = refuseUnverifiedPolicyValues(fields, result.values, {});
   // A redraft keeps the version's required closings, exactly as a first draft does.
   const guarded = {
     ...refused,
-    values: applyRequiredClosings(document, loaded.instance.variantKey, refused.values),
+    values: withOfferPayLine(document, applyRequiredClosings(document, loaded.instance.variantKey, refused.values)),
   };
 
   const writable = new Set([
@@ -1248,6 +1296,11 @@ export interface FinalizeOptions {
    * written: the box is never called empty unlooked.
    */
   readonly reader?: FormsActor;
+  /**
+   * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): the follow-up date this Finalize (or send for approval) would save.
+   * Absent: not checked (HR's approval keeps the date the manager sent).
+   */
+  readonly followUpDate?: string | null;
 }
 
 /**
@@ -1256,6 +1309,25 @@ export interface FinalizeOptions {
  * what Finalize would have asked of it, while the manager can still fix it.
  */
 export function finalizePreflight(before: LoadedInstance, options: FinalizeOptions = {}): { unverified: string[] } {
+  /*
+   * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026: "the manager submitting either the corrective action or the exit form
+   * they should always be the one to put in the follow-up date"): a Corrective Action, exit form or offer letter with no
+   * follow-up date is refused like a blank required field, before the policy acknowledgement, and in the same refusal
+   * as any blank field. See `follow-up-required.ts`.
+   */
+  const followUpMissing =
+    followUpDateRequiredEnabled() && options.followUpDate !== undefined ? missingFollowUpDate(before.instance, options.followUpDate) : null;
+  if (followUpMissing) {
+    try {
+      finalizePreflight(before, { ...options, followUpDate: undefined });
+    } catch (error) {
+      if (error instanceof RequiredFieldsBlankError) {
+        throw new RequiredFieldsBlankError([...error.fields, followUpMissing.field], `${error.message} ${followUpMissing.message}`);
+      }
+      if (!(error instanceof UnverifiedPolicyError)) throw error;
+    }
+    throw new RequiredFieldsBlankError([followUpMissing.field], followUpMissing.message);
+  }
   // A required field left blank is refused while the record is still a draft the manager can fix.
   /*
    * ALL_FIELDS_REQUIRED_ENABLED (Pau, 25 Nov 2026): every field the creator fills, not only the ones a version marks
@@ -1284,6 +1356,9 @@ export function finalizePreflight(before: LoadedInstance, options: FinalizeOptio
     const incomplete = exitSubmissionProblems(document, before.instance.variantKey, before.values);
     if (incomplete.length > 0) throw new RequiredFieldsBlankError(incomplete, PERMANENT_ADDRESS_INCOMPLETE_MESSAGE);
   }
+  // An offer letter with the two pay boxes: exactly one, holding an amount (HR, 9 Dec 2026; `offer-pay-boxes.ts`).
+  const offerPay = offerPaySubmissionIssue(document, before.values);
+  if (offerPay) throw new RequiredFieldsBlankError(offerPay.fields, offerPay.message);
   const blankRequired = !requiredFieldsAtFinalizeEnabled() ? [] : blankRequiredFields(document, before.instance.variantKey, before.values);
   if (blankRequired.length > 0) throw new RequiredFieldsBlankError(blankRequired);
 
@@ -1367,7 +1442,8 @@ export async function finalizeInstance(
     throw new HeldForHrError();
   }
   const checked = options.fromHrApproval === true ? before : await fillNoPriorActionsFound(before, actor, options.reader ?? null);
-  const { unverified } = finalizePreflight(checked, options);
+  // The follow-up date is checked on the manager's Finalize; HR's approval keeps the one sent with the form.
+  const { unverified } = finalizePreflight(checked, options.fromHrApproval === true ? options : { ...options, followUpDate });
 
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
