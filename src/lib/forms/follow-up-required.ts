@@ -5,7 +5,7 @@ import { OFFER_LETTER_TEMPLATE_KEYS } from "./offer-letter-library";
  * THE MANAGER PUTS IN THE FOLLOW-UP DATE (HR meeting, 9 Dec 2026; FOLLOW_UP_DATE_REQUIRED_ENABLED)
  * ============================================================================
  *
- * Port from Ask Sunny (mechanism only; the meeting covered both apps).
+ * Port from the sibling app (mechanism only; the meeting covered both apps).
  *
  * HR (Colene): "the manager submitting either the corrective action or the exit form they should always be the one to
  * put in the follow-up date. So it puts it on them to look at the schedule and assume that the follow-up date will be

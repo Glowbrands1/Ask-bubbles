@@ -7,7 +7,7 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopView } from "./loop-sta
 
 /**
  * ============================================================================
- * HR'S TRACKING SPREADSHEET REACHES THE MODEL, FOR HR ONLY (port of Ask Sunny, HR, 9 Dec 2026; CLAUDE.md §2 and §5)
+ * HR'S TRACKING SPREADSHEET REACHES THE MODEL, FOR HR ONLY (port of the sibling app, HR, 9 Dec 2026; CLAUDE.md §2 and §5)
  * ============================================================================
  *
  * HR, in the 9 Dec meeting: "If they're saying it should be a verbal, I look for that employee's name in my spreadsheet

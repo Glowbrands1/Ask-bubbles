@@ -17,7 +17,7 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView
  * manually put in the date?" HR: "Yeah, I think the managers need to look at the schedule, select that employee's next
  * shift, and, and use that as the follow-up date." Offer letters: "I would say 3 days."
  *
- * Port from Ask Sunny (same meeting, both apps). Through the real chat route, Create and the form's Finalize route, with
+ * Port from the sibling app (same meeting, both apps). Through the real chat route, Create and the form's Finalize route, with
  * production's flags and the loop on. Before the flag, Create set the form date + 7 days (`follow-up-default.ts`,
  * unchanged with the flag off). Every person is invented.
  */

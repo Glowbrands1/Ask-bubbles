@@ -163,7 +163,7 @@ export default async function FormMonitoringPage({
   }
 
   /*
-   * HR'S TRACKING SPREADSHEET (port of Ask Sunny, 10 Dec 2026): HR and administrators upload the latest file here, and
+   * HR'S TRACKING SPREADSHEET (port of the sibling app, 10 Dec 2026): HR and administrators upload the latest file here, and
    * the AI reads its rows (`hr-tracking-import.ts`, `hr-tracking-read.ts`). Shown on the forms list and HR's Pending
    * tab; a failed status read shows the panel as not uploaded rather than hiding it.
    */

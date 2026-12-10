@@ -4,10 +4,10 @@ import type { Role } from "@/types";
 
 /**
  * ============================================================================
- * COACHING FORMS ARE OUT OF HR'S LISTS (HR and Pau, meeting 9 Dec 2026; port of Ask Sunny)
+ * COACHING FORMS ARE OUT OF HR'S LISTS (HR and Pau, meeting 9 Dec 2026; port of the sibling app)
  * ============================================================================
  *
- * HR: "The other thing, coaching forms, when the managers go in and ask Sunny and Bubbles to create a coaching Can those
+ * HR: "The other thing, coaching forms, when the managers go in and ask [both apps] to create a coaching Can those
  * be like removed from my view since I don't have to track them and they don't need my approval?" Pau: "Yes,
  * definitely. … I'll remove any notifications regarding coaching forms."
  *

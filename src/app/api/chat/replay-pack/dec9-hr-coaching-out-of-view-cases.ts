@@ -9,10 +9,10 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopView } from "./loop-sta
 
 /**
  * ============================================================================
- * MANAGERS' COACHING FORMS ARE OUT OF HR'S FOLLOW-UP COUNTS, NOT OUT OF HR'S LOOKUP (port of Ask Sunny; HR, 9 Dec 2026)
+ * MANAGERS' COACHING FORMS ARE OUT OF HR'S FOLLOW-UP COUNTS, NOT OUT OF HR'S LOOKUP (port of the sibling app; HR, 9 Dec 2026)
  * ============================================================================
  *
- * HR, in the 9 Dec meeting: "The other thing, coaching forms, when the managers go in and ask Sunny and Bubbles to create
+ * HR, in the 9 Dec meeting: "The other thing, coaching forms, when the managers go in and ask [both apps] to create
  * a coaching Can those be like removed from my view since I don't have to track them and they don't need my approval?"
  * Pau: "Yes, definitely. … I'll remove any notifications regarding coaching forms."
  *

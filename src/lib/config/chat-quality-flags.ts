@@ -6502,7 +6502,7 @@ export function signedDayNotFormDateEnabled(): boolean {
 }
 
 /**
- * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR meeting, 9 Dec 2026; port from Ask Sunny; default off; same flag in both apps): HR:
+ * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR meeting, 9 Dec 2026; port from the sibling app; default off; same flag in both apps): HR:
  * "the manager submitting either the corrective action or the exit form they should always be the one to put in the
  * follow-up date." On: the agent loop sets no automatic follow-up date (today: the form date plus seven days) on any form
  * it creates (a date the manager stated still wins); a Corrective Action, exit form or offer letter card with no date
