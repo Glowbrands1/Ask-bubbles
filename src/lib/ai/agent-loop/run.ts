@@ -17,7 +17,7 @@ import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/mod
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
 import { openFormsInChatEnabled } from "@/lib/config/chat-quality-flags";
-import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
+import { blankTemplatePreviewEnabled, chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
 import { held } from "../held-promise";
 import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
 import { countModelCalls } from "../model-call-scope";
@@ -490,7 +490,8 @@ export function agentLoopTools(config: AppConfig = appConfig()) {
   const planSteps = statedPlanStepsEnabled();
   const formsGuide = formsGuideEnabled();
   const terminationLetter = terminationIntakeEnabled();
-  const key = `${planSteps}|${formsGuide}|${terminationLetter}`;
+  /* BLANK_TEMPLATE_PREVIEW_ENABLED changes read_forms_guide's spec (its blank input), so it is part of the key. */
+  const key = `${planSteps}|${formsGuide}|${terminationLetter}|${blankTemplatePreviewEnabled()}`;
   let byFlag = toolsBuilt.get(config);
   if (!byFlag) {
     byFlag = new Map();
@@ -619,7 +620,6 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLe
         payroll_deduct: { type: "string", enum: ["yes", "no"], description: "Only when the manager said whether payroll deduct applies." },
         payroll_amount: { type: "string", description: "The deduction amount the manager stated, digits." },
         prior_actions: { type: "string", description: "Earlier steps only as the manager stated them (\"verbal on 10/2\", \"coached last month\"); never from records on file." },
-        prior_actions_only_evidence: evidence("Optional. Only when this message says Prior actions are to be replaced by what it lists (\"remove all and only list <step>\", \"take off everything on file\"): their words saying so. Then prior_actions holds exactly the steps they want, and no form on file is added back."),
         topic: { type: "string", description: "Coaching card only: the coaching topic in a few of the manager's words (\"greeting guests at the door\"), never the request sentence or the person's name. With topic_evidence." },
         topic_evidence: evidence("With topic: the manager message of this request and its words that name the topic."),
         /* STATED_PLAN_STEPS_ENABLED (ported from the sibling app's f062): only with the flag on, so the tools are unchanged off. */
