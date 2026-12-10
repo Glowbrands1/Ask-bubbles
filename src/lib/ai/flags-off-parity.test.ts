@@ -334,6 +334,9 @@ const ALLOWED_UI = [
   // Ask Sunny 1d93d6c): the page frame and page titles take tighter gutters and a 22px title below 640px only. Every
   // class from `sm` up is unchanged, so desktop renders as before; no chat, form or AI behaviour changes.
   "src/components/ui/layout.tsx",
+  // THE FOLLOW-UP DATE IS THE MANAGER'S (HR meeting, 9 Dec 2026, both apps; port from Ask Sunny;
+  // FOLLOW_UP_DATE_REQUIRED_ENABLED): the card's follow-up date control says "(required)" with HR's guidance, and is
+  // outlined when Finalize refused it. Only when the server sends `followUpRequired`, i.e. with the flag on.
   "src/features/chat/inline-form.tsx",
   // The exit form's notice dates (Pau, 25 Nov 2026: "dates can NOT be entered into the Date that notice was given and
   // Date that notice was fulfilled fields UNLESS Submitted & Fulfilled Notice box is checked"; port from Ask Sunny): the

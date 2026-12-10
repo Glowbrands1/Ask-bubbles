@@ -201,7 +201,8 @@ export async function sendForHrApproval(
 
   // ALL_FIELDS_REQUIRED_ENABLED: a blank Corrective Action history box is written "N/A" before the checks.
   // Only once the forms on file were looked up and none found (audit, 29 Nov 2026): a failed read leaves it blank.
-  finalizePreflight(await fillNoPriorActionsFound(before, actor.id, actor), options);
+  // FOLLOW_UP_DATE_REQUIRED_ENABLED: the follow-up date sent with the form is checked as Finalize checks it.
+  finalizePreflight(await fillNoPriorActionsFound(before, actor.id, actor), { ...options, followUpDate });
 
   const now = new Date().toISOString();
   const { data, error } = await getSupabaseAdmin()

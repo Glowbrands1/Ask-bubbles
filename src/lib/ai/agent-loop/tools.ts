@@ -64,7 +64,9 @@ import {
   separatedCardKeepsDateEnabled,
   signedDayNotFormDateEnabled,
   parallelReadsEnabled,
+  followUpDateRequiredEnabled,
 } from "@/lib/config/chat-quality-flags";
+import { followUpRequiredKind } from "@/lib/forms/follow-up-required";
 import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
 import { isTerminationLetter } from "@/lib/forms/termination-letter";
@@ -7162,8 +7164,17 @@ export async function proposeForm(
      * said on the card so the reply never denies a follow-up the saved form will have.
      */
     ...((() => {
-      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today });
-      return followUp ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : {};
+      /*
+       * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): Create sets no default date. A date the manager stated is
+       * follow_up_on_create as before; a Corrective Action, exit or offer letter card with none asks for it
+       * (follow_up_not_set), since Finalize refuses it without one.
+       */
+      const managerSetsDate = followUpDateRequiredEnabled()
+        ? { required: followUpRequiredKind({ templateKey: template.key }), employeeName: card.employeeName ?? employee.name }
+        : undefined;
+      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today, ...(managerSetsDate ? { managerSetsDate } : {}) });
+      if (!followUp) return {};
+      return followUp.date ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : { follow_up_not_set: { say_exactly: followUp.line } };
     })()),
     /*
      * QA's live re-test B8 (21 Nov 2026): a former employee's card gave both staff_list (the not-on-the-staff-list line) and
