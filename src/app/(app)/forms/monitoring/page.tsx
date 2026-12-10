@@ -38,6 +38,7 @@ import { hrTrackingStatus } from "@/lib/forms/hr-tracking-import";
 import { supabaseSecretKeyConfigured } from "@/lib/config/server-env";
 import { privateAwareLimit, privateCreatorsActive } from "@/lib/forms/private-creators";
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
+import { mayUseHrTrackingSheet } from "@/lib/forms/hr-tracking-viewers";
 import { EmployeeFormSearchBox, EmployeeFormSearchResults } from "@/form-revisions/employee-form-search";
 
 /** The Forms Register's line when a store lookup failed (`visibilityIncomplete`): never "no forms". */
@@ -167,7 +168,7 @@ export default async function FormMonitoringPage({
    * the AI reads its rows (`hr-tracking-import.ts`, `hr-tracking-read.ts`). Shown on the forms list and HR's Pending
    * tab; a failed status read shows the panel as not uploaded rather than hiding it.
    */
-  const hrTrackingOffered = connected && access !== null && mayUseEmployeeFormSearch(access.actor) && access.actor.verified === true && !siblingView && !approvedView && !employeeQuery;
+  const hrTrackingOffered = connected && access !== null && mayUseHrTrackingSheet(access.actor) && !siblingView && !approvedView && !employeeQuery;
   const hrTracking: HrTrackingUploadStatus | null = hrTrackingOffered ? await hrTrackingStatus().catch(() => null) : null;
 
   if (connected && access && !noStore && !employeeQuery) {

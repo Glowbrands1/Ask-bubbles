@@ -39,6 +39,7 @@ export async function pageFormsAccess(
   const visibilityIncomplete = checked?.incomplete === true;
   const actor: FormsActor = {
     id: identity?.subject ?? "preview",
+    ...(identity?.email ? { email: identity.email } : {}),
     role: identity?.role ?? null,
     verified: identity?.verified === true,
     scope: identity?.scope ?? null,

@@ -2395,7 +2395,7 @@ export async function findPastForms(context: ToolContext, input: Parameters<type
 /**
  * HR'S TRACKING SPREADSHEET BESIDE THE FORMS ON FILE (HR, 9 Dec 2026: "I look for that employee's name in my spreadsheet
  * to see, oh, did they have any other corrective actions?"). A lookup of one person's forms also returns their lines on
- * HR's spreadsheet from before the app (`hr-tracking-read.ts`), for HR approvers and administrators only; nobody else
+ * HR's spreadsheet from before the app (`hr-tracking-read.ts`), for the people on HR_TRACKING_SHEET_EMAILS only; nobody else
  * sees the key. Kept apart from `forms`: they are not forms on file, cannot be opened, and never change the counts.
  * Not added to a refusal, a which-person question, or an open request (that opens a form on file).
  */
@@ -2406,7 +2406,7 @@ async function withHrTrackingSheet(context: ToolContext, input: { employee_name?
   const actor = await turnFormsActor(context).catch(() => null);
   if (!actor) return result;
   const { readHrTrackingFor } = await import("@/lib/forms/hr-tracking-read");
-  const read = await readHrTrackingFor(actor, typed);
+  const read = await readHrTrackingFor({ ...actor, email: actor.email ?? context.actor.email }, typed);
   if (read.kind === "not_allowed") return result;
   const app = appConfig().appName;
   if (read.kind === "failed") {
