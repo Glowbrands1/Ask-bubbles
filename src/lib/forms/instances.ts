@@ -29,7 +29,7 @@ import {
 } from "./responsibility";
 import { selectStatedFacts } from "./employment-change";
 import { withPayrollDeductAmountField } from "./payroll-deduct-amount";
-import { OFFER_LETTER_TEMPLATE_KEYS, offerRequesterSignoff } from "./offer-letter-library";
+import { OFFER_LETTER_TEMPLATE_KEYS, offerPayQuestion, offerRequesterSignoff, withOfferPayLine } from "./offer-letter-library";
 import { refreshedActionPlan } from "./ca-action-plan";
 import { needsFollowUp } from "./follow-up";
 import {
@@ -754,6 +754,17 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
   return loaded.instance;
 }
 
+/*
+ * HR (8 Dec 2026): an offer letter's pay the chat wrote that reads neither hourly nor yearly ("42000" on the hourly
+ * letter) is not saved; it goes back as refused with the question, so the reply asks the manager instead of guessing.
+ */
+function holdUnclearOfferPay(document: ReturnType<typeof parseFormDocument>, result: { values: Record<string, string>; rejected: { key: string; reason: string }[] }): void {
+  const ask = offerPayQuestion(document, result.values);
+  if (!ask) return;
+  delete result.values.pay_line;
+  result.rejected.push({ key: "pay_line", reason: `The pay does not say per hour or per year. Ask the manager exactly: "${ask}" Do not guess.` });
+}
+
 async function writeValues(
   instanceId: string,
   accepted: DraftValues,
@@ -986,7 +997,7 @@ export async function saveInstanceValues(
    * Deleting it in the textarea, or typing after it, does not take it off the
    * record — see `required-closing.ts`. Nothing else they typed is changed.
    */
-  const values = applyRequiredClosings(document, loaded.instance.variantKey, result.values);
+  const values = withOfferPayLine(document, applyRequiredClosings(document, loaded.instance.variantKey, result.values));
   /*
    * ONLY WHAT THE MANAGER CHANGED IS REWRITTEN AS THEIRS.
    *
@@ -1101,6 +1112,7 @@ export async function applyAssistantDraft(
    * trail instead of the record simply never mentioning it.
    */
   const fields = fieldsForVariant(document, loaded.instance.variantKey);
+  holdUnclearOfferPay(document, result);
   const refused = refuseUnverifiedPolicyValues(fields, result.values, provenance);
   /*
    * THE VERSION'S REQUIRED CLOSINGS, AT THE WRITE — after every guard, which
@@ -1110,7 +1122,7 @@ export async function applyAssistantDraft(
    */
   const guarded = {
     ...refused,
-    values: applyRequiredClosings(document, loaded.instance.variantKey, refused.values),
+    values: withOfferPayLine(document, applyRequiredClosings(document, loaded.instance.variantKey, refused.values)),
   };
 
   await writeValues(
@@ -1162,11 +1174,12 @@ export async function applyAssistantRevision(
   const document = parseFormDocument(loaded.version.document);
   const result = enforceResponsibilities(document, loaded.instance.variantKey, draft);
   const fields = fieldsForVariant(document, loaded.instance.variantKey);
+  holdUnclearOfferPay(document, result);
   const refused = refuseUnverifiedPolicyValues(fields, result.values, {});
   // A redraft keeps the version's required closings, exactly as a first draft does.
   const guarded = {
     ...refused,
-    values: applyRequiredClosings(document, loaded.instance.variantKey, refused.values),
+    values: withOfferPayLine(document, applyRequiredClosings(document, loaded.instance.variantKey, refused.values)),
   };
 
   const writable = new Set([
