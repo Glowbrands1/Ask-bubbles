@@ -115,6 +115,15 @@ const INLINE_DRAFT_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
    */
   "demotion",
   "position-transfer",
+  /*
+   * THE OFFER LETTERS. No variants, and nothing for the model to draft: every
+   * line is the manager's, with the role's wording already on the form. Chat
+   * opens the letter; the manager edits the numbers, bullets and dates on it
+   * before it goes to HR. A candidate who is not on the roster is confirmed
+   * the same way any other off-roster name is.
+   */
+  "offer-letter-assistant-manager",
+  "offer-letter-general-manager",
 ]);
 
 /**

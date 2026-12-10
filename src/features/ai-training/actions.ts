@@ -10,6 +10,7 @@ import {
   deleteLesson,
   deleteModule,
   getLessonById,
+  getSubmissionFiles,
   importRows,
   loadEverythingForSync,
   loadSyncBundle,
@@ -19,6 +20,8 @@ import {
   saveModule,
   savePage,
   saveTrack,
+  lessonPageHref,
+  submissionAfterEdit,
   updateOwnSubmission,
 } from "@/lib/ai-training/repository";
 import type { LessonStatus, SubmissionStatus } from "@/lib/ai-training/types";
@@ -26,9 +29,12 @@ import { authorizeRequest } from "@/lib/auth/server";
 import type { AuthenticatedIdentity } from "@/lib/auth/types";
 import { announceNewLessons } from "@/lib/ai-training/announce.server";
 import { canEditAiTraining } from "@/lib/ai-training/editors";
-import { aiTrainingNotifyEmails, submissionNotifications } from "@/lib/ai-training/notify";
+import { aiTrainingNotifyEmails, resubmissionNotifications, reviewNotifications, submissionNotifications, submittedConfirmation } from "@/lib/ai-training/notify";
 import { createNotifications } from "@/lib/notifications/repository";
+import { tellHubAboutSubmission } from "@/lib/ai-training/review-bridge";
 import { cleanNewModuleTitle } from "@/lib/ai-training/module-name";
+import { AI_TRAINING_FILES_BUCKET, NOTHING_TO_SUBMIT, type SubmissionFile } from "@/lib/ai-training/files";
+import { checkAttachment, checkAttachments, openAttachment, prepareAttachment } from "@/lib/ai-training/files.server";
 import { bulkOutcome, hubSyncConfig, publishAfterSaveToTargets, publishEverything, syncTargets } from "@/lib/ai-training/sync";
 
 /**
@@ -127,6 +133,8 @@ export async function submitLessonResponse(input: {
   title: string;
   body: string;
   linkUrl: string;
+  /** Files already uploaded with `prepareSubmissionFile` / `finishSubmissionFile` (checked again here). */
+  files?: { path: string; name: string }[];
 }): Promise<ActionResult> {
   return attempt(async () => {
     const identity = await caller();
@@ -136,8 +144,9 @@ export async function submitLessonResponse(input: {
     if (!found || (found.status !== "published" && !canEditAiTraining(identity))) throw new Error("That lesson is not available.");
     const body = textField(input.body, "Your response", 20_000, false);
     const linkUrl = linkField(input.linkUrl);
-    if (!body && !linkUrl) throw new Error("Write a response or add a link.");
-    await createSubmission({
+    const files = await checkAttachments(identity.subject, input.files);
+    if (!body && !linkUrl && !files.length) throw new Error(NOTHING_TO_SUBMIT);
+    const submissionId = await createSubmission({
       lessonId,
       userSubject: identity.subject,
       userName: identity.displayName || identity.email,
@@ -145,11 +154,32 @@ export async function submitLessonResponse(input: {
       title: textField(input.title, "Title", 300, false) || found.title,
       body,
       linkUrl,
+      files,
     });
-    await notifyReviewers(identity, found.title);
+    await notifyReviewers(identity, found.title, await quietly(() => lessonPageHref(found)));
+    // The Leadership Hub's reviewers hear of it too (review-bridge.ts); never fails the submission.
+    await tellHubAboutSubmission({ submissionId, submitterName: identity.displayName || identity.email, lessonTitle: found.title });
     refresh();
     return undefined;
   });
+}
+
+/** A lookup only the bell needs: any failure gives null, never a failed save. */
+async function quietly<T>(work: () => Promise<T>): Promise<T | null> {
+  try {
+    return await work();
+  } catch {
+    return null;
+  }
+}
+
+/** Bell messages after the work is saved: a failed notification is logged, never reported as a failed save. */
+async function ring(rows: Parameters<typeof createNotifications>[0], what: string): Promise<void> {
+  try {
+    await createNotifications(rows);
+  } catch (error) {
+    console.error(`[ai-training] ${what} saved, but its notification was not:`, error);
+  }
 }
 
 /**
@@ -157,19 +187,20 @@ export async function submitLessonResponse(input: {
  * already saved: a failed notification is logged, never reported to the person
  * submitting as a failed submission.
  */
-async function notifyReviewers(identity: AuthenticatedIdentity, lessonTitle: string): Promise<void> {
-  try {
-    await createNotifications(
-      submissionNotifications({
+async function notifyReviewers(identity: AuthenticatedIdentity, lessonTitle: string, href: string | null): Promise<void> {
+  await ring(
+    [
+      ...submissionNotifications({
         recipients: aiTrainingNotifyEmails(),
         submitterName: identity.displayName,
         submitterEmail: identity.email,
         lessonTitle,
       }),
-    );
-  } catch (error) {
-    console.error("[ai-training] submission saved, but the reviewers' notification was not:", error);
-  }
+      // Pau, 1 Dec 2026: "have a notification in their notif bar that they have submitted their work".
+      submittedConfirmation({ submitterEmail: identity.email, lessonTitle, lessonHref: href }),
+    ],
+    "the submission",
+  );
 }
 
 export async function editMySubmission(input: {
@@ -177,20 +208,68 @@ export async function editMySubmission(input: {
   title: string;
   body: string;
   linkUrl: string;
+  /** The files it keeps and any new ones, in order. Leaving one out unlists it; the stored file stays. */
+  files?: { path: string; name: string }[];
 }): Promise<ActionResult> {
   return attempt(async () => {
     const identity = await caller();
     const body = textField(input.body, "Your response", 20_000, false);
     const linkUrl = linkField(input.linkUrl);
-    if (!body && !linkUrl) throw new Error("Write a response or add a link.");
+    const files = await checkAttachments(identity.subject, input.files);
+    if (!body && !linkUrl && !files.length) throw new Error(NOTHING_TO_SUBMIT);
     const saved = await updateOwnSubmission(id(input?.id, "submission"), identity.subject, {
       title: textField(input.title, "Title", 300),
       body,
       linkUrl,
+      files,
     });
     if (!saved) throw new Error("That submission can no longer be edited.");
+    // Changed work goes back to waiting for review: the reviewers hear of it, as of a new submission.
+    const after = await quietly(() => submissionAfterEdit(id(input?.id, "submission")));
+    if (after) {
+      await ring(
+        resubmissionNotifications({ recipients: aiTrainingNotifyEmails(), submitterName: identity.displayName, submitterEmail: identity.email, lessonTitle: after.lessonTitle ?? "AI Training" }),
+        "the changed submission",
+      );
+      await tellHubAboutSubmission({ submissionId: id(input?.id, "submission"), submitterName: identity.displayName || identity.email, lessonTitle: after.lessonTitle ?? "AI Training" });
+    }
     refresh();
     return undefined;
+  });
+}
+
+/*
+ * ATTACHING A FILE (Pau, 7 Dec 2026: a manager "can see the option to submit,
+ * but cannot attach a document"). The browser asks for a one-time upload
+ * address, sends the bytes straight to Storage, then asks the server to check
+ * what arrived. The file is only part of a submission once that submission is
+ * saved with it.
+ */
+
+/** A one-time upload address for one file, inside the caller's own folder. */
+export async function prepareSubmissionFile(input: { name: string; size: number }): Promise<ActionResult<{ path: string; token: string; bucket: string }>> {
+  return attempt(async () => {
+    const identity = await caller();
+    const prepared = await prepareAttachment(identity.subject, input);
+    return { ...prepared, bucket: AI_TRAINING_FILES_BUCKET };
+  });
+}
+
+/** Checks an uploaded file is really there, at most 25 MB, and the type its name says. */
+export async function finishSubmissionFile(input: { path: string; name: string }): Promise<ActionResult<SubmissionFile>> {
+  return attempt(async () => checkAttachment((await caller()).subject, input));
+}
+
+/** A one-hour link to a file on a submission: for its author, and for AI Training's reviewers. */
+export async function openSubmissionFile(input: { submissionId: string; path: string }): Promise<ActionResult<string>> {
+  return attempt(async () => {
+    const identity = await caller();
+    const submission = await getSubmissionFiles(id(input?.submissionId, "submission"));
+    const file = submission?.files.find((f) => f.path === input.path);
+    if (!submission || !file || (submission.userSubject !== identity.subject && !canEditAiTraining(identity))) {
+      throw new Error("That file is not available.");
+    }
+    return openAttachment(file);
   });
 }
 
@@ -370,11 +449,24 @@ export async function reviewSubmissionAction(input: {
   return attempt(async () => {
     const identity = await administrator();
     if (!["pending", "approved", "changes_requested"].includes(input.status)) throw new Error("Unknown status.");
-    await reviewSubmission(
-      id(input.id, "submission"),
-      input.status,
-      textField(input.feedback, "Feedback", 10_000, false),
-      identity.displayName || identity.email,
+    const reviewer = identity.displayName || identity.email;
+    const before = await reviewSubmission(id(input.id, "submission"), input.status, textField(input.feedback, "Feedback", 10_000, false), reviewer);
+    if (!before) throw new Error("That submission no longer exists.");
+    // A manager in the sibling app, 1 Dec 2026 (wanted here too): "where they can see a notification when I "approve" their
+    // assignment". The submitter hears the outcome; the other reviewers hear who reviewed it.
+    await ring(
+      reviewNotifications({
+        status: input.status,
+        previousStatus: before.status,
+        reviewerName: reviewer,
+        reviewerEmail: identity.email,
+        submitterName: before.userName,
+        submitterEmail: before.userEmail,
+        lessonTitle: before.lessonTitle ?? "AI Training",
+        lessonHref: before.lessonHref,
+        recipients: aiTrainingNotifyEmails(),
+      }),
+      "the review",
     );
     refresh();
     return undefined;

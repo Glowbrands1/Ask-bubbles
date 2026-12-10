@@ -121,7 +121,7 @@ describe("uploading a document against an existing form", () => {
      * library and its key retired: the sibling company's role, Pau.) CHANGED ON PURPOSE: seventeen again from
      * 23 Nov 2026, when it came back as the Team Member Interview Form (Pau).
      */
-    expect(store.form_templates).toHaveLength(17);
+    expect(store.form_templates).toHaveLength(19);
     // Two versions of one template, addressed by the same stable key.
     expect(await listVersions(templateId("coaching"))).toHaveLength(2);
   });

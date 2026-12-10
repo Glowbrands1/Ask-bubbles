@@ -6489,3 +6489,27 @@ export function openFormStateInLoopEnabled(): boolean {
 export function separatedCardKeepsDateEnabled(): boolean {
   return envFlag("SEPARATED_CARD_KEEPS_DATE_ENABLED");
 }
+
+/**
+ * SIGNED_DAY_NOT_FORM_DATE_ENABLED (sibling app's silent-failure scan, 2 Dec 2026; default off): a Corrective
+ * Action request that says a policy manual and a coaching were "signed" on earlier days was saved dated the manual's
+ * signing day. A day written after "signed", "received", "given", "issued", "coached", "previously" or "prior" is an
+ * earlier step's day, whatever the step was (a manual, a guide, an acknowledgement), as the incident-date reader already
+ * reads it. On: such a day is never the form's date, unless the manager also gives it as an incident date. Off, as before.
+ */
+export function signedDayNotFormDateEnabled(): boolean {
+  return envFlag("SIGNED_DAY_NOT_FORM_DATE_ENABLED");
+}
+
+/**
+ * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR meeting, 9 Dec 2026; port from the sibling app; default off; same flag in both apps): HR:
+ * "the manager submitting either the corrective action or the exit form they should always be the one to put in the
+ * follow-up date." On: the agent loop sets no automatic follow-up date (today: the form date plus seven days) on any form
+ * it creates (a date the manager stated still wins); a Corrective Action, exit form or offer letter card with no date
+ * asks for one ("Follow-up date: not set — enter <first name>'s next scheduled shift."; an offer letter: "usually within 3
+ * days"); Finalize and "Finalize and send for approval" refuse those forms without one; and the form's follow-up date
+ * control says it is required. See `lib/forms/follow-up-required.ts`. Off, as before.
+ */
+export function followUpDateRequiredEnabled(): boolean {
+  return envFlag("FOLLOW_UP_DATE_REQUIRED_ENABLED");
+}

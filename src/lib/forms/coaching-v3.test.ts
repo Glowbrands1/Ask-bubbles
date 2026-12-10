@@ -464,7 +464,13 @@ describe("no other template is touched by any of this", () => {
    * version carries the same style — declared by its own document, which is
    * exactly the mechanism this describe block protects. It is asserted below.
    */
-  const styledFromTheirOwnSource = new Set(["coaching", "resignation-exit"]);
+  // Offer letters carry their own letterhead and footer (Pau, 4 Dec 2026). They are not the unstyled library.
+  const styledFromTheirOwnSource = new Set([
+    "coaching",
+    "resignation-exit",
+    "offer-letter-assistant-manager",
+    "offer-letter-general-manager",
+  ]);
   const others = TEMPLATE_SEEDS.filter((seed) => !styledFromTheirOwnSource.has(seed.key));
 
   it("covers the rest of the library", () => {

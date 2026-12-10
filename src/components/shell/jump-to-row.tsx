@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarCheck,
   FilePlus2,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { DASHBOARD_QUICK_ACTIONS } from "@/data/quick-actions";
+import { OfferLetterButton } from "@/features/chat/offer-letter-button";
 import { useSession } from "@/lib/session/session-context";
 import { cn } from "@/lib/utils/cn";
 
@@ -41,6 +42,7 @@ export const QUICK_ACTION_ICONS: Record<string, LucideIcon> = {
  */
 export function JumpToRow({ className }: { className?: string }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { can } = useSession();
   if (pathname !== "/") return null;
 
@@ -89,6 +91,12 @@ export function JumpToRow({ className }: { className?: string }) {
           </Link>
         );
       })}
+      {can("create_hiring_form") ? (
+        <OfferLetterButton
+          variant="shortcut"
+          onChoose={(phrase) => router.push(`/chat?q=${encodeURIComponent(phrase)}`)}
+        />
+      ) : null}
     </nav>
   );
 }

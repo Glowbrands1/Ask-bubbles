@@ -120,7 +120,7 @@ export const NOV22_AGENT_LOOP_EXIT_CLAIMS_ONLY_SAVED_CASES: ReplayCase[] = [
   },
   {
     id: "nov22-b6-no-tool-reason-claim-repeated-left-out",
-    title: "B6 (a): the model repeating \"Noted the reason — Reason for Resignation: Second job\" with no tool call after the hand-back — that line is left out of the reply, never offered as a change",
+    title: "B6 (a): the model repeating \"Noted the reason — Reason for Resignation: Second job\" with no tool call after the hand-back — that line is left out of the reply, and the manager is told the reason is not on the card",
     report: REPORT,
     status: "fixed",
     async run(t) {
@@ -140,7 +140,15 @@ export const NOV22_AGENT_LOOP_EXIT_CLAIMS_ONLY_SAVED_CASES: ReplayCase[] = [
        */
       const readBack = model.views.slice(views).map((view) => lastResult(view, "propose_form") as Out).filter(Boolean).at(-1)?.card?.reads_back ?? [];
       const reasonSaved = readBack.some((line) => /^\*\*Reason for Resignation:\*\* /.test(line));
-      if (!reasonSaved) expect(reply.content, `the unsaved reason is still claimed:\n${reply.content}`).not.toMatch(/Reason for Resignation/);
+      /*
+       * Changed on purpose (port of the sibling app's HR report, 4 Dec 2026, dec4-hr-reason-box-blank-*): unsaved, the claim still
+       * leaves the reply, but the manager is now told it is not on the card. Left out silently, the reason the manager gave
+       * was simply missing at Create ("the reason box was empty, so she had to type it herself").
+       */
+      if (!reasonSaved) {
+        expect(reply.content, `the unsaved reason is still claimed:\n${reply.content}`).not.toMatch(/Noted the reason|\*\*Reason for Resignation:\*\*/);
+        expect(reply.content, reply.content).toMatch(/That isn't on the card yet: Reason for Resignation \(Second job\.\)\. Tell me again/);
+      }
       expect(reply.content).toMatch(/\bCreate\b/);
     },
   },

@@ -301,6 +301,8 @@ describe("the rest of the library is where it was", () => {
       "demotion",
       "dpoa",
       "follow-up-coaching",
+      "offer-letter-assistant-manager",
+      "offer-letter-general-manager",
       "policy-review",
       "position-transfer",
       // The Resignation/Exit Form, whose workflow shipped with it.

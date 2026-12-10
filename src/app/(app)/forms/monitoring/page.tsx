@@ -22,8 +22,10 @@ import { requirePagePermission } from "@/lib/auth/page";
 import { noteAppUsage } from "@/lib/analytics/app-usage";
 import {
   instanceListFilterFor,
+  monitoringListFilterFor,
   visibleInstances,
 } from "@/lib/forms/instance-scope";
+import { coachingOutOfHrView } from "@/lib/forms/hr-coaching-hidden";
 import { pageFormsAccess } from "@/lib/forms/page-scope";
 import { mayDeleteFinalizedForm } from "@/lib/forms/finalized-delete";
 import { HrApprovalTabs, HrApprovedList, HrQueueList, MyFormsWithHr, SiblingHrQueueList } from "@/features/forms/hr-approval-lists";
@@ -31,6 +33,8 @@ import { fetchSiblingHrQueue, type SiblingHrQueue } from "@/lib/partner/sibling-
 import { mayReadHrDecision, needsHrDecision } from "@/lib/forms/hr-approval-rules";
 import { hrQueueSummary, listHrApproved, listHrQueue, listMyFormsWithHr, type HrApprovedRow, type HrQueueRow, type MyHrFormRow } from "@/lib/forms/hr-approval";
 import { ACTIVE_BRAND } from "@/lib/brand";
+import { HrTrackingUpload, type HrTrackingUploadStatus } from "@/features/forms/hr-tracking-upload";
+import { hrTrackingStatus } from "@/lib/forms/hr-tracking-import";
 import { supabaseSecretKeyConfigured } from "@/lib/config/server-env";
 import { privateAwareLimit, privateCreatorsActive } from "@/lib/forms/private-creators";
 import { parseShowCount } from "@/lib/forms/monitoring-page-size";
@@ -160,6 +164,14 @@ export default async function FormMonitoringPage({
     }
   }
 
+  /*
+   * HR'S TRACKING SPREADSHEET (port of the sibling app, 10 Dec 2026): HR and administrators upload the latest file here, and
+   * the AI reads its rows (`hr-tracking-import.ts`, `hr-tracking-read.ts`). Shown on the forms list and HR's Pending
+   * tab; a failed status read shows the panel as not uploaded rather than hiding it.
+   */
+  const hrTrackingOffered = connected && access !== null && mayUseEmployeeFormSearch(access.actor) && access.actor.verified === true && !siblingView && !approvedView && !employeeQuery;
+  const hrTracking: HrTrackingUploadStatus | null = hrTrackingOffered ? await hrTrackingStatus().catch(() => null) : null;
+
   if (connected && access && !noStore && !employeeQuery) {
     try {
       /*
@@ -170,8 +182,13 @@ export default async function FormMonitoringPage({
       // PRIVATE_CREATOR_FORMS: over-read, then trim to the page of 200; one row more than the page either way, so the
       // page can say when it stopped (QA, 24 Nov 2026: a count of loaded rows must say that is what it is).
       const requested = privateCreatorsActive() ? privateAwareLimit(listLimit + 1) : listLimit + 1;
-      const read = await listInstances(requested, instanceListFilterFor(access.actor));
-      const instances = visibleInstances(access.actor, read);
+      /*
+       * HR'S LIST LEAVES OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026: "Can those be like removed from my view since
+       * I don't have to track them and they don't need my approval?"; `hr-coaching-hidden.ts`): narrowed in the query
+       * and re-checked here. HR's search by employee above still finds them.
+       */
+      const read = await listInstances(requested, monitoringListFilterFor(access.actor));
+      const instances = visibleInstances(access.actor, read).filter((instance) => !coachingOutOfHrView(access.actor, instance));
       listCapped = read.length >= requested || instances.length > listLimit;
       instances.splice(listLimit);
       const toMonitored = (instance: InstanceRow): MonitoredForm => ({
@@ -271,6 +288,7 @@ export default async function FormMonitoringPage({
           </Notice>
         ) : null}
         {!hrView ? <MyFormsWithHr rows={myWithHr} /> : null}
+        {hrTrackingOffered ? <HrTrackingUpload status={hrTracking} assistantName={ACTIVE_BRAND.assistantName} /> : null}
 
         {approvedView ? (
           <HrApprovedList

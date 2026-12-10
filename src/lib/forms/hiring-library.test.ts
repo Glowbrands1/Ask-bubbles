@@ -239,6 +239,9 @@ describe("the Coaching Form matches 01. Coaching Form.docx", () => {
       "resignation-exit": 5, // 5: Pau, 25 Nov 2026 (written-notice wording, Permanent Address line); changed on purpose.
       demotion: 2,
       "position-transfer": 1,
+      // CHANGED ON PURPOSE (Pau, 4 Dec 2026): revision 2 publishes the JB & Associates letterhead, reports-to as a position title only, and General Manager peak hours of 45+.
+      "offer-letter-assistant-manager": 2,
+      "offer-letter-general-manager": 2,
     };
     for (const seed of TEMPLATE_SEEDS) {
       if (seed.key === "dpoa" || seed.key === "sdit-epp") continue;
@@ -541,6 +544,7 @@ describe("the Hiring & Interview category", () => {
       "Separation & Exit Forms",
       "Employment Change Forms",
       "Hiring & Interview Forms",
+      "Offer Letters",
     ]);
     // Ten HR forms now: the nine read from paper sources plus the
     // framework-defined Follow-Up Coaching Form.
@@ -548,6 +552,7 @@ describe("the Hiring & Interview category", () => {
     expect(grouped[1].templates).toHaveLength(1);
     expect(grouped[2].templates).toHaveLength(2);
     expect(grouped[3].templates).toHaveLength(4); // 4 again: the Team Member Interview Form is back (Pau, 23 Nov 2026)
+    expect(grouped[4].templates).toHaveLength(2);
   });
 
   it("leaves Coaching where it was", () => {

@@ -334,6 +334,9 @@ const ALLOWED_UI = [
   // Ask Sunny 1d93d6c): the page frame and page titles take tighter gutters and a 22px title below 640px only. Every
   // class from `sm` up is unchanged, so desktop renders as before; no chat, form or AI behaviour changes.
   "src/components/ui/layout.tsx",
+  // THE FOLLOW-UP DATE IS THE MANAGER'S (HR meeting, 9 Dec 2026, both apps; port from Ask Sunny;
+  // FOLLOW_UP_DATE_REQUIRED_ENABLED): the card's follow-up date control says "(required)" with HR's guidance, and is
+  // outlined when Finalize refused it. Only when the server sends `followUpRequired`, i.e. with the flag on.
   "src/features/chat/inline-form.tsx",
   // The exit form's notice dates (Pau, 25 Nov 2026: "dates can NOT be entered into the Date that notice was given and
   // Date that notice was fulfilled fields UNLESS Submitted & Fulfilled Notice box is checked"; port from Ask Sunny): the
@@ -409,7 +412,24 @@ const ALLOWED_UI = [
    * filter menu gains the close-on-pick it needs. Admin pages only; no chat or form behaviour changes.
    */
   "src/features/admin/analytics/feedback-queue.tsx",
-  "src/features/reports/filter-menu.tsx",
+  "src/features/reports/filter-menu.tsx",  /*
+   * HR'S TRACKING SPREADSHEET (the owner, 9 Dec 2026, both apps: "is there a way we can sync the spreadsheet to the web
+   * apps so when coleen updates it, sunny or b ubble can reference to it"): an upload panel on the Forms Register,
+   * rendered only for an HR approver or administrator with a verified account. It replaces the imported rows the AI
+   * reads; no chat or form behaviour changes.
+   */
+  "src/features/forms/hr-tracking-upload.tsx",
+];
+
+/*
+ * Owner-approved by Pau Co, Dec 4 2026: offer letter templates + button.
+ * These UI files are this pull request's. They are excluded from the flags-off
+ * UI diff: the button and the chat/home wiring are the feature, not a flag.
+ */
+const OFFER_LETTER_UI = [
+  ":(exclude)src/components/shell/jump-to-row.tsx",
+  ":(exclude)src/features/chat/offer-letter-button.tsx",
+  ":(exclude)src/features/chat/chat-screen.tsx",
 ];
 
 /*
@@ -566,7 +586,7 @@ describe("new flags default off", () => {
     expect(diff("HEAD", [...PROTECTED, ...APPROVED_PROTECTED_EDITS])).toBe("");
     const uiBase = uiDiffBase();
     if (uiBase) {
-      const raw = diff(uiBase, [...UI_PATHS, ":(exclude)**/*.test.tsx", ":(exclude)**/*.dom.test.tsx"]);
+      const raw = diff(uiBase, [...UI_PATHS, ":(exclude)**/*.test.tsx", ":(exclude)**/*.dom.test.tsx", ...OFFER_LETTER_UI]);
       const unexpected = raw
         .split(/(?=^diff --git )/m)
         .filter((block) => block.trim().length > 0 && !ALLOWED_UI.some((file) => block.includes(file)) && !block.includes(MONITORING_TABLE) && !block.includes(SIGN_IN_FORM))

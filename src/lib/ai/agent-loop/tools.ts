@@ -32,6 +32,7 @@ import { locationById } from "@/lib/locations";
 import { COMPANY_LOCATION_NICKNAMES } from "@/config/company/locations";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
+import { OFFER_LETTER_TEMPLATE_KEYS, offerLetterBlankFields, offerLetterDateFromWords } from "@/lib/forms/offer-letter-library";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { authorizedSalonIds, PLACE_LEVEL, readSalonMentions, rosterSalonName, salonStreet } from "./places";
 import { withinRosterLimit, type DirectoryRosterRow } from "@/lib/forms/employee-roster";
@@ -61,8 +62,11 @@ import {
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
   separatedCardKeepsDateEnabled,
+  signedDayNotFormDateEnabled,
   parallelReadsEnabled,
+  followUpDateRequiredEnabled,
 } from "@/lib/config/chat-quality-flags";
+import { followUpRequiredKind } from "@/lib/forms/follow-up-required";
 import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
 import { isTerminationLetter } from "@/lib/forms/termination-letter";
@@ -100,7 +104,7 @@ import type { SourceCitation } from "@/types";
 import { followUpChangeAsked, followUpForCard, followUpLine, statedFollowUpDate } from "@/lib/forms/follow-up-default";
 import type { AccessScope, ChatFormProposal, ChatMessage, Role } from "@/types";
 import { adviceNotForm } from "@/lib/ai/agent-loop/advice-not-form";
-import { formAskedOutsideLibrary, formsYouCanCreate } from "@/lib/ai/agent-loop/form-not-in-library";
+import { formAskedOutsideLibrary, formsYouCanCreate, libraryFormsNamed } from "@/lib/ai/agent-loop/form-not-in-library";
 import { accountKey, personKey, replyTurns, shownTextKey, type CardRecord, type ExitOfferRecord, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
 import { TEAM_SUBJECT_LABEL } from "@/lib/forms/team-subject";
 import { withHr } from "@/lib/forms/prior-forms-lines";
@@ -2374,7 +2378,56 @@ async function findFormsByTopic(context: ToolContext, input: { form?: unknown; d
   }
 }
 
-export async function findPastForms(context: ToolContext, input: { employee_name?: unknown; form?: unknown; date?: unknown; date_from?: unknown; date_to?: unknown; about?: unknown; forms_on_file_evidence?: unknown; open?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
+/** find_past_forms, with HR's tracking spreadsheet beside the forms on file for HR (`withHrTrackingSheet`). */
+export async function findPastForms(context: ToolContext, input: Parameters<typeof findPastFormsRead>[1], effects?: ToolEffects): Promise<ToolResult> {
+  return withHrTrackingSheet(context, input, await findPastFormsRead(context, input, effects));
+}
+
+/**
+ * HR'S TRACKING SPREADSHEET BESIDE THE FORMS ON FILE (HR, 9 Dec 2026: "I look for that employee's name in my spreadsheet
+ * to see, oh, did they have any other corrective actions?"). A lookup of one person's forms also returns their lines on
+ * HR's spreadsheet from before the app (`hr-tracking-read.ts`), for HR approvers and administrators only; nobody else
+ * sees the key. Kept apart from `forms`: they are not forms on file, cannot be opened, and never change the counts.
+ * Not added to a refusal, a which-person question, or an open request (that opens a form on file).
+ */
+async function withHrTrackingSheet(context: ToolContext, input: { employee_name?: unknown; open?: unknown }, result: ToolResult): Promise<ToolResult> {
+  const typed = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
+  if (typed === "" || input.open === true || !Array.isArray(result.forms)) return result;
+  if ("reason_code" in result || "names_on_file" in result || "close_names" in result || "did_you_mean" in result) return result;
+  const actor = await turnFormsActor(context).catch(() => null);
+  if (!actor) return result;
+  const { readHrTrackingFor } = await import("@/lib/forms/hr-tracking-read");
+  const read = await readHrTrackingFor(actor, typed);
+  if (read.kind === "not_allowed") return result;
+  const app = appConfig().appName;
+  if (read.kind === "failed") {
+    return { ...result, hr_tracking_sheet: { read_failed: `HR's tracking spreadsheet (from before ${app}) could not be read just now. Say so in one line; never say there is nothing on it.` } };
+  }
+  return {
+    ...result,
+    hr_tracking_sheet: {
+      about: `HR's own tracking spreadsheet: the corrective actions, exits, offers and transfers HR tracked before they went through ${app}. Lines from it, not forms on file: they cannot be opened or edited, and they are never in the forms' counts.`,
+      ...(read.uploadedOn ? { uploaded_on: read.uploadedOn } : {}),
+      lines: read.entries.map((entry) => ({
+        record: entry.kind,
+        employee: entry.employee,
+        date: entry.date,
+        ...(entry.decided ? { approved_or_effective: entry.decided } : {}),
+        ...(entry.level ? { level: entry.level } : {}),
+        ...(entry.what ? { what: untrusted(entry.what) } : {}),
+        ...(entry.location ? { location: entry.location } : {}),
+        ...(entry.notes ? { hr_notes: untrusted(entry.notes) } : {}),
+        ...(entry.tracked ? { tracked: untrusted(entry.tracked) } : {}),
+      })),
+      ...(read.more ? { more: "Only the newest lines are listed." } : {}),
+      how_to_use: read.entries.length === 0
+        ? "No line for this person on HR's tracking spreadsheet."
+        : "List these apart from the forms on file, under \"HR's tracking sheet\", one line each with its date, level and what it was. A corrective action here is an earlier step for this person: when the level of a new corrective action is asked about, count it with the forms on file, as HR does. Never add one to a card's Prior actions unless the manager asks.",
+    },
+  };
+}
+
+async function findPastFormsRead(context: ToolContext, input: { employee_name?: unknown; form?: unknown; date?: unknown; date_from?: unknown; date_to?: unknown; about?: unknown; forms_on_file_evidence?: unknown; open?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
   const typed = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
   /* FORM_TOPIC_SEARCH_ENABLED (port of the sibling app's #1266): a topic with no employee searches every visible form's saved text. */
   const topicAsked = typed === "" && input.open !== true && typeof input.about === "string" && input.about.trim() !== "";
@@ -4152,6 +4205,8 @@ function sentenceBefore(text: string, index: number): string {
 }
 
 /** Words before a date that make it an earlier step's date, in the same sentence. */
+/** A day written right after "signed", "received", "given", "issued" or "coached", in the same clause: a comma, "happened", "occurred" or "again" ends it ("all the same information given, it happened again on 11/20" is a new incident). */
+const SIGNED_DAY_BEFORE = /\b(?:coached|signed|received|given|issued)\b(?:(?!\b(?:happened|occurred|again)\b)[^.,;\n])*$/i;
 const PRIOR_STEP_BEFORE = /\b(?:coached|previous(?:ly)?|prior|signed|received|given|issued|already|had (?:a|her|his|their) (?:verbal|written|ca|coaching))\b[^.\n]*$/i;
 const ACCOUNT_TIME = /\b\d{1,2}(?::|;)\d{2}\s*(?:am|pm)?\b|\b\d{1,2}\s*(?:am|pm)\b/gi;
 const ACCOUNT_MONEY = /\$\s?\d+(?:\.\d{2})?/g;
@@ -4528,6 +4583,31 @@ export async function proposeForm(
   if (!templates) return { reason_code: "read_failed", error: "The forms library could not be read just now." };
   const template = templates.find((row) => row.key === key);
   if (!template) return { reason_code: "scope", error: "This manager cannot create that form. Use one of these template keys.", templates: templates.map((row) => ({ key: row.key, name: row.name })) };
+  /*
+   * The form the manager asked for, from the templates' own names (Pau, 4 Dec 2026: the loop picks the offer letter
+   * from the form). One name in the words is that form. Two (both offer letters, and no role) is the question, and
+   * no card until they choose.
+   */
+  {
+    const letters = templates.filter((row) => /\bletter$/i.test(row.name.trim()));
+    const named = libraryFormsNamed(context.question, letters);
+    if (named.length === 1 && named[0]!.key !== template.key) {
+      return {
+        reason_code: "form_asked_is_another",
+        template_key: named[0]!.key,
+        error: `The manager asked for the ${named[0]!.name}, not the ${template.name}. Propose the ${named[0]!.name} (template_key "${named[0]!.key}").`,
+      };
+    }
+    if (named.length > 1) {
+      const list = named.map((row) => row.name);
+      return {
+        reason_code: "which_form",
+        templates: named.map((row) => ({ key: row.key, name: row.name })),
+        ask_exactly: `Which one: ${list.join(" or ")}?`,
+        error: `The manager's words name more than one form (${list.join(", ")}). End the reply with ask_exactly, exactly, and propose no card until they choose.`,
+      };
+    }
+  }
   /*
    * Board f099 on the loop (QA's live check of #1095, 23 Nov 2026): "create a store manager interview form for <P>" made
    * a Prescreen / Phone Interview Form card, silently. The form the manager asked for (form_asked_evidence, a quote of this
@@ -6039,7 +6119,11 @@ export async function proposeForm(
    * Round 3 U21 (QA, 22 Nov 2026): the steps' dates keep the year written ("signed the jba policys on 6/24/24" is
    * 2024-06-24, which this year's 06-24 never matched), and this person's earlier cards' steps count too.
    */
-  const priorDates = priorStepDates([...statedSteps, askedPriorActions, ...earlierSteps], today);
+  /* SIGNED_DAY_NOT_FORM_DATE_ENABLED (port, 2 Dec 2026): a day written after "signed", "received" and the like is an earlier step's day. */
+  const signedDays = signedDayNotFormDateEnabled()
+    ? readDates(requestWords).filter((read) => SIGNED_DAY_BEFORE.test(sentenceBefore(requestWords, read.index))).map((read) => `${read.month}/${read.day}${read.year ? `/${read.year}` : ""}`)
+    : [];
+  const priorDates = priorStepDates([...statedSteps, askedPriorActions, ...earlierSteps, ...signedDays], today);
   const incidentIsos = new Set(datesGiven.map((given) => monthDayToIso(given, today)));
   const isPriorDate = (iso: string | null | undefined) => Boolean(iso && priorDates.has(iso) && !incidentIsos.has(iso));
   const dateIsPriorAction = isPriorDate(date);
@@ -6484,7 +6568,8 @@ export async function proposeForm(
   const card: ChatFormProposal = {
     ...proposal,
     sourceMessageIds: requestIds,
-    formDate: exitTermination ? exitTermination.date : formDatedToday ? givenFormDate : datesAsked.length > 0 || futureDate ? null : date ?? (fromAnotherRequest(ownFormDate) || isPriorDate(ownFormDate) ? null : ownFormDate) ?? null,
+    /* HR (8 Dec 2026): an offer letter is dated the day it is written, or the date the manager gave the letter itself; never its start or effective date. */
+    formDate: OFFER_LETTER_TEMPLATE_KEYS.has(template.key) ? offerLetterDateFromWords(requestWords, today) : exitTermination ? exitTermination.date : formDatedToday ? givenFormDate : datesAsked.length > 0 || futureDate ? null : date ?? (fromAnotherRequest(ownFormDate) || isPriorDate(ownFormDate) ? null : ownFormDate) ?? null,
     fromAgentLoop: true as const,
     /* QA item 17 (20 Nov 2026): an exit card the model decided is a termination (locked on the word) tells Create, as the CA's does. */
     ...(level ? { warningLevel: level } : loopTermination || exitTermination ? { loopTermination: true as const } : {}),
@@ -7080,8 +7165,17 @@ export async function proposeForm(
      * said on the card so the reply never denies a follow-up the saved form will have.
      */
     ...((() => {
-      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today });
-      return followUp ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : {};
+      /*
+       * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): Create sets no default date. A date the manager stated is
+       * follow_up_on_create as before; a Corrective Action, exit or offer letter card with none asks for it
+       * (follow_up_not_set), since Finalize refuses it without one.
+       */
+      const managerSetsDate = followUpDateRequiredEnabled()
+        ? { required: followUpRequiredKind({ templateKey: template.key }), employeeName: card.employeeName ?? employee.name }
+        : undefined;
+      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today, ...(managerSetsDate ? { managerSetsDate } : {}) });
+      if (!followUp) return {};
+      return followUp.date ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : { follow_up_not_set: { say_exactly: followUp.line } };
     })()),
     /*
      * QA's live re-test B8 (21 Nov 2026): a former employee's card gave both staff_list (the not-on-the-staff-list line) and
@@ -7189,6 +7283,26 @@ export async function proposeForm(
     ...(priorActionsRefused ? { prior_actions_not_kept: priorActionsRefused } : {}),
     /* Board f099 on the loop: the form asked for is not in the library, and this card is offered in its place. */
     ...(insteadOfAsked ? { instead_of_asked: { asked: insteadOfAsked, say_exactly: `There's no ${insteadOfAsked} in the forms library, so this is the ${template.name} instead.` } } : {}),
+    ...(() => {
+      let document;
+      try {
+        document = parseFormDocument(template.currentVersion?.document);
+      } catch {
+        return {};
+      }
+      const missing = offerLetterBlankFields(document, {
+        candidate: employee.name,
+        hasLocation: Boolean(card.locationId),
+        hasFormDate: Boolean(card.formDate),
+      });
+      return missing.length > 0
+        ? {
+            missing_fields: missing,
+            missing_fields_note:
+              "Ask only for these blank fields, by their labels. Do not ask about any other field: the form already has it. Do not ask again for a field the manager already answered.",
+          }
+        : {};
+    })(),
     ...(priorStepsLeftOff.length > 0 ? { prior_steps_left_off: priorStepsLeftOff, prior_steps_note: "These earlier steps were left off the card's Prior actions; the others are on it. Say which one and why in one line, and ask the manager for that step's date if it was meant to be an earlier one." } : {}),
     ...((await outsideScopeSalon(context)) ?? (card.namedLocationOutOfScope ? { store_outside_scope: card.namedLocationOutOfScope } : {})),
   };

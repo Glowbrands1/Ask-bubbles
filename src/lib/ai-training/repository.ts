@@ -3,6 +3,7 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import { canShowLesson, visibleCatalog } from "./catalog";
+import { storedFiles, type SubmissionFile } from "./files";
 import type { LessonRow, ModuleRow, PageRow, TrackRow } from "./import";
 import type {
   LessonStatus,
@@ -78,6 +79,7 @@ interface SubmissionDb {
   title: string;
   body: string;
   link_url: string | null;
+  files: unknown;
   status: SubmissionStatus;
   feedback: string;
   reviewed_by_name: string | null;
@@ -380,7 +382,7 @@ export async function importRows(
 /* ---------------- submissions ---------------- */
 
 const SUBMISSION_COLUMNS =
-  "id, lesson_id, user_subject, user_name, title, body, link_url, status, feedback, reviewed_by_name, reviewed_at, created_at";
+  "id, lesson_id, user_subject, user_name, title, body, link_url, files, status, feedback, reviewed_by_name, reviewed_at, created_at";
 
 async function withLessons(rows: SubmissionDb[]): Promise<TrainingSubmission[]> {
   const ids = [...new Set(rows.map((r) => r.lesson_id).filter((v): v is string => !!v))];
@@ -403,6 +405,7 @@ async function withLessons(rows: SubmissionDb[]): Promise<TrainingSubmission[]> 
     title: r.title,
     body: r.body,
     linkUrl: r.link_url,
+    files: storedFiles(r.files),
     status: r.status,
     feedback: r.feedback,
     reviewedByName: r.reviewed_by_name,
@@ -419,8 +422,9 @@ export async function createSubmission(input: {
   title: string;
   body: string;
   linkUrl: string | null;
-}): Promise<void> {
-  const { error } = await getSupabaseAdmin().from("ai_training_submissions").insert({
+  files: SubmissionFile[];
+}): Promise<string> {
+  const { data, error } = await getSupabaseAdmin().from("ai_training_submissions").insert({
     lesson_id: input.lessonId,
     user_subject: input.userSubject,
     user_name: input.userName,
@@ -428,8 +432,11 @@ export async function createSubmission(input: {
     title: input.title,
     body: input.body,
     link_url: input.linkUrl,
-  });
+    files: input.files,
+  }).select("id").single();
   if (error) fail("save your submission", error);
+  // The id, so the Leadership Hub can be told about it (review-bridge.ts).
+  return (data as { id: string }).id;
 }
 
 /** The caller's own submissions, newest first. */
@@ -457,12 +464,40 @@ export async function listSubmissionsForReview(status: SubmissionStatus | "all")
   return withLessons(data as SubmissionDb[]);
 }
 
+/** Who submitted a piece of work and for which lesson, as the bell needs it. */
+export interface SubmissionForBell {
+  status: SubmissionStatus;
+  userName: string;
+  userEmail: string;
+  lessonTitle: string | null;
+  lessonHref: string | null;
+}
+
+async function submissionForBell(id: string): Promise<SubmissionForBell | null> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("ai_training_submissions")
+    .select(`${SUBMISSION_COLUMNS}, user_email`)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) fail("read the submission", error);
+  if (!data) return null;
+  const row = data as SubmissionDb & { user_email: string | null };
+  const [withLesson] = await withLessons([row]);
+  return { status: row.status, userName: row.user_name, userEmail: row.user_email ?? "", lessonTitle: withLesson.lessonTitle, lessonHref: withLesson.lessonHref };
+}
+
+/**
+ * Saves a review. Returns the submission as it was before (its status, who submitted it, the lesson), so the caller can
+ * tell the person and the other reviewers (`reviewNotifications`); null when there is no such submission.
+ */
 export async function reviewSubmission(
   id: string,
   status: SubmissionStatus,
   feedback: string,
   reviewerName: string,
-): Promise<void> {
+): Promise<SubmissionForBell | null> {
+  const before = await submissionForBell(id);
+  if (!before) return null;
   const { error } = await getSupabaseAdmin()
     .from("ai_training_submissions")
     .update({
@@ -473,23 +508,49 @@ export async function reviewSubmission(
     })
     .eq("id", id);
   if (error) fail("save the review", error);
+  return before;
 }
 
 /** The author edits a submission; that sends it back to review. */
 export async function updateOwnSubmission(
   id: string,
   userSubject: string,
-  input: { title: string; body: string; linkUrl: string | null },
+  input: { title: string; body: string; linkUrl: string | null; files: SubmissionFile[] },
 ): Promise<boolean> {
   const { data, error } = await getSupabaseAdmin()
     .from("ai_training_submissions")
-    .update({ title: input.title, body: input.body, link_url: input.linkUrl, status: "pending" })
+    .update({ title: input.title, body: input.body, link_url: input.linkUrl, files: input.files, status: "pending" })
     .eq("id", id)
     .eq("user_subject", userSubject)
     .neq("status", "approved")
     .select("id");
   if (error) fail("save your submission", error);
   return (data ?? []).length > 0;
+}
+
+/** A lesson's page (`/ai-training/<track>/<lesson>`), or null when its track cannot be read. */
+export async function lessonPageHref(lesson: { trackId: string; slug: string }): Promise<string | null> {
+  const { data } = await getSupabaseAdmin().from("ai_training_tracks").select("slug").eq("id", lesson.trackId).maybeSingle();
+  const slug = (data as { slug?: string } | null)?.slug;
+  return slug ? `/ai-training/${slug}/${lesson.slug}` : null;
+}
+
+/** The submission as the bell needs it, after its author changed it. */
+export async function submissionAfterEdit(id: string): Promise<SubmissionForBell | null> {
+  return submissionForBell(id);
+}
+
+/** Who wrote a submission and what it has attached, for opening one of its files. Null when it does not exist. */
+export async function getSubmissionFiles(id: string): Promise<{ userSubject: string; files: SubmissionFile[] } | null> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("ai_training_submissions")
+    .select("user_subject, files")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) fail("read the submission", error);
+  if (!data) return null;
+  const row = data as { user_subject: string; files: unknown };
+  return { userSubject: row.user_subject, files: storedFiles(row.files) };
 }
 
 /* ---------------- publishing to the other app ---------------- */

@@ -4,7 +4,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink, Card, Modal, cx } from "@/features/l10/ui/ui";
-import { agendaFromRoster, bloomStyle, cadenceLabel, hintsFromRoster, referenceFromRoster, segueName, type AgendaKey, type MeetingKey, type Roster } from "@/features/l10/lib/config";
+import { scheduleLabel, type MeetingDetails } from "@/lib/calendar/meeting-details";
+import { ScheduleEditor } from "./ScheduleEditor";
+import { agendaFromRoster, bloomStyle, cadenceLabel, hintsFromRoster, referenceFromRoster, scorecardByLocation, segueName, type AgendaKey, type MeetingKey, type Roster } from "@/features/l10/lib/config";
 import { buildRecap, effectiveAttendees, keepHiddenAttendees, markRecapped, newItemId, raterName, ratingAttendees } from "@/features/l10/lib/doc";
 import { elapsedSeconds, emptyTimer, endedTimer, formatClock, pausedTimer, plannedSeconds, isReferenceView, readTimer, resumedTimer, startMeeting, type View } from "@/features/l10/lib/timer";
 import type { LoadedMeeting, MeetingInfo, RecapRow } from "@/features/l10/lib/types";
@@ -65,7 +67,13 @@ export function MeetingView({
   pollMs,
   recaps = [],
   loadProblems = [],
+  schedule = null,
+  canEditSchedule = false,
 }: {
+  /** This meeting's day, time, length and repeat from the Leadership Hub (the Calendar's read); null when not read. */
+  schedule?: MeetingDetails | null;
+  /** The signed-in person may change it (verified; the Hub checks attendees and admins again). */
+  canEditSchedule?: boolean;
   /** Open on a reference view (from a link such as ?view=accountability). */
   initialView?: "accountability" | "business-plan";
   info: MeetingInfo;
@@ -310,9 +318,10 @@ export function MeetingView({
           <h1 className="m-0 mt-0.5 text-[26px] font-bold">{info.name}</h1>
           <p className="m-0 text-sm text-muted">
             {dateLabel ? `${dateLabel} · ` : ""}
-            {info.team} · {cadenceLabel(key, info.cadence, agenda)}
+            {info.team} · {schedule && schedule.weekday !== null ? scheduleLabel(schedule) : cadenceLabel(key, info.cadence, agenda)}
             {!live && roster.leader ? ` · Usually led by ${roster.leader}` : ""}
           </p>
+          {schedule && !readOnly ? <ScheduleEditor schedule={schedule} canEdit={canEditSchedule} /> : null}
         </div>
         {readOnly ? (
           <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -593,7 +602,7 @@ export function MeetingView({
             <fieldset disabled={!!readOnly} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
             {bloom && view === "conclude" && !timer.started && <LastMeetingConclusion last={last} />}
             {view === "business-best" && !bloom && <BusinessBest attendees={attendees} onChange={(next) => edit((d) => ({ ...d, attendees: keepHiddenAttendees(d.attendees, next) }))} />}
-            {view === "scorecard" && <Scorecard doc={doc} edit={edit} people={people} bloom={bloom} today={today} {...(bloom ? { wide: scorecardWide, onWide: setScorecardWide } : {})} />}
+            {view === "scorecard" && <Scorecard doc={doc} edit={edit} people={people} bloom={bloom} today={today} {...(bloom ? { wide: scorecardWide, onWide: setScorecardWide } : {})} byLocation={scorecardByLocation(key)} />}
             {view === "rocks" && <Rocks rocks={doc.rocks} onChange={(rocks) => edit((d) => ({ ...d, rocks }))} people={people} today={today} saveStatus={statusText(status)} bloom={bloom} />}
             {view === "headlines" && <Headlines headlines={doc.headlines} onChange={(headlines) => edit((d) => ({ ...d, headlines }))} author={myName || (people[0] ?? "")} />}
             {view === "todos" && (

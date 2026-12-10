@@ -136,7 +136,7 @@ describe("retiring the placeholder", () => {
     await ensureTemplateLibrary("system");
     expect(await getTemplateByKey(EXAMPLE_CHECK_IN_KEY)).toBeNull();
     // Seventeen again (Pau, 23 Nov: BCS terms in the forms): the consultant interview is back as the Team Member Interview Form.
-    expect(store.form_templates).toHaveLength(17);
+    expect(store.form_templates).toHaveLength(19);
   });
 });
 

@@ -516,7 +516,7 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLe
   },
   {
     name: "find_past_forms",
-    description: "List the forms on file (" + config.formsPageName + ") for one employee, or, with no employee_name, every form of a kind or period (\"who got a CA this month?\": form and date_from/date_to), or every form about a topic (\"any forms about cash handling this month?\", \"who's been written up for dress code?\": about, with form and dates if given). Only when the manager asks about forms on file or history (coaching or corrective-action advice about a named employee asks about theirs); never otherwise." + pagesToolLine(config.readablePages, "find_past_forms"),
+    description: "List the forms on file (" + config.formsPageName + ") for one employee, or, with no employee_name, every form of a kind or period (\"who got a CA this month?\": form and date_from/date_to), or every form about a topic (\"any forms about cash handling this month?\", \"who's been written up for dress code?\": about, with form and dates if given). Only when the manager asks about forms on file or history (coaching or corrective-action advice about a named employee asks about theirs); never otherwise. For HR and administrators, one employee's lookup also returns hr_tracking_sheet: that person's lines on HR's tracking spreadsheet from before the app (CAs, exits, offers, transfers)." + pagesToolLine(config.readablePages, "find_past_forms"),
     input_schema: object({
       employee_name: { type: "string", description: "The employee the manager named. Leave it out for a list of every form of a kind or period." },
       form: { type: "string", description: "The form the manager named (\"coaching\", \"CA\"), if any." },
@@ -1469,6 +1469,13 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
           ...(noCardThisTurn() && /\[(?:app note|card shown under this reply):/i.test(reply) ? ["card line (an app note copied from an earlier card reply)"] : []),
         ];
       };
+      /*
+       * A field the reply gives a value the card does not hold ('exit field "Reason for Resignation" (Felt …)'). A card
+       * line with no value ('card line "Policy"') is any card line on a turn with no card call, the card's own too
+       * (a restated **Policy:** line), so it is only left out, never "isn't on the card yet".
+       */
+      const UNSAVED_VALUE = /^(?:card line|exit field) "([^"]+)" \((.+)\)$/;
+      const unsavedValue = (field: string) => UNSAVED_VALUE.test(field);
       const reviewed = stoppedAt === "reply" && !effects.formUpdate && !effects.formOpened && !input.openFormId && cardShownNow();
       const wrong = reviewed ? mismatchOf(text) : [];
       /* Batch E (E8): a new card that cites a policy, and a reply with no **Policy:** line, goes back once; never rewritten. */
@@ -1478,6 +1485,14 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         const note = [
           ...(wrong.length > 0 ? [`[app check] Your reply says the card has: ${wrong.join("; ")}. ${effects.proposal ? "The card you proposed this turn does not." : "No card was proposed this turn, so the card on the manager's screen did not change."}`] : []),
           ...(missing ? [`[app check] Your reply does not say what is on the card you proposed: give the form and the person, any assumption line, the Observation, and end with "**Policy:** ${effects.proposal!.policyLine}".`] : []),
+          /*
+           * HR (4 Dec 2026): 'Reason for Resignation: "Felt disrespected and unappreciated," as you said.' on a turn with no
+           * card call; Create saved the card from the turn before, with no reason. A reply that says a card field is set,
+           * with nothing saved this turn, saves it first: Create saves only what propose_form put on the card.
+           */
+          ...(noCardThisTurn() && wrong.some(unsavedValue)
+            ? ["Your reply says a field on the card is set, but nothing was saved this turn: Create saves only what propose_form put on the card. If the manager gave that value (this turn or earlier), save it now before you reply: call propose_form again for the same person and form with it (a resignation reason goes in exit_reason, with exit_reason_evidence quoting the manager's words) and everything else the card already has. Only if the manager never gave it, take it out of your reply."]
+            : []),
           `Card now: ${JSON.stringify(cardFacts(effects.proposal))}.`,
           "If the manager asked for that change, call propose_form again for the same person and form with it (and everything else the card already has). Otherwise correct your reply. Never state a value the card does not hold. Then write your reply to the manager again.",
         ].join("\n");
@@ -1540,6 +1555,12 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         if (!(offer.length > 0 && cardShownNow()) && still.some(exitField)) text = exitOnScreenOnly ? withoutUnsavedExitLines(text, [], true) : withoutUnsavedExitLines(text, effects.proposal?.exitReadBack);
         /* Saved ≠ card: still writing card lines with no card call, they are left out (the card under the earlier reply is what is saved). */
         if (noCardThisTurn() && still.some((field) => /^card line /.test(field))) text = withoutCardLines(text);
+        /*
+         * HR (4 Dec 2026): still saying a field is set with nothing saved, the line is left out and the manager is told it is
+         * not on the card, so Create is never pressed on a card the reply said held it.
+         */
+        const notSaved = [...new Set((noCardThisTurn() ? still : []).filter(unsavedValue).map((field) => UNSAVED_VALUE.exec(field)!.slice(1).join(" (") + ")"))];
+        if (notSaved.length > 0 && !/isn't on the card yet/.test(text)) text = `${text}\n\nThat isn't on the card yet: ${notSaved.join("; ")}. Tell me again and I'll update the card.`.trim();
       }
       /*
        * THE DRAFT'S HONESTY CHECK HANDS BACK FIRST (code-check #48, batch D): with a draft open, a reply that claims the

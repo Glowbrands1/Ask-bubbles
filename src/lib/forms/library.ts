@@ -9,6 +9,7 @@ import type {
 import { EMPLOYMENT_CHANGE_TEMPLATE_SEEDS } from "./employment-change-library";
 import { EXIT_TEMPLATE_SEEDS } from "./exit-library";
 import { HIRING_TEMPLATE_SEEDS } from "./hiring-library";
+import { OFFER_LETTER_TEMPLATE_SEEDS } from "./offer-letter-library";
 import {
   PAYROLL_DEDUCT_KEY,
   PAYROLL_DEDUCT_LABEL,
@@ -1970,11 +1971,13 @@ export const MIGRATED_TEMPLATE_SEEDS: TemplateSeed[] = [
 ];
 
 /**
- * Everything the seeder installs: the migrated library, exactly. This
- * deployment's original placeholder ("Team Member Check-In (Example)") is not
- * reseeded; it is retired through `RETIRED_TEMPLATE_KEYS`, never deleted.
+ * Everything the seeder installs: the migrated library, then the offer letters.
+ * The offer letters are not in the migrated snapshot — they are Buff City
+ * Soap's own. This deployment's original placeholder ("Team Member Check-In
+ * (Example)") is not reseeded; it is retired through `RETIRED_TEMPLATE_KEYS`,
+ * never deleted.
  */
-export const TEMPLATE_SEEDS: TemplateSeed[] = MIGRATED_TEMPLATE_SEEDS;
+export const TEMPLATE_SEEDS: TemplateSeed[] = [...MIGRATED_TEMPLATE_SEEDS, ...OFFER_LETTER_TEMPLATE_SEEDS];
 
 /** The default variant a new form of this template starts on. */
 export function defaultVariantKey(seedKey: string): string | null {

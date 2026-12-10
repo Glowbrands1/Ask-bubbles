@@ -9,6 +9,7 @@ import { businessDate } from "@/features/l10/lib/dueStatus";
 import { MeetingView } from "@/features/l10/meeting/MeetingView";
 import { Card } from "@/features/l10/ui/ui";
 import { requireAuthenticatedPage } from "@/lib/auth/page";
+import { meetingDetailsFromHub } from "@/lib/calendar/hub";
 import { noteAppUsage } from "@/lib/analytics/app-usage";
 import { NotAttendee } from "@/features/l10/NotAttendee";
 
@@ -57,7 +58,13 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   noteAppUsage(identity, "l10", key);
   // A Bloom-style meeting shows "Last meeting's summary". A recap list that fails to load leaves it empty, and the page
   // says so ("Couldn't load the last meeting — refresh to try again") instead of looking like there is none (24 Nov 2026).
-  const recaps = bloomStyle(key) ? await listRecaps(key) : null;
+  // This meeting's schedule, for "Edit time" in the header (from the sibling app: a district manager could not find where to
+  // change it). Read like the Calendar reads it; when it cannot be read the header shows the cadence as before, without the button.
+  const [recaps, schedules] = await Promise.all([
+    bloomStyle(key) ? listRecaps(key) : Promise.resolve(null),
+    meetingDetailsFromHub(identity?.email).catch(() => ({ state: "failed" as const })),
+  ]);
+  const schedule = schedules.state === "ok" ? (schedules.meetings.find((s) => s.key === key) ?? null) : null;
   const loadProblems = recaps && !recaps.ok ? ["the last meeting"] : [];
   return (
     <L10Frame meetingKey={key}>
@@ -77,6 +84,8 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
         today={businessDate()}
         recaps={recaps?.ok ? recaps.recaps : []}
         loadProblems={loadProblems}
+        schedule={schedule}
+        canEditSchedule={Boolean(identity?.verified)}
       />
     </L10Frame>
   );

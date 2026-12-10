@@ -13,8 +13,10 @@ import {
   type LoadedInstance,
 } from "./instances";
 import { authorizeLocation, authorizedLocationIds } from "./location-scope";
+import { offerLetterDraftAccess } from "./offer-letter-library";
 import { hiddenAsPrivate } from "./private-creators";
 import { awaitingHr, hiddenWhileAwaitingHr, hrApprovalEnabled } from "./hr-approval-rules";
+import { coachingListFilterFor } from "./hr-coaching-hidden";
 import { getTemplateByKey } from "./repository";
 import type { Permission } from "@/types";
 
@@ -98,6 +100,18 @@ export function actorMaySeeInstance(
 ): boolean {
   // PRIVATE_CREATOR_FORMS: before every other rule, global and preview included. See `private-creators.ts`.
   if (hiddenAsPrivate(actor, instance, options)) return false;
+  /*
+   * AN UNSENT OFFER LETTER IS PRIVATE TO ITS CREATOR. HR and an administrator
+   * can still open it, which is how employee search finds a draft. Anyone else
+   * at the store does not see it. A filed letter follows the ordinary rules.
+   * The creator falls through, so the form they just started stays openable.
+   */
+  const offerDraft = offerLetterDraftAccess(
+    { id: actor.id, hrApprover: actor.hrApprover, admin: opensAsAdmin(actor) },
+    instance,
+  );
+  if (offerDraft === "deny") return false;
+  if (offerDraft === "allow") return true;
   // HR APPROVAL: a form HR has not approved exists only for its creator and HR — administrators and preview included.
   /*
    * HR AND ADMINISTRATORS OPEN EVERY FORM WITH HR, whatever its store (task H, 27 Nov 2026; ported from the sibling app). The
@@ -230,6 +244,18 @@ export function instanceListFilterFor(actor: FormsActor): InstanceListFilter | u
     // their stored scope still covers (`ownFormStillInScope`).
     ...(actor.verified ? { ownCreatedBy: actor.id } : {}),
   };
+}
+
+/**
+ * THE FORMS REGISTER'S LIST (the page and `GET /api/forms/instances`): `instanceListFilterFor`, and for an HR approver
+ * who is not an administrator, other people's coaching forms left out before the limit (HR, 9 Dec 2026:
+ * `hr-coaching-hidden.ts`). Only the list: a search by employee and the AI's readers keep `instanceListFilterFor`, so
+ * HR still finds a person's coaching history. Each row is re-checked with `coachingOutOfHrView`.
+ */
+export function monitoringListFilterFor(actor: FormsActor): InstanceListFilter | undefined {
+  const base = instanceListFilterFor(actor);
+  const coaching = coachingListFilterFor(actor);
+  return coaching.hideCoachingExceptFor ? { ...(base ?? {}), ...coaching } : base;
 }
 
 /** Filters a list to what this actor may see. Same rule, applied in bulk. */

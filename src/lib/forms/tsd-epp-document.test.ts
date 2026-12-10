@@ -593,6 +593,9 @@ describe("the rest of the library is where it was", () => {
       "management-interview-round-2": 4,
       // Employment changes: the demotion example's destination role.
       demotion: 2,
+      // CHANGED ON PURPOSE (Pau, 4 Dec 2026): revision 2 publishes the JB & Associates letterhead, reports-to as a position title only, and General Manager peak hours of 45+.
+      "offer-letter-assistant-manager": 2,
+      "offer-letter-general-manager": 2,
     };
     for (const entry of TEMPLATE_SEEDS) {
       expect(entry.revision, entry.key).toBe(expected[entry.key] ?? 1);
