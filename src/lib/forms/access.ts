@@ -48,6 +48,8 @@ export interface FormsActor {
   role: Role | null;
   /** The name printed on an offer letter this person creates. */
   displayName?: string | null;
+  /** The signed-in email, when the session has one (HR's tracking spreadsheet is shown by email: `hr-tracking-viewers.ts`). */
+  email?: string;
   verified: boolean;
   /**
    * THE AUTHENTICATED ASSIGNMENT, carried rather than discarded.
@@ -140,6 +142,7 @@ export async function authorizeForms(
       id: context.identity.subject,
       role: context.identity.role,
       displayName: context.identity.displayName,
+      email: context.identity.email,
       // The whole point of this remediation: the assignment travels with the
       // actor, so a form-creating path can check it.
       scope: context.identity.scope,
