@@ -1663,6 +1663,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "MADE_ABOUT_EMPTY_PATCH_ANSWERS_SAVED_ENABLED",
   // ADD_ALREADY_ON_FORM_SAYS_SO (default off; QA's live 17u test, item 5, 13 Nov 2026): in the list, as every chat flag.
   "ADD_ALREADY_ON_FORM_SAYS_SO_ENABLED",
+  // GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES (port from the sibling app, 10 Dec 2026; default off; same flag in both apps).
+  "GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED",
 ] as const;
 
 /**
@@ -6512,4 +6514,17 @@ export function signedDayNotFormDateEnabled(): boolean {
  */
 export function followUpDateRequiredEnabled(): boolean {
   return envFlag("FOLLOW_UP_DATE_REQUIRED_ENABLED");
+}
+
+/**
+ * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (port from the sibling app, 10 Dec 2026; default off; same flag in both
+ * apps). The report: a screenshot showed every location at 10+ November Google reviews, but several finished below the
+ * minimum. A month's figure leaves out reviews Google removed, so a removal found after the month closed lowered it with
+ * nothing on screen to say so. On: each closed month shown also says, per store, how many reviews counted in it Google
+ * removed after the month ended (the Month by month table, the leaderboard's single closed month, the chat block and
+ * read_reviews). The figures themselves are unchanged. See `lib/google-reviews/closed-month-changes.ts`. Off, nothing
+ * reads the removed reviews and every reader is as before.
+ */
+export function googleReviewsClosedMonthChangesEnabled(): boolean {
+  return envFlag("GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED");
 }

@@ -324,6 +324,11 @@ const ALLOWED_UI = [
   // header and column follow it. Reviews page only, unflagged like the store-number fix above: no chat or form behaviour.
   "src/features/reviews/reviews-dashboard.tsx",
   "src/features/reviews/reviews-parts.tsx",
+  // WHAT GOOGLE REMOVED AFTER A MONTH CLOSED (port from the sibling app, 10 Dec 2026; GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED,
+  // default off): the Month by month table writes "· 5 removed by Google after Nov 30" under a closed month's figure,
+  // with a legend line, and the leaderboard's closed month the same (reviews-data.tsx, reviews-dashboard.tsx above).
+  // Only when the server sends `removedAfterClose`, i.e. with the flag on; off, the Reviews page renders as before.
+  "src/features/reviews/reviews-monthly.tsx",
   // PERMISSIONS MATRIX SAVED TO THE DATABASE (Pau, 23 Nov 2026, both apps; port from Ask Sunny 8376613): the admin
   // Permissions matrix screen saves its overrides through PUT /api/admin/permissions instead of showing a read-only
   // policy. Admin screen only; no chat or form behaviour changes.

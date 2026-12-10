@@ -7,7 +7,9 @@ import {
   type GoalTone,
   type RankMetric,
 } from "@/lib/google-reviews/goals";
-import type { MonthlyProgress } from "@/lib/google-reviews/monthly-progress";
+import { removedAfterCloseForMonth } from "@/lib/google-reviews/closed-month-changes";
+import { readClosedMonthChanges } from "@/lib/google-reviews/closed-month-changes-read";
+import { progressMonths, type MonthlyProgress } from "@/lib/google-reviews/monthly-progress";
 import {
   isLeaderboardWindow,
   windowGoalData,
@@ -131,15 +133,20 @@ export async function loadReviewsData(
     const overview = !params.tab || params.tab === "overview";
     // L3 / L6 / YTD on the leaderboard: the current goal rows, re-read as the Month by month table's totals.
     const window: LeaderboardWindow | null = isLeaderboardWindow(month) ? month : null;
+    const currentMonth = monthOptions()[0]!;
     const [trend, page, liveGoals, monthly] = await Promise.all([
       readPeriodTrend(period, query.store),
       withList ? readReviewPage(query) : Promise.resolve(null),
-      (window || month === monthOptions()[0]
+      (window || month === currentMonth
         ? readGoalData()
-        : readGoalDataForMonth(month)
+        : readClosedMonthGoals(month, currentMonth)
       ).catch(() => null),
       // Its own failure is its own: the rest of the page still renders.
-      overview || window ? readMonthlyProgress().catch(() => null) : Promise.resolve(undefined),
+      overview || window
+        ? (overview ? readClosedMonthChanges(progressMonths(centralToday())[0]!, currentMonth) : Promise.resolve(undefined))
+            .then((changes) => readMonthlyProgress(undefined, undefined, changes))
+            .catch(() => null)
+        : Promise.resolve(undefined),
     ]);
     // A window whose month-by-month figures could not be read shows nothing rather than every store on 0.
     const windowed = window && liveGoals && monthly ? windowGoalData(liveGoals, monthly, window) : null;
@@ -161,6 +168,17 @@ export async function loadReviewsData(
   } catch {
     return null;
   }
+}
+
+/**
+ * A closed month's goal rows for the leaderboard. With GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED on (10 Dec 2026), also
+ * each store's reviews counted in that month that Google removed after it ended; off, nothing more is read and the rows
+ * are `readGoalDataForMonth`'s own.
+ */
+async function readClosedMonthGoals(month: string, currentMonth: string): Promise<GoalData> {
+  const [goals, changes] = await Promise.all([readGoalDataForMonth(month), readClosedMonthChanges(month, currentMonth)]);
+  if (!changes) return goals;
+  return { ...goals, removedAfterClose: removedAfterCloseForMonth(changes.removed, goals.rows, month, currentMonth) };
 }
 
 export { PAGE_SIZE };

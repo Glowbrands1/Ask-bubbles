@@ -568,6 +568,7 @@ function LeaderboardView({
               context={g.context}
               metric={data?.rank ?? "month"}
               filter={data?.goalFilter}
+              {...(data?.goals?.removedAfterClose ? { removedAfterClose: data.goals.removedAfterClose } : {})}
             />
           ) : null}
         </DataArea>
@@ -580,6 +581,10 @@ function LeaderboardView({
             ? ` ${leaderboardWindowLabel(period)} covers ${periodSpan}: each store's figure is its total in the Month by month table on the Overview, against its monthly target for each month covered. Months before a store started counting show the 3–5★ reviews posted that month. There is no pace over a period, so a store short of its total shows “Below goal”.`
             : closed
             ? " This month has ended, so each store shows its final count with the same rules as the live month; weekly figures only exist for the current month. A month that closed before a store's counting began shows gray “Not counted”."
+            : ""}
+          {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): absent with it off. */}
+          {closed && !period && Object.values(data?.goals?.removedAfterClose ?? {}).some((count) => count > 0)
+            ? " “Removed by Google after” counts reviews counted in that month that Google removed after the month ended; the figure is after those removals."
             : ""}
           {pm ? ` ${pm}` : ""}
         </Footnote>
