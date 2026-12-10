@@ -7,7 +7,7 @@ import { DOCUMENT_SOURCE_LABEL, DOCUMENT_STATUS_LABEL, KNOWLEDGE_CATEGORY_LABEL 
 import { pagesToolLine, type PageReaderTool } from "@/config/ai-readable-pages";
 import { FORM_RECORDS_PERMISSION } from "@/lib/forms/chat-form-records";
 import { relativeBusinessDay } from "@/lib/forms/follow-up";
-import { WHATS_NEW, whatsNewFor, type WhatsNewRelease } from "@/config/whats-new";
+import { WHATS_NEW, WHATS_NEW_VISIBLE_DAYS, whatsNewFor, type WhatsNewRelease } from "@/config/whats-new";
 import { whatsNewVisibleFor, wovenHrNotifyFor } from "@/lib/whats-new/whats-new-access";
 import type { TrainingCatalog } from "@/lib/ai-training/types";
 import type { AccessScope, DocumentStatus, KnowledgeDocument, Permission, Role } from "@/types";
@@ -981,6 +981,9 @@ export async function readWhatsNew(context: DataToolContext, input: { since?: un
     })),
     ...(total > shown ? { listed: shown, of: total } : {}),
     ...(from ? { since: formatBusinessDay(from) } : {}),
+    // What's New keeps 90 days (port from the sibling app, 10 Dec 2026). Asked about an older change, the answer says
+    // the page keeps the last 90 days, rather than that nothing changed.
+    kept_for: `The What's New page keeps updates for ${WHATS_NEW_VISIBLE_DAYS} days; older ones are no longer listed.`,
     note:
       (shown === 0
         ? from
