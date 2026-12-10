@@ -391,7 +391,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: a tool op that changes nothing", () => {
     const reply = await thread.say(CA_CHAIN[5]);
     expect(await lastTrace()).toMatchObject({ handoff: null, applied: ["observation"] });
     expect(values(thread.id).observation).toMatch(/sanitizing checklist every shift\./i);
-    expect(reply.content).toMatch(/^Updated: Observation of Offense: /);
+    expect(reply.content).toMatch(/^Changed Observation of Offense to "/);
     expect(reply.formUpdate).toEqual({ instanceId: thread.id, updated: ["observation"] });
   });
 });
@@ -445,19 +445,20 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved dif
    * ACCOUNT_ONLY_POLICY_QUERY_ENABLED on in production, `withoutInventedDetail`
    * (forms/account-only-policy-query.ts) rewrites the saved Observation on the edit: the
    * Expectation sentence the manager did not write is dropped, so the reply reads
-   * "Updated: Observation of Offense: Observed: … 2026. she Must Practice …" instead of
+   * "Changed Observation of Offense to "Observed: … 2026. she Must Practice …"." instead of
    * "… Expectation: An…". Expected to fail until fixed; not re-recorded (QA's ruling).
    */
   // Changed on purpose (12 Nov 2026, QA round 17n): EXPECTATION_POLICY_LINE_KEPT is on in production, and this defect is fixed (Gate-Bubbles-5 G5-737b).
-  it(`a tool append ("${CA_CHAIN[5]}"): one "Updated:" line, never the old "Changed … to" text`, async () => {
+  // Changed on purpose (Pau, 10 Dec 2026): the reply keeps the "Changed … to …" wording; it was one "Updated:" line.
+  it(`a tool append ("${CA_CHAIN[5]}"): one "Changed … to" line, never "Updated:"`, async () => {
     const thread = await marnieDraft();
     model.next = { text: "I've updated the form.", tool: { ops: [{ op: "append", field: "observation", value: "she Must Practice the sanitizing checklist every shift." }] } };
     const reply = await thread.say(CA_CHAIN[5]);
     // Changed on purpose (12 Nov 2026, QA round 17p): STEP_B_ADD_UNDER_OBSERVED is on in production (#814). An instruction
     // goes at the end of the Expectation with its first letter capitalised, and an account line goes under Observed.
     expect(values(thread.id).observation).toMatch(/she must practice the sanitizing checklist every shift\.$/i);
-    expect(reply.content).toBe("Updated: Observation of Offense: Observed: Marnie Quill was late to open on October 20, 2026. Expectation: An…");
-    expect(reply.content).not.toMatch(/^Changed /);
+    expect(reply.content).toBe("Changed Observation of Offense to \"Observed: Marnie Quill was late to open on October 20, 2026. Expectation: An…\".");
+    expect(reply.content).not.toMatch(/^Updated:/);
     expect(reply.formUpdate).toEqual({ instanceId: thread.id, updated: ["observation"] });
     expect(model.revisionCalls).toBe(0);
   });
@@ -473,7 +474,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved dif
    * ACCOUNT_ONLY_POLICY_QUERY_ENABLED on in production, `withoutInventedDetail`
    * (forms/account-only-policy-query.ts) rewrites the saved Observation on the edit: the
    * Expectation sentence the manager did not write is dropped, so the reply reads
-   * "Updated: Observation of Offense: Observed: … 2026. she Must Practice …" instead of
+   * "Changed Observation of Offense to "Observed: … 2026. she Must Practice …"." instead of
    * "… Expectation: An…". Expected to fail until fixed; not re-recorded (QA's ruling).
    */
   // Changed on purpose (12 Nov 2026, QA round 17n): EXPECTATION_POLICY_LINE_KEPT is on in production, and this defect is fixed (Gate-Bubbles-5 G5-737b).
@@ -487,7 +488,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved dif
     // In the form's order (the saved rows, then new keys).
     // Changed on purpose (12 Nov 2026, QA round 17p): STEP_B_ADD_UNDER_OBSERVED is on in production (#814). An instruction
     // goes at the end of the Expectation with its first letter capitalised, and an account line goes under Observed.
-    expect(reply.content).toBe("Updated: Observation of Offense: Observed: Marnie Quill was late to open on October 20, 2026. She was also late…\nUpdated: Type of Offense: Other");
+    expect(reply.content).toBe("Changed Observation of Offense to \"Observed: Marnie Quill was late to open on October 20, 2026. She was also late…\".\nChanged Type of Offense to \"Other\".");
   });
 
   it('a clear shows "(cleared)"', async () => {
@@ -495,7 +496,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved dif
     model.next = { text: "Cleared it.", tool: { ops: [{ op: "clear", field: "observation" }] } };
     const reply = await thread.say("clear the observation of offense");
     expect(values(thread.id).observation ?? "").toBe("");
-    expect(reply.content).toBe("Updated: Observation of Offense: (cleared)");
+    expect(reply.content).toBe("Cleared Observation of Offense.");
   });
 
   it('wording only ("make it sound more professional"): the tool is not called, the revision rewrites, and the reply is the saved diff', async () => {
@@ -505,7 +506,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved dif
     const reply = await thread.say("make it sound more professional");
     expect(model.revisionCalls).toBe(1);
     expect(values(thread.id).observation).toContain("Marnie Quill arrived late to open");
-    expect(reply.content).toBe("Updated: Observation of Offense: Observed: Marnie Quill arrived late to open on October 20, 2026. Expectation:…");
+    expect(reply.content).toBe("Changed Observation of Offense to \"Observed: Marnie Quill arrived late to open on October 20, 2026. Expectation:…\".");
     expect(reply.formUpdate).toEqual({ instanceId: thread.id, updated: ["observation"] });
   });
 
@@ -515,7 +516,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved dif
     model.revision = { values: { observation: OBSERVATION_AFTER[0]!.replace("was late to open", "arrived late to open") } };
     const reply = await thread.say("make it sound more professional");
     expect(model.revisionCalls).toBe(1);
-    expect(reply.content).toMatch(/^Updated: Observation of Offense: Observed: Marnie Quill arrived late to open/);
+    expect(reply.content).toMatch(/^Changed Observation of Offense to "Observed: Marnie Quill arrived late to open/);
   });
 
   it("the revision writes nothing: exactly the new sentence, not its own wording", async () => {

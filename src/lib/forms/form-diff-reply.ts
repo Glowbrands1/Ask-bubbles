@@ -70,16 +70,18 @@ export function replyFromDiff(diff: Pick<FormDiff, "changed">, labels: Readonly<
  *
  * One line per field whose saved value really changed:
  *
- *   Updated: <label>: <value>
+ *   Changed <label> to "<value>".
  *
  * the value on one line, at most UPDATED_VALUE_MAX characters, cut at a word;
- * a checkbox group shows its ticked options' labels; a field emptied shows
- * "(cleared)". Nothing changed: UNCHANGED_FORM_REPLY, exactly. Never `shown()`.
+ * a checkbox group shows its ticked options' labels; a field emptied is
+ * "Cleared <label>.". Nothing changed: UNCHANGED_FORM_REPLY, exactly. Never `shown()`.
+ * Pau, 10 Dec 2026 (port from the sibling app): with the guard on, the reply keeps the "Changed … to …" wording managers
+ * already see (it was "Updated: <label>: <value>").
  */
 
 export const UNCHANGED_FORM_REPLY = "I didn't change anything on the form. Tell me which part to change and what it should say.";
 
-/** Longest value in an "Updated:" line, the cut mark included. */
+/** Longest value quoted in a "Changed … to" line, the cut mark included. */
 export const UPDATED_VALUE_MAX = 80;
 
 const CUT_MARK = "…";
@@ -93,7 +95,7 @@ export function updatedValue(text: string): string {
   return `${(space > 0 ? room.slice(0, space) : room).trimEnd()}${CUT_MARK}`;
 }
 
-/** The "Updated:" lines for what changed, or UNCHANGED_FORM_REPLY. `options`: each checkbox group's option labels by key. */
+/** The "Changed … to" lines for what changed, or UNCHANGED_FORM_REPLY. `options`: each checkbox group's option labels by key. */
 export function updatedLines(
   changed: readonly { key: string; after: FieldValue }[],
   labels: Readonly<Record<string, string>>,
@@ -106,7 +108,7 @@ export function updatedLines(
       const ticked = (typeof change.after === "string" ? [change.after] : [...change.after]).map((item) => item.trim()).filter((item) => item !== "");
       const group = options[change.key];
       const text = group ? ticked.map((option) => group[option] ?? option).join(", ") : ticked.join("\n");
-      return `Updated: ${label}: ${text === "" ? "(cleared)" : updatedValue(text)}`;
+      return text === "" ? `Cleared ${label}.` : `Changed ${label} to "${updatedValue(text)}".`;
     })
     .join("\n");
 }

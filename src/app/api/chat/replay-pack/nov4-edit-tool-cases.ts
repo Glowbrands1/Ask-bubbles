@@ -1,6 +1,6 @@
 import { expect } from "vitest";
 
-import { formEditNoopGuardEnabled, nameLineCommaEnabled, stepBAddUnderObservedEnabled } from "@/lib/config/chat-quality-flags";
+import { nameLineCommaEnabled, stepBAddUnderObservedEnabled } from "@/lib/config/chat-quality-flags";
 
 import { WEST_DODGE, noClaimWithoutUpdate, replyMatchesDiff, savedForm, type ReplayCase, type ReplayContext } from "./cases";
 import { CA_CHAIN, GATE_EDIT_WORDINGS, GATE_QUESTION_WORDINGS, LIVE_ROSTER, OBSERVATION_AFTER } from "./nov4-live-regressions-scenarios";
@@ -120,9 +120,8 @@ export const NOV4_EDIT_TOOL_CASES: readonly ReplayCase[] = [
         expect(t.values(id).observation ?? "", "the first name was dropped").toMatch(/\bMarnie Quill\b/);
         // Changed on purpose (12 Nov 2026, Gate-Sunny-2's finding on the sibling app): with STEP_B_REPLY_KEEPS_LINES on, a field
         // written on several lines is quoted line by line ("Changed Observation of Offense to:\n> …").
-        // On purpose (Pau, 8 Dec 2026, port from the sibling app): with FORM_EDIT_NOOP_GUARD_ENABLED on, the tool's reply is the
-        // guard's own "Updated: <label>: <value>" line per saved change (form-noop-guard.test.ts); off, as before.
-        expect(reply.content).toMatch(formEditNoopGuardEnabled() ? /^Updated: Observation of Offense: / : /^Changed Observation of Offense to(?: "|:\n> )/);
+        // Pau, 10 Dec 2026 (port from the sibling app): "Changed … to …" with FORM_EDIT_NOOP_GUARD_ENABLED on or off.
+        expect(reply.content).toMatch(/^Changed Observation of Offense to(?: "|:\n> )/);
         expect(reply.content, "the tool's text was shown").not.toContain("I added that");
         // One model call: the main one; no revision, no draft.
         expect(t.calls().chat - calls.chat).toBe(1);
