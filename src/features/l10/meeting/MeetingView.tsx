@@ -140,6 +140,12 @@ export function MeetingView({
   // Only a person the Hub lists for this meeting (by their sign-in id), with their full name, gets a rating row of their own.
   const meListed = (mentionPeople.find((p) => p.id === viewer.id)?.name ?? "").trim();
   /** Who rates the meeting at Conclude: the attendees, plus the signed-in person if they are not listed (see ratingAttendees). */
+  /**
+   * Who can own a new IDS issue: the meeting's people, plus its leader and the signed-in person when they are not on
+   * that list, so every attendee adds issues as themselves (port from the Leadership Hub, c00602c; Madeline, 3 Dec
+   * 2026: "i cannot add IDS topics to the STC DM L10 ... ensure all meeting attendee's can add to IDS").
+   */
+  const issueOwners = [...new Set([...people, ...(roster.leader?.trim() ? [roster.leader.trim()] : []), ...(myName ? [myName] : [])])];
   const meRating = raterName(attendees, meListed, viewer.name ?? "");
   const raters = ratingAttendees(attendees, doc.attendees ?? [], meRating);
   const live = timer.started && !timer.ended;
@@ -624,7 +630,7 @@ export function MeetingView({
                 }
               />
             )}
-            {view === "ids" && <Ids doc={doc} edit={edit} session={timer.sessionId ?? "pending"} meetingKey={info.key} voter={{ id: viewer.id, name: viewer.name || viewer.label }} attendees={attendees} addedBy={myName} headlines={agenda.some((a) => a.key === "headlines")} rocks={agenda.some((a) => a.key === "rocks")} bloom={bloom} people={people} />}
+            {view === "ids" && <Ids doc={doc} edit={edit} session={timer.sessionId ?? "pending"} meetingKey={info.key} voter={{ id: viewer.id, name: viewer.name || viewer.label }} attendees={attendees} addedBy={myName} headlines={agenda.some((a) => a.key === "headlines")} rocks={agenda.some((a) => a.key === "rocks")} bloom={bloom} people={issueOwners} />}
             {view === "conclude" && !(bloom && !timer.started) && (
               <Conclude
                 meetingKey={info.key}
@@ -663,7 +669,7 @@ export function MeetingView({
         <NewIssueButton
           open={parkOpen}
           setOpen={setParkOpen}
-          people={people}
+          people={issueOwners}
           me={myName}
           onAdd={(title, owner) => edit((d) => ({ ...d, issues: [...d.issues, { id: newItemId(), title, notes: "", resolved: false, owner, ...(myName ? { addedBy: myName } : {}) }] }))}
         />

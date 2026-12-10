@@ -1218,3 +1218,38 @@ describe("a side load that failed is said, not shown as empty", () => {
     expect(screen.queryByTestId("load-problems")).toBeNull();
   });
 });
+
+// Port from the Leadership Hub (c00602c, its #155). Madeline, 3 Dec 2026: "from the leadership hub, i cannot add IDS
+// topics to the STC DM L10. Can you please ensure all meeting attendee's can add to IDS?" The owner pickers offered only
+// the meeting's people list, so its leader, or anyone else in the meeting, could not add an issue as themselves.
+describe("every attendee can add an IDS issue as themselves", () => {
+  const options = (select: HTMLElement) => Array.from((select as HTMLSelectElement).options).map((o) => o.value);
+  const outsider = { id: viewer.id, name: "Robin Vale" };
+  const ledByOutsider: Roster = { ...roster, leader: "Dana Fenn" };
+
+  it("the New Issue window offers the meeting's leader and the signed-in person, and starts on the signed-in person", () => {
+    renderView({ roster: ledByOutsider, mentionPeople: [outsider] });
+    fireEvent.click(screen.getByRole("button", { name: "+ New Issue" }));
+    const select = within(screen.getByRole("form", { name: "New Issue" })).getByLabelText("Issue owner");
+    expect(options(select)).toEqual(["Avery Quill", "Bo Lark", "Cy Marlow", "Dana Fenn", "Robin Vale"]);
+    expect((select as HTMLSelectElement).value).toBe("Robin Vale");
+  });
+
+  it("the IDS page's quick add offers them too, and starts on the signed-in person", () => {
+    renderView({ roster: ledByOutsider, mentionPeople: [outsider] });
+    fireEvent.click(screen.getByRole("button", { name: /\d · IDS · Issues/ }));
+    const selects = screen.getAllByLabelText("Issue owner");
+    expect(selects.length).toBeGreaterThan(0);
+    for (const select of selects) {
+      expect(options(select)).toContain("Dana Fenn");
+      expect(options(select)).toContain("Robin Vale");
+      expect((select as HTMLSelectElement).value).toBe("Robin Vale");
+    }
+  });
+
+  it("someone already on the meeting's list is not offered twice", () => {
+    renderView({ roster: { ...roster, leader: "Bo Lark" }, mentionPeople: [{ id: viewer.id, name: "Avery Quill" }] });
+    fireEvent.click(screen.getByRole("button", { name: "+ New Issue" }));
+    expect(options(within(screen.getByRole("form", { name: "New Issue" })).getByLabelText("Issue owner"))).toEqual(["Avery Quill", "Bo Lark", "Cy Marlow"]);
+  });
+});
