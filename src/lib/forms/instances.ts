@@ -54,6 +54,7 @@ import {
   PERMANENT_ADDRESS_INCOMPLETE_MESSAGE,
 } from "./exit-submission-rules";
 import { blankBeforeSubmission, blankBeforeSubmissionMessage, blankRequiredFields, requiredFieldsMessage } from "./required-fields";
+import { OFFER_PAY_BOX_KEYS, offerPayBoxRefusal, offerPaySubmissionIssue, withOfferPayBoxes } from "./offer-pay-boxes";
 import { isIsoCalendarDate } from "./form-date-answer";
 import { getCurrentVersion, getVersion, type TemplateVersionRow } from "./repository";
 import { HELD_FOR_HR, asHrApprovalState, heldForHr, withoutHeldForHr, type HrApprovalState } from "./hr-approval-rules";
@@ -467,7 +468,8 @@ export async function loadInstance(id: string): Promise<LoadedInstance | null> {
 
   return {
     instance,
-    version: { ...version, document: withPayrollDeductAmountField(version.document) },
+    // OFFER_PAY_BOXES_ENABLED: an offer letter's pay line is loaded as two amount boxes (`offer-pay-boxes.ts`).
+    version: { ...version, document: withOfferPayBoxes(withPayrollDeductAmountField(version.document)) },
     values: mapped,
     events: (events.data ?? []).map((event) => ({
       kind: String(event.kind),
@@ -976,6 +978,16 @@ export async function saveInstanceValues(
     }
   }
   /*
+   * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): an offer letter's pay box takes an amount. Anything else, or an amount in
+   * the wrong box ($45,000 per hour), is refused with the reason and never printed. See `offer-pay-boxes.ts`.
+   */
+  for (const key of OFFER_PAY_BOX_KEYS) {
+    const refusal = key in result.values ? offerPayBoxRefusal(key, result.values[key]) : null;
+    if (!refusal) continue;
+    delete result.values[key];
+    result.rejected.push({ key, reason: refusal });
+  }
+  /*
    * A NOTICE DATE TYPED WHILE "SUBMITTED & FULFILLED NOTICE" IS UNTICKED IS REFUSED, and said so (Pau, 25 Nov 2026).
    * The box as it will stand after this save: what was sent, else what is stored.
    */
@@ -1344,6 +1356,9 @@ export function finalizePreflight(before: LoadedInstance, options: FinalizeOptio
     const incomplete = exitSubmissionProblems(document, before.instance.variantKey, before.values);
     if (incomplete.length > 0) throw new RequiredFieldsBlankError(incomplete, PERMANENT_ADDRESS_INCOMPLETE_MESSAGE);
   }
+  // An offer letter with the two pay boxes: exactly one, holding an amount (HR, 9 Dec 2026; `offer-pay-boxes.ts`).
+  const offerPay = offerPaySubmissionIssue(document, before.values);
+  if (offerPay) throw new RequiredFieldsBlankError(offerPay.fields, offerPay.message);
   const blankRequired = !requiredFieldsAtFinalizeEnabled() ? [] : blankRequiredFields(document, before.instance.variantKey, before.values);
   if (blankRequired.length > 0) throw new RequiredFieldsBlankError(blankRequired);
 

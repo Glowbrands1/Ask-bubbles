@@ -3,6 +3,7 @@ import { quoteNamesOption } from "@/lib/forms/option-label";
 import { whichFormChoice, whichFormEntry, type WhichFormEntry, type WhichFormRecord } from "./which-form";
 import "server-only";
 import { heldForHr, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
+import { OFFER_PAY_ANNUAL_KEY, OFFER_PAY_BOX_KEYS, OFFER_PAY_HOURLY_KEY, OFFER_PAY_LINE_KEY, OFFER_PAY_STILL_NEEDED_LABEL, hasOfferPayBoxes, offerPayFromWords, offerPayPrinted, routeOfferPay, withOfferPayBoxes } from "@/lib/forms/offer-pay-boxes";
 
 import { keptPlanSteps } from "@/lib/forms/stated-plan-steps";
 import { withReadersLineBox } from "@/lib/forms/readers-line-headings";
@@ -7290,18 +7291,34 @@ export async function proposeForm(
       } catch {
         return {};
       }
-      const missing = offerLetterBlankFields(document, {
-        candidate: employee.name,
-        hasLocation: Boolean(card.locationId),
-        hasFormDate: Boolean(card.formDate),
-      });
+      /*
+       * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): the letter's pay is one of two amount boxes. The manager's words decide
+       * which ("per hour", "per year", "salary"); an amount with neither is asked about, never guessed; no amount is asked
+       * for, as one line rather than two boxes.
+       */
+      const payBoxes = hasOfferPayBoxes(withOfferPayBoxes(document));
+      const pay = payBoxes ? offerPayFromWords(managerTurns(context), context.question) : undefined;
+      const missing = [
+        ...offerLetterBlankFields(withOfferPayBoxes(document), {
+          candidate: employee.name,
+          hasLocation: Boolean(card.locationId),
+          hasFormDate: Boolean(card.formDate),
+        }).filter((entry) => !OFFER_PAY_BOX_KEYS.has(entry.key)),
+        ...(pay === null ? [{ key: "pay", label: OFFER_PAY_STILL_NEEDED_LABEL }] : []),
+      ];
+      const payFacts = pay?.kind === "unclear"
+        ? { ask_exactly: pay.ask, pay_note: `The manager gave the pay without per hour or per year. End your reply with this question exactly: "${pay.ask}" Never guess which it is, by the amount or by the role.` }
+        : pay?.kind === "stated"
+          ? { pay: offerPayPrinted({ [pay.key]: pay.amount }) }
+          : {};
       return missing.length > 0
         ? {
             missing_fields: missing,
             missing_fields_note:
               "Ask only for these blank fields, by their labels. Do not ask about any other field: the form already has it. Do not ask again for a field the manager already answered.",
+            ...payFacts,
           }
-        : {};
+        : payFacts;
     })(),
     ...(priorStepsLeftOff.length > 0 ? { prior_steps_left_off: priorStepsLeftOff, prior_steps_note: "These earlier steps were left off the card's Prior actions; the others are on it. Say which one and why in one line, and ask the manager for that step's date if it was meant to be an earlier one." } : {}),
     ...((await outsideScopeSalon(context)) ?? (card.namedLocationOutOfScope ? { store_outside_scope: card.namedLocationOutOfScope } : {})),
@@ -8088,6 +8105,45 @@ export async function editForm(
      * "details" on a Coaching Form were refused as unknown fields until the step limit): a name for the account is the
      * form's own account field (Observation on a CA, Details of Coaching on a coaching form).
      */
+    /*
+     * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): "Do they have to be specific to say it's $45,000 per year?" An offer
+     * letter's pay is written into the box the manager's words name, the amount only, as their own edit (via chat); the
+     * other box is cleared. An amount they did not say is refused, and one without per hour or per year is asked about
+     * ("Is $45,000 per hour or per year?"), never guessed (`offer-pay-boxes.ts`).
+     */
+    {
+      const payKeys = [OFFER_PAY_HOURLY_KEY, OFFER_PAY_ANNUAL_KEY, OFFER_PAY_LINE_KEY];
+      if (payKeys.some((key) => key in values) && hasOfferPayBoxes(parseFormDocument(loaded.version.document))) {
+        const routed = routeOfferPay(values, managerTurns(context), context.question);
+        if (routed.refused.length > 0) {
+          const refusal = routed.refused.map((entry) => entry.reason).join(" ");
+          if (routed.ask) return { reason_code: "pay_unit_unclear", error: refusal, ask_exactly: routed.ask };
+          return { reason_code: "pay_not_stated", error: refusal };
+        }
+        const pay = Object.fromEntries(Object.entries(routed.values).filter(([key]) => OFFER_PAY_BOX_KEYS.has(key)));
+        // The one writer's own entry (FORM_EDIT_SINGLE_WRITER_ENABLED, on in production); off, the manager's save as before.
+        const saved = formEditSingleWriterEnabled()
+          ? await (await import("@/lib/forms/form-write")).offerPayWrite(id, pay, context.actor.subject)
+          : { rejected: (await (await import("@/lib/forms/instances")).saveInstanceValues(id, { values: pay, checked: {} }, context.actor.subject, { via: "chat" })).rejected.filter((entry) => OFFER_PAY_BOX_KEYS.has(entry.key)) };
+        if (saved.rejected.length > 0) return { reason_code: "pay_refused", error: `${saved.rejected.map((entry) => entry.reason).join(" ")} Nothing was written to the pay.` };
+        for (const key of payKeys) delete values[key];
+        const before = (key: string) => loaded.values.find((row) => row.fieldKey === key)?.value ?? "";
+        const changes = Object.entries(pay)
+          .filter(([key, value]) => before(key) !== value)
+          .map(([key, value]) => ({ field: key, before: before(key), after: value }));
+        const merged = mergeSaved(effects.formUpdate, id, changes);
+        effects.formUpdate = { instanceId: id, updated: merged.saved.map((row) => row.field), saved: merged.saved, putBack: merged.putBack };
+        const printed = offerPayPrinted(pay);
+        if (Object.keys(values).length === 0) {
+          return {
+            updated: changes.map((change) => change.field),
+            saved: changes,
+            refused: [],
+            note: `Saved: the letter's pay now reads "${printed}". Tell the manager that, and claim nothing else.`,
+          };
+        }
+      }
+    }
     const fieldKeys = documentFieldKeys(loaded.version.document);
     const accountField = ["observation", "coaching_details"].find((key) => fieldKeys.has(key)) ?? null;
     /* Batch B (code-check #27): no field is renamed for the model; an unknown one is refused with the form's own keys. */
