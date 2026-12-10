@@ -287,6 +287,10 @@ const FLIPPED_AFTER_FIXTURE: readonly string[] = [
   "ALL_FIELDS_REQUIRED_ENABLED",
   // Changed on purpose (flag now on in production, 29 Nov): the recorded Coaching cards now open "You haven't told me what happened yet." where the fixture has "Everything I need is here", which predates it; so it is compared with it off.
   "COACHING_ASKS_WHAT_HAPPENED_ENABLED",
+  // Changed on purpose (10 Dec 2026, Pau: "add to whats new - 'revised as per HR'"): on in production. The recorded
+  // Corrective Action is finalized with no follow-up date, which is now refused (the manager enters it, HR 9 Dec 2026);
+  // the fixture predates it, so it is compared with it off.
+  "FOLLOW_UP_DATE_REQUIRED_ENABLED",
 ];
 const PRODUCTION = [...PRODUCTION_FLAGS.on, ...PRODUCTION_FLAGS.assumedOn].filter((name) => !([FLAG, ...STEP_B, "FORM_EDIT_TOOL_IN_STREAM_ENABLED", "POLICY_PAGE_ON_CARD_ENABLED", ...FLIPPED_AFTER_FIXTURE] as readonly string[]).includes(name));
 const TOUCHED = [...new Set([FLAG, ...STEP_B, "FORM_EDIT_TOOL_IN_STREAM_ENABLED", ...PRODUCTION, ...PRODUCTION_FLAGS.off])];
