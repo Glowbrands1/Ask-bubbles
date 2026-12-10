@@ -24,7 +24,8 @@ import {
   listInstances,
   loadInstance,
 } from "@/lib/forms/instances";
-import { instanceListFilterFor, visibleInstances } from "@/lib/forms/instance-scope";
+import { monitoringListFilterFor, visibleInstances } from "@/lib/forms/instance-scope";
+import { coachingOutOfHrView } from "@/lib/forms/hr-coaching-hidden";
 import { authorizeLocation } from "@/lib/forms/location-scope";
 import { isProposalId } from "@/lib/forms/proposal-id";
 import { checkProposalIsCurrent } from "@/lib/forms/proposal-currency";
@@ -153,10 +154,13 @@ export async function GET(request: Request) {
      * fails closed if they ever drift.
      */
     // PRIVATE_CREATOR_FORMS: over-read, then trim to the default page of 200; off, as before.
+    // HR's list leaves out other people's coaching forms (HR, 9 Dec 2026; `hr-coaching-hidden.ts`), as the page does.
     const instances = visibleInstances(
       actor,
-      await listInstances(privateCreatorsActive() ? privateAwareLimit(200) : undefined, instanceListFilterFor(actor)),
-    ).slice(0, 200);
+      await listInstances(privateCreatorsActive() ? privateAwareLimit(200) : undefined, monitoringListFilterFor(actor)),
+    )
+      .filter((instance) => !coachingOutOfHrView(actor, instance))
+      .slice(0, 200);
 
     // The sweep's shape is returned alongside so the screen can say "Delete 5
     // demo forms" with a real number rather than counting what it happens to

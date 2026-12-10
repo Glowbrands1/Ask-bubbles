@@ -22,8 +22,10 @@ import { requirePagePermission } from "@/lib/auth/page";
 import { noteAppUsage } from "@/lib/analytics/app-usage";
 import {
   instanceListFilterFor,
+  monitoringListFilterFor,
   visibleInstances,
 } from "@/lib/forms/instance-scope";
+import { coachingOutOfHrView } from "@/lib/forms/hr-coaching-hidden";
 import { pageFormsAccess } from "@/lib/forms/page-scope";
 import { mayDeleteFinalizedForm } from "@/lib/forms/finalized-delete";
 import { HrApprovalTabs, HrApprovedList, HrQueueList, MyFormsWithHr, SiblingHrQueueList } from "@/features/forms/hr-approval-lists";
@@ -178,8 +180,13 @@ export default async function FormMonitoringPage({
       // PRIVATE_CREATOR_FORMS: over-read, then trim to the page of 200; one row more than the page either way, so the
       // page can say when it stopped (QA, 24 Nov 2026: a count of loaded rows must say that is what it is).
       const requested = privateCreatorsActive() ? privateAwareLimit(LIST_LIMIT + 1) : LIST_LIMIT + 1;
-      const read = await listInstances(requested, instanceListFilterFor(access.actor));
-      const instances = visibleInstances(access.actor, read);
+      /*
+       * HR'S LIST LEAVES OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026: "Can those be like removed from my view since
+       * I don't have to track them and they don't need my approval?"; `hr-coaching-hidden.ts`): narrowed in the query
+       * and re-checked here. HR's search by employee above still finds them.
+       */
+      const read = await listInstances(requested, monitoringListFilterFor(access.actor));
+      const instances = visibleInstances(access.actor, read).filter((instance) => !coachingOutOfHrView(access.actor, instance));
       listCapped = read.length >= requested || instances.length > LIST_LIMIT;
       instances.splice(LIST_LIMIT);
       const toMonitored = (instance: InstanceRow): MonitoredForm => ({
