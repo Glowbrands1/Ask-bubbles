@@ -4,6 +4,7 @@ import { businessToday } from "@/lib/business-date";
 
 import type { FormsActor } from "./access";
 import { attentionSummary, followUpState, type AttentionSummary } from "./follow-up";
+import { coachingOutOfHrView } from "./hr-coaching-hidden";
 import { visibleInstances } from "./instance-scope";
 import { listAllOutstandingFollowUps, type InstanceRow } from "./instances";
 import { configuredExcludedNames, isProductionRecord } from "./production-records";
@@ -47,7 +48,12 @@ export function followUpQueueOf(
   options: { readonly actor: FormsActor; readonly today?: string; readonly excludedNames?: Set<string> },
 ): FollowUpQueue {
   const today = options.today ?? businessToday();
-  const readable = visibleInstances(options.actor, [...outstanding]);
+  /*
+   * HR'S QUEUE LEAVES OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026: "Can those be like removed from my view since
+   * I don't have to track them"; `hr-coaching-hidden.ts`): before anything is counted, so the banner, the pills, the
+   * Overview, the rail badge, the calendar and read_follow_ups agree, and none of them is called a test record.
+   */
+  const readable = visibleInstances(options.actor, [...outstanding]).filter((instance) => !coachingOutOfHrView(options.actor, instance));
   const excludedNames = options.excludedNames ?? configuredExcludedNames();
   const forms = readable.filter((instance) =>
     isProductionRecord(

@@ -3,6 +3,7 @@ import { quoteNamesOption } from "@/lib/forms/option-label";
 import { whichFormChoice, whichFormEntry, type WhichFormEntry, type WhichFormRecord } from "./which-form";
 import "server-only";
 import { heldForHr, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
+import { OFFER_PAY_ANNUAL_KEY, OFFER_PAY_BOX_KEYS, OFFER_PAY_HOURLY_KEY, OFFER_PAY_LINE_KEY, OFFER_PAY_STILL_NEEDED_LABEL, hasOfferPayBoxes, offerPayFromWords, offerPayPrinted, routeOfferPay, withOfferPayBoxes } from "@/lib/forms/offer-pay-boxes";
 
 import { keptPlanSteps } from "@/lib/forms/stated-plan-steps";
 import { withReadersLineBox } from "@/lib/forms/readers-line-headings";
@@ -33,7 +34,7 @@ import { COMPANY_LOCATION_NICKNAMES } from "@/config/company/locations";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { blankFormPhrase } from "@/lib/forms/forms-guide";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
-import { offerLetterBlankFields } from "@/lib/forms/offer-letter-library";
+import { OFFER_LETTER_TEMPLATE_KEYS, offerLetterBlankFields, offerLetterDateFromWords } from "@/lib/forms/offer-letter-library";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { authorizedSalonIds, PLACE_LEVEL, readSalonMentions, rosterSalonName, salonStreet } from "./places";
 import { withinRosterLimit, type DirectoryRosterRow } from "@/lib/forms/employee-roster";
@@ -72,7 +73,9 @@ import {
   parallelReadsEnabled,
   exitRequestNameIsSubjectEnabled,
   exitTermShorthandAsksEnabled,
+  followUpDateRequiredEnabled,
 } from "@/lib/config/chat-quality-flags";
+import { followUpRequiredKind } from "@/lib/forms/follow-up-required";
 import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
 import { isTerminationLetter } from "@/lib/forms/termination-letter";
@@ -2384,7 +2387,56 @@ async function findFormsByTopic(context: ToolContext, input: { form?: unknown; d
   }
 }
 
-export async function findPastForms(context: ToolContext, input: { employee_name?: unknown; form?: unknown; date?: unknown; date_from?: unknown; date_to?: unknown; about?: unknown; forms_on_file_evidence?: unknown; open?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
+/** find_past_forms, with HR's tracking spreadsheet beside the forms on file for HR (`withHrTrackingSheet`). */
+export async function findPastForms(context: ToolContext, input: Parameters<typeof findPastFormsRead>[1], effects?: ToolEffects): Promise<ToolResult> {
+  return withHrTrackingSheet(context, input, await findPastFormsRead(context, input, effects));
+}
+
+/**
+ * HR'S TRACKING SPREADSHEET BESIDE THE FORMS ON FILE (HR, 9 Dec 2026: "I look for that employee's name in my spreadsheet
+ * to see, oh, did they have any other corrective actions?"). A lookup of one person's forms also returns their lines on
+ * HR's spreadsheet from before the app (`hr-tracking-read.ts`), for HR approvers and administrators only; nobody else
+ * sees the key. Kept apart from `forms`: they are not forms on file, cannot be opened, and never change the counts.
+ * Not added to a refusal, a which-person question, or an open request (that opens a form on file).
+ */
+async function withHrTrackingSheet(context: ToolContext, input: { employee_name?: unknown; open?: unknown }, result: ToolResult): Promise<ToolResult> {
+  const typed = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
+  if (typed === "" || input.open === true || !Array.isArray(result.forms)) return result;
+  if ("reason_code" in result || "names_on_file" in result || "close_names" in result || "did_you_mean" in result) return result;
+  const actor = await turnFormsActor(context).catch(() => null);
+  if (!actor) return result;
+  const { readHrTrackingFor } = await import("@/lib/forms/hr-tracking-read");
+  const read = await readHrTrackingFor(actor, typed);
+  if (read.kind === "not_allowed") return result;
+  const app = appConfig().appName;
+  if (read.kind === "failed") {
+    return { ...result, hr_tracking_sheet: { read_failed: `HR's tracking spreadsheet (from before ${app}) could not be read just now. Say so in one line; never say there is nothing on it.` } };
+  }
+  return {
+    ...result,
+    hr_tracking_sheet: {
+      about: `HR's own tracking spreadsheet: the corrective actions, exits, offers and transfers HR tracked before they went through ${app}. Lines from it, not forms on file: they cannot be opened or edited, and they are never in the forms' counts.`,
+      ...(read.uploadedOn ? { uploaded_on: read.uploadedOn } : {}),
+      lines: read.entries.map((entry) => ({
+        record: entry.kind,
+        employee: entry.employee,
+        date: entry.date,
+        ...(entry.decided ? { approved_or_effective: entry.decided } : {}),
+        ...(entry.level ? { level: entry.level } : {}),
+        ...(entry.what ? { what: untrusted(entry.what) } : {}),
+        ...(entry.location ? { location: entry.location } : {}),
+        ...(entry.notes ? { hr_notes: untrusted(entry.notes) } : {}),
+        ...(entry.tracked ? { tracked: untrusted(entry.tracked) } : {}),
+      })),
+      ...(read.more ? { more: "Only the newest lines are listed." } : {}),
+      how_to_use: read.entries.length === 0
+        ? "No line for this person on HR's tracking spreadsheet."
+        : "List these apart from the forms on file, under \"HR's tracking sheet\", one line each with its date, level and what it was. A corrective action here is an earlier step for this person: when the level of a new corrective action is asked about, count it with the forms on file, as HR does. Never add one to a card's Prior actions unless the manager asks.",
+    },
+  };
+}
+
+async function findPastFormsRead(context: ToolContext, input: { employee_name?: unknown; form?: unknown; date?: unknown; date_from?: unknown; date_to?: unknown; about?: unknown; forms_on_file_evidence?: unknown; open?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
   const typed = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
   /* FORM_TOPIC_SEARCH_ENABLED (port of the sibling app's #1266): a topic with no employee searches every visible form's saved text. */
   const topicAsked = typed === "" && input.open !== true && typeof input.about === "string" && input.about.trim() !== "";
@@ -6650,7 +6702,8 @@ export async function proposeForm(
   const card: ChatFormProposal = {
     ...proposal,
     sourceMessageIds: requestIds,
-    formDate: exitTermination ? exitTermination.date : formDatedToday ? givenFormDate : datesAsked.length > 0 || futureDate ? null : date ?? (fromAnotherRequest(ownFormDate) || isPriorDate(ownFormDate) ? null : ownFormDate) ?? null,
+    /* HR (8 Dec 2026): an offer letter is dated the day it is written, or the date the manager gave the letter itself; never its start or effective date. */
+    formDate: OFFER_LETTER_TEMPLATE_KEYS.has(template.key) ? offerLetterDateFromWords(requestWords, today) : exitTermination ? exitTermination.date : formDatedToday ? givenFormDate : datesAsked.length > 0 || futureDate ? null : date ?? (fromAnotherRequest(ownFormDate) || isPriorDate(ownFormDate) ? null : ownFormDate) ?? null,
     fromAgentLoop: true as const,
     /* QA item 17 (20 Nov 2026): an exit card the model decided is a termination (locked on the word) tells Create, as the CA's does. */
     ...(level ? { warningLevel: level } : loopTermination || exitTermination ? { loopTermination: true as const } : {}),
@@ -7259,8 +7312,17 @@ export async function proposeForm(
      * said on the card so the reply never denies a follow-up the saved form will have.
      */
     ...((() => {
-      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today });
-      return followUp ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : {};
+      /*
+       * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): Create sets no default date. A date the manager stated is
+       * follow_up_on_create as before; a Corrective Action, exit or offer letter card with none asks for it
+       * (follow_up_not_set), since Finalize refuses it without one.
+       */
+      const managerSetsDate = followUpDateRequiredEnabled()
+        ? { required: followUpRequiredKind({ templateKey: template.key }), employeeName: card.employeeName ?? employee.name }
+        : undefined;
+      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today, ...(managerSetsDate ? { managerSetsDate } : {}) });
+      if (!followUp) return {};
+      return followUp.date ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : { follow_up_not_set: { say_exactly: followUp.line } };
     })()),
     /*
      * QA's live re-test B8 (21 Nov 2026): a former employee's card gave both staff_list (the not-on-the-staff-list line) and
@@ -7376,18 +7438,34 @@ export async function proposeForm(
       } catch {
         return {};
       }
-      const missing = offerLetterBlankFields(document, {
-        candidate: employee.name,
-        hasLocation: Boolean(card.locationId),
-        hasFormDate: Boolean(card.formDate),
-      });
+      /*
+       * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): the letter's pay is one of two amount boxes. The manager's words decide
+       * which ("per hour", "per year", "salary"); an amount with neither is asked about, never guessed; no amount is asked
+       * for, as one line rather than two boxes.
+       */
+      const payBoxes = hasOfferPayBoxes(withOfferPayBoxes(document));
+      const pay = payBoxes ? offerPayFromWords(managerTurns(context), context.question) : undefined;
+      const missing = [
+        ...offerLetterBlankFields(withOfferPayBoxes(document), {
+          candidate: employee.name,
+          hasLocation: Boolean(card.locationId),
+          hasFormDate: Boolean(card.formDate),
+        }).filter((entry) => !OFFER_PAY_BOX_KEYS.has(entry.key)),
+        ...(pay === null ? [{ key: "pay", label: OFFER_PAY_STILL_NEEDED_LABEL }] : []),
+      ];
+      const payFacts = pay?.kind === "unclear"
+        ? { ask_exactly: pay.ask, pay_note: `The manager gave the pay without per hour or per year. End your reply with this question exactly: "${pay.ask}" Never guess which it is, by the amount or by the role.` }
+        : pay?.kind === "stated"
+          ? { pay: offerPayPrinted({ [pay.key]: pay.amount }) }
+          : {};
       return missing.length > 0
         ? {
             missing_fields: missing,
             missing_fields_note:
               "Ask only for these blank fields, by their labels. Do not ask about any other field: the form already has it. Do not ask again for a field the manager already answered.",
+            ...payFacts,
           }
-        : {};
+        : payFacts;
     })(),
     ...(priorStepsLeftOff.length > 0 ? { prior_steps_left_off: priorStepsLeftOff, prior_steps_note: "These earlier steps were left off the card's Prior actions; the others are on it. Say which one and why in one line, and ask the manager for that step's date if it was meant to be an earlier one." } : {}),
     ...((await outsideScopeSalon(context)) ?? (card.namedLocationOutOfScope ? { store_outside_scope: card.namedLocationOutOfScope } : {})),
@@ -8174,6 +8252,45 @@ export async function editForm(
      * "details" on a Coaching Form were refused as unknown fields until the step limit): a name for the account is the
      * form's own account field (Observation on a CA, Details of Coaching on a coaching form).
      */
+    /*
+     * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): "Do they have to be specific to say it's $45,000 per year?" An offer
+     * letter's pay is written into the box the manager's words name, the amount only, as their own edit (via chat); the
+     * other box is cleared. An amount they did not say is refused, and one without per hour or per year is asked about
+     * ("Is $45,000 per hour or per year?"), never guessed (`offer-pay-boxes.ts`).
+     */
+    {
+      const payKeys = [OFFER_PAY_HOURLY_KEY, OFFER_PAY_ANNUAL_KEY, OFFER_PAY_LINE_KEY];
+      if (payKeys.some((key) => key in values) && hasOfferPayBoxes(parseFormDocument(loaded.version.document))) {
+        const routed = routeOfferPay(values, managerTurns(context), context.question);
+        if (routed.refused.length > 0) {
+          const refusal = routed.refused.map((entry) => entry.reason).join(" ");
+          if (routed.ask) return { reason_code: "pay_unit_unclear", error: refusal, ask_exactly: routed.ask };
+          return { reason_code: "pay_not_stated", error: refusal };
+        }
+        const pay = Object.fromEntries(Object.entries(routed.values).filter(([key]) => OFFER_PAY_BOX_KEYS.has(key)));
+        // The one writer's own entry (FORM_EDIT_SINGLE_WRITER_ENABLED, on in production); off, the manager's save as before.
+        const saved = formEditSingleWriterEnabled()
+          ? await (await import("@/lib/forms/form-write")).offerPayWrite(id, pay, context.actor.subject)
+          : { rejected: (await (await import("@/lib/forms/instances")).saveInstanceValues(id, { values: pay, checked: {} }, context.actor.subject, { via: "chat" })).rejected.filter((entry) => OFFER_PAY_BOX_KEYS.has(entry.key)) };
+        if (saved.rejected.length > 0) return { reason_code: "pay_refused", error: `${saved.rejected.map((entry) => entry.reason).join(" ")} Nothing was written to the pay.` };
+        for (const key of payKeys) delete values[key];
+        const before = (key: string) => loaded.values.find((row) => row.fieldKey === key)?.value ?? "";
+        const changes = Object.entries(pay)
+          .filter(([key, value]) => before(key) !== value)
+          .map(([key, value]) => ({ field: key, before: before(key), after: value }));
+        const merged = mergeSaved(effects.formUpdate, id, changes);
+        effects.formUpdate = { instanceId: id, updated: merged.saved.map((row) => row.field), saved: merged.saved, putBack: merged.putBack };
+        const printed = offerPayPrinted(pay);
+        if (Object.keys(values).length === 0) {
+          return {
+            updated: changes.map((change) => change.field),
+            saved: changes,
+            refused: [],
+            note: `Saved: the letter's pay now reads "${printed}". Tell the manager that, and claim nothing else.`,
+          };
+        }
+      }
+    }
     const fieldKeys = documentFieldKeys(loaded.version.document);
     const accountField = ["observation", "coaching_details"].find((key) => fieldKeys.has(key)) ?? null;
     /* Batch B (code-check #27): no field is renamed for the model; an unknown one is refused with the form's own keys. */

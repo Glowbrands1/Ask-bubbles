@@ -5,6 +5,7 @@ import type { Role } from "@/types";
 
 import { field, type TemplateSeed } from "./catalog";
 import { fieldsForVariant, type FormBlock, type FormDocument, type FormField } from "./document";
+import { datesInText } from "./form-date-answer";
 
 /**
  * ============================================================================
@@ -353,6 +354,82 @@ export function offerLetterDate(value: string): string {
   }).format(date);
 }
 
+/*
+ * THE PAY BULLET IS WRITTEN AS THE LETTER PRINTS IT (HR, 8 Dec 2026): "The Buff City Soap offer letters should
+ * reflect the compensation as $16.00 per hour or $42,000 per year, if you tell Bubbles 16 it doesnt add the $ or per
+ * hour". A pay line that is only an amount, with or without "$", "an hour", "/hr", "k" or "per year", is written out:
+ * hourly to the cent ("$16.00 per hour"), or a yearly salary with comma separators ("$42,000 per year"). A unit the
+ * manager typed decides; otherwise the letter's own pay line does (the Assistant Manager letter is hourly, the General
+ * Manager letter a salary), when the amount fits it (hourly under 1,000, a salary 1,000 and over). An amount that does
+ * not fit ("42000" on the hourly letter) is unclear: it is kept as typed, and the chat asks which it is, never guesses.
+ * A line with any other words is the manager's own wording and is kept as typed.
+ */
+const HOURLY_UNIT = /^(?:\/\s*(?:hr|hour)|(?:per|an?)\s+(?:hr|hour)|hourly|hr|hour)$/i;
+const YEARLY_UNIT = /^(?:\/\s*(?:yr|year)|(?:per|an?)\s+(?:yr|year)|annually|annual|yearly|salary|yr|year)$/i;
+const AMOUNT_ONLY = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(k)?\s*(.*?)\.?$/i;
+
+export type OfferPayReading =
+  | { kind: "written"; line: string }
+  | { kind: "as_typed" }
+  | { kind: "unclear"; amount: string; ask: string };
+
+export function readOfferPay(value: string, letterPay: "hourly" | "salary"): OfferPayReading {
+  const found = AMOUNT_ONLY.exec(value.trim());
+  if (!found) return { kind: "as_typed" };
+  const unit = (found[4] ?? "").trim();
+  const hourlySaid = HOURLY_UNIT.test(unit);
+  const yearlySaid = YEARLY_UNIT.test(unit);
+  if (unit !== "" && !hourlySaid && !yearlySaid) return { kind: "as_typed" };
+  const amount = Number(`${found[1]!.replace(/,/g, "")}${found[2] ?? ""}`) * (found[3] ? 1000 : 1);
+  if (!Number.isFinite(amount) || amount <= 0) return { kind: "as_typed" };
+  const hourly = `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} per hour`;
+  const yearly = `$${Math.round(amount).toLocaleString("en-US")} per year`;
+  if (hourlySaid) return { kind: "written", line: hourly };
+  if (yearlySaid) return { kind: "written", line: yearly };
+  if (letterPay === "hourly" && amount < 1000) return { kind: "written", line: hourly };
+  if (letterPay === "salary" && amount >= 1000) return { kind: "written", line: yearly };
+  const typed = value.trim();
+  return { kind: "unclear", amount: typed, ask: `Is ${typed.startsWith("$") ? typed : `$${typed}`} per hour or per year?` };
+}
+
+/** The pay bullet as the letter prints it: written out when it reads clearly, else exactly as typed. */
+export function offerPayLine(value: string, letterPay: "hourly" | "salary"): string {
+  const read = readOfferPay(value, letterPay);
+  return read.kind === "written" ? read.line : value;
+}
+
+/** Which pay the letter's own pay line is: the General Manager letter is a salary, every other offer letter hourly. */
+export function offerLetterPay(document: FormDocument): "hourly" | "salary" {
+  return document.style?.offerRole === "general-manager" ? "salary" : "hourly";
+}
+
+/** An offer letter's values with the pay bullet written out (`offerPayLine`); any other form's values unchanged. */
+export function withOfferPayLine(document: FormDocument, values: Record<string, string>): Record<string, string> {
+  if (document.style?.compose !== "offer-letter" || typeof values.pay_line !== "string") return values;
+  const written = offerPayLine(values.pay_line, offerLetterPay(document));
+  return written === values.pay_line ? values : { ...values, pay_line: written };
+}
+
+/** The question for a pay line the chat wrote that reads neither hourly nor yearly, or null. */
+export function offerPayQuestion(document: FormDocument, values: Record<string, string>): string | null {
+  if (document.style?.compose !== "offer-letter" || typeof values.pay_line !== "string") return null;
+  const read = readOfferPay(values.pay_line, offerLetterPay(document));
+  return read.kind === "unclear" ? read.ask : null;
+}
+
+/*
+ * THE LETTER DATE IS THE DAY THE LETTER IS WRITTEN (HR, 8 Dec 2026): "when you enter the effective date (for
+ * compensation) it uses that date as the date of the letter". The start date, the bonus effective date and every other
+ * date in the manager's words belong to those lines. Only a date the manager gives the letter itself ("letter date
+ * 12/1", "date the letter 12/1", "date of the letter is 12/1") is the letter date; otherwise it is today.
+ */
+const LETTER_DATE_BEFORE = /\b(?:letter\s+date|date\s+(?:of\s+)?the\s+letter|letter\s+(?:should\s+be\s+|is\s+)?dated)(?:\s+(?:is|as|to|of|should\s+be|will\s+be))?\s*[:=-]?\s*$/i;
+
+export function offerLetterDateFromWords(text: string, today: string): string {
+  const given = datesInText(text, today).filter((found) => LETTER_DATE_BEFORE.test(text.slice(Math.max(0, found.index - 40), found.index)));
+  return given.at(-1)?.iso ?? today;
+}
+
 /** An allowance left blank or answered N/A is not a bullet on the letter. */
 export function offerAllowanceLine(value: string | undefined): string | null {
   const trimmed = (value ?? "").trim().replace(/^[-\u2022]\s*/, "");
@@ -491,7 +568,7 @@ export function offerLetterRuns(role: OfferLetterRole, values: OfferLetterValues
     ? `${textOf(values, "bonus_program")} for the ${offerLocationName(textOf(values, "bonus_location"))}, effective ${bonusDate}.`
     : `${textOf(values, "bonus_program")} effective ${bonusDate}.`;
 
-  const bullets = [textOf(values, "pay_line"), bonus, offerAllowanceLine(values.cell_phone_allowance), textOf(values, "discount_line")]
+  const bullets = [offerPayLine(textOf(values, "pay_line"), generalManager ? "salary" : "hourly"), bonus, offerAllowanceLine(values.cell_phone_allowance), textOf(values, "discount_line")]
     .filter((line): line is string => Boolean(line && line.trim() !== ""))
     .map((line) => `- ${line.replace(/^[-\u2022]\s*/, "")}`);
 

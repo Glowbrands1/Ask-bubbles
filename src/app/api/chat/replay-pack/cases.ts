@@ -111,6 +111,11 @@ export interface ReplayContext {
   lastAttachments?(): readonly unknown[];
   /** The REPORT DATA block the answering model was last given (empty when none): Google reviews in chat, 18 Nov 2026. */
   lastReportData?(): string;
+  /**
+   * The Google Reviews page's day, month-by-month figures and removed reviews for this case (10 Dec 2026; see
+   * `GoogleReviewsMonthsOnFile`). Unset, the fixed figures of 18 Nov 2026 and no removed review.
+   */
+  googleReviewsMonthsOnFile?(data: GoogleReviewsMonthsOnFile): void;
   /** The answering model's last system prompt (its report-figure rule): Google reviews in chat, 18 Nov 2026. */
   lastSystem?(): string;
   values(instanceId: string): Record<string, string>;
@@ -189,6 +194,17 @@ export interface DirectoryRow {
   primaryLocationId?: string;
   /** NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED: Woven places this person at no store (a corporate office), as the staff list marks them. */
   nonLocation?: boolean;
+}
+
+/**
+ * `t.googleReviewsMonthsOnFile(data)` (10 Dec 2026): the Google Reviews page's day (`today`, Central `yyyy-mm-dd`), each
+ * store's qualifying reviews per month (store code → `yyyy-mm` → count; a month not given is 0; every store counts from
+ * Dec 2025), and the reviews Google removed (read only with GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED on).
+ */
+export interface GoogleReviewsMonthsOnFile {
+  today: string;
+  months: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  removed?: readonly import("@/lib/google-reviews/closed-month-changes").RemovedReview[];
 }
 
 export interface ReplayCase {

@@ -8,6 +8,7 @@ import {
   type GoalContext,
   type GoalRow,
 } from "@/lib/google-reviews/goals";
+import { monthEndLabel } from "@/lib/google-reviews/closed-month-changes";
 import type { MonthlyProgress } from "@/lib/google-reviews/monthly-progress";
 
 /**
@@ -390,6 +391,36 @@ const MONTHS_RULES = [
   "- Never state a month or total that is not written here, never estimate one, and never say there are no figures when they are written here.",
 ].join("\n");
 
+/** GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (10 Dec 2026): what to say with a closed month's figure. */
+export const REMOVED_AFTER_CLOSE_RULE =
+  "- A closed month's figure is after Google's removals. When giving one, say so, and where reviews counted in that month were removed by Google after it ended, say how many (so a figure seen earlier, in a screenshot or on another day, may have been higher).";
+
+/** The heading of the removed-after-close lines in the months section (with GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED on). */
+export const REMOVED_AFTER_CLOSE_HEADING = "Removed by Google after the month ended";
+
+/**
+ * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): per store shown ("<name> (store <number>)"), each
+ * closed month counted by the goal rule (`yyyy-mm`) and how many reviews counted in it Google removed after it ended.
+ * Undefined when the progress carries no removals (the flag off), so read_reviews is as before.
+ */
+export function removedAfterCloseFor(
+  progress: MonthlyProgress,
+  rows: readonly Pick<GoalRow, "storeCode">[],
+): Record<string, Record<string, number>> | undefined {
+  const shown = progress.rows.filter((row) => rows.some((entry) => entry.storeCode === row.storeCode));
+  if (!shown.some((row) => row.removedAfterClose !== undefined)) return undefined;
+  return Object.fromEntries(
+    shown.map((row) => [
+      `${row.displayName} (store ${googleStoreNumber(row.storeCode)})`,
+      Object.fromEntries(
+        progress.months.flatMap((month, i) =>
+          month === progress.currentMonth || row.beforeCounting[i] ? [] : [[month, row.removedAfterClose?.[i] ?? 0]],
+        ),
+      ),
+    ]),
+  );
+}
+
 export function formatReviewMonthsSection(input: {
   readonly progress: MonthlyProgress;
   /** The page's rows, already narrowed to any store the question names. */
@@ -428,6 +459,21 @@ export function formatReviewMonthsSection(input: {
   }
   if (rows.some((row) => row.beforeCounting.some(Boolean))) {
     lines.push("* Before this store counted the whole month: reviews Google dates to that month.");
+  }
+  /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): absent with it off, and the section is as before. */
+  if (rows.some((row) => row.removedAfterClose !== undefined)) {
+    lines.push(
+      "",
+      `${REMOVED_AFTER_CLOSE_HEADING}: reviews counted in a closed month that Google removed after that month ended. The figures above are already after these removals. A closed month not listed for a store had none.`,
+    );
+    for (const row of rows) {
+      const removed = progress.months
+        .map((month, i) => ({ month, count: row.removedAfterClose?.[i] ?? 0 }))
+        .filter(({ month, count }) => month !== progress.currentMonth && count > 0)
+        .map(({ month, count }) => `${monthName(month)}: ${count} removed by Google after ${monthEndLabel(month)}`);
+      lines.push(`- ${row.displayName} (store ${googleStoreNumber(row.storeCode)}): ${removed.length > 0 ? removed.join("; ") : "none"}.`);
+    }
+    return [...lines, "", MONTHS_RULES, REMOVED_AFTER_CLOSE_RULE].join("\n");
   }
   return [...lines, "", MONTHS_RULES].join("\n");
 }

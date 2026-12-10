@@ -12,6 +12,7 @@ import {
   type FormVariant,
 } from "./document";
 import { offerLetterRuns, type OfferLetterRun } from "./offer-letter-library";
+import { withOfferPayPrinted } from "./offer-pay-boxes";
 import { LEADING, PAGE, SIZE, pageLayout, type PageLayout } from "./paper";
 import { decodePng } from "./png";
 import { closingForDisplay } from "./required-closing";
@@ -1392,7 +1393,8 @@ function drawOfferLetter(sheet: Sheet, document: FormDocument, values: RenderVal
   if (!role) return;
   const width = PAGE.width - OFFER_LEFT - OFFER_RIGHT;
   sheet.y = offerStartY();
-  for (const run of offerLetterRuns(role, values.values)) {
+  // OFFER_PAY_BOXES_ENABLED: the pay bullet from the box that is filled ("$45,000 per year"); none filled, as stored.
+  for (const run of offerLetterRuns(role, withOfferPayPrinted(values.values))) {
     if (run.kind === "break") {
       sheet.newPage();
       sheet.y = offerStartY();

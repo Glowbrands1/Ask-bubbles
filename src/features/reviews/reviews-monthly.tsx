@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { monthEndLabel } from "@/lib/google-reviews/closed-month-changes";
 import { lastFullMonths } from "@/lib/google-reviews/quick-ranges";
 import type { MonthlyProgress, MonthlyStoreRow } from "@/lib/google-reviews/monthly-progress";
 import { cn } from "@/lib/utils/cn";
@@ -17,6 +18,10 @@ import { cn } from "@/lib/utils/cn";
  *
  * A month before the store started counting shows the 3–5★ reviews posted that
  * month, with a dotted underline, instead of a 0 (see `monthly-progress.ts`).
+ *
+ * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (10 Dec 2026; absent with it off): under a closed month's figure, how many
+ * reviews counted in it Google removed after the month ended ("6 · 5 removed by Google after Nov 30"), with a legend
+ * line under the table (see `lib/google-reviews/closed-month-changes.ts`).
  */
 
 const TH = "px-3 py-2.5 text-[11px] font-bold tracking-wide text-muted-foreground uppercase";
@@ -57,6 +62,8 @@ export function MonthlyTable({
 }) {
   const rows = store ? monthly.rows.filter((r) => r.storeCode === store) : monthly.rows;
   const firstYear = monthly.months[0]!.slice(0, 4);
+  /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: the legend line, when a figure on screen carries a removal. */
+  const removedShown = rows.some((r) => r.removedAfterClose?.some((count) => count > 0));
   const l3 = lastFullMonths(3, today);
   const l6 = lastFullMonths(6, today);
   const totals = [
@@ -95,6 +102,12 @@ export function MonthlyTable({
               {count}
             </span>
           )}
+          {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: absent with it off. */}
+          {row.removedAfterClose?.[i] ? (
+            <span className="block whitespace-nowrap text-[10px] font-normal text-muted-foreground">
+              · {row.removedAfterClose[i]} removed by Google after {monthEndLabel(monthly.months[i]!)}
+            </span>
+          ) : null}
         </td>
       ))}
       {totals.map((t) => (
@@ -119,6 +132,9 @@ export function MonthlyTable({
     l3: sum((r) => r.l3),
     l6: sum((r) => r.l6),
     ytd: sum((r) => r.ytd),
+    ...(rows.some((r) => r.removedAfterClose)
+      ? { removedAfterClose: monthly.months.map((_, i) => sum((r) => r.removedAfterClose?.[i] ?? 0)) }
+      : {}),
   };
 
   return (
@@ -170,6 +186,12 @@ export function MonthlyTable({
           </tfoot>
         ) : null}
       </table>
+      {removedShown ? (
+        <p className="px-4 py-2 text-[11px] text-muted-foreground">
+          &ldquo;Removed by Google after&rdquo; counts reviews counted in that month that Google removed after the month
+          ended; the month&rsquo;s figure is after those removals.
+        </p>
+      ) : null}
     </div>
   );
 }

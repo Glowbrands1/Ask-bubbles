@@ -1,3 +1,4 @@
+import { removedAfterCloseByStore, type ClosedMonthChanges } from "./closed-month-changes";
 import { baselineDay, isCounting, previousMonth, type GoalRow } from "./goals";
 
 /**
@@ -49,6 +50,12 @@ export interface MonthlyStoreRow {
   l3: number;
   l6: number;
   ytd: number;
+  /**
+   * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (absent with it off): per month, the reviews counted in that CLOSED
+   * month that Google removed after it ended (`closed-month-changes.ts`). The month's figure is already after them. The
+   * current month and a month before the store counted carry 0.
+   */
+  removedAfterClose?: number[];
 }
 
 export interface MonthlyProgress {
@@ -79,6 +86,8 @@ export function monthlyProgress(
   today: string,
   /** Per store code, `yyyy-mm` → 3–5★ reviews posted that month (Central). */
   posted: ReadonlyMap<string, ReadonlyMap<string, number>> = new Map(),
+  /** GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: the removed reviews. Absent, no row carries `removedAfterClose`. */
+  closedMonthChanges?: ClosedMonthChanges,
 ): MonthlyProgress {
   const months = perMonth.map((entry) => entry.month);
   const currentMonth = today.slice(0, 7);
@@ -116,6 +125,17 @@ export function monthlyProgress(
       ytd: sum(ytdMonths),
     };
   });
+
+  if (closedMonthChanges) {
+    const removed = removedAfterCloseByStore(
+      closedMonthChanges.removed,
+      current,
+      months,
+      currentMonth,
+      new Map(rows.map((row) => [row.storeCode, row.beforeCounting])),
+    );
+    for (const row of rows) row.removedAfterClose = removed.get(row.storeCode) ?? months.map(() => 0);
+  }
 
   return { months, currentMonth, l3Months, l6Months, ytdMonths, rows };
 }

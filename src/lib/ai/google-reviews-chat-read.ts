@@ -3,7 +3,9 @@ import "server-only";
 import { APPROVED_GOOGLE_STORES } from "@/config/company/google-reviews";
 import { supabaseReadiness } from "@/lib/config/server-env";
 import { EMPTY_QUERY, readGoalData, readMonthlyProgress, readPeriodTrend, readReviewPage, readStoreSummaries, type StoreSummary } from "@/lib/google-reviews/views";
-import type { GoalContext } from "@/lib/google-reviews/goals";
+import { readClosedMonthChanges } from "@/lib/google-reviews/closed-month-changes-read";
+import { centralToday, monthOf, type GoalContext } from "@/lib/google-reviews/goals";
+import { progressMonths } from "@/lib/google-reviews/monthly-progress";
 import { codeOfLocationId } from "@/lib/locations";
 import { hasPermission, activePermissionMatrix } from "@/lib/permissions";
 import { reportingScopeOf } from "@/lib/reporting/scope/authorized-locations";
@@ -16,6 +18,7 @@ import {
   formatReviewWeeksSection,
   isGoogleReviewQuestion,
   RECENT_REVIEWS_SHOWN,
+  removedAfterCloseFor,
   type RecentReview,
   type StoreWeekTrend,
   reviewsNotPermittedBlock,
@@ -27,6 +30,11 @@ export interface GoogleReviewsChatBlock {
   readonly text: string;
   /** True when the block carries review figures, not only a decline. */
   readonly figures: boolean;
+  /**
+   * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026; absent with it off): per store shown, each closed
+   * month's reviews counted in it that Google removed after it ended, for read_reviews' `removed_after_close`.
+   */
+  readonly removedAfterClose?: Record<string, Record<string, number>>;
 }
 
 /** When reviews were last saved: the newest store sync that completed, in full or in part. */
@@ -77,18 +85,24 @@ async function readRecentReviews(storeCodes: readonly string[], context: GoalCon
 /**
  * L3, L6, YTD and each month (manager request in the sibling app, 19 Nov 2026), from the page's own month-by-month
  * read. Only for a turn that asks for those periods; a failed read says so and never fails the figures above.
+ * With GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED on (10 Dec 2026), each closed month also says what Google removed
+ * after it ended (`readClosedMonthChanges`; off, nothing more is read and the section is as before).
  */
 async function readMonthsSection(
   question: string,
   rows: Parameters<typeof formatReviewMonthsSection>[0]["rows"],
   own: ReadonlySet<string>,
   now: Date,
-): Promise<string | null> {
+): Promise<{ text: string; removedAfterClose?: Record<string, Record<string, number>> } | null> {
   if (!asksForMonthlyPeriods(question) || rows.length === 0) return null;
   try {
-    return formatReviewMonthsSection({ progress: await readMonthlyProgress(now), rows, ownStoreCodes: own });
+    const today = centralToday(now);
+    const changes = await readClosedMonthChanges(progressMonths(today)[0]!, monthOf(today));
+    const progress = await readMonthlyProgress(now, undefined, changes);
+    const removedAfterClose = removedAfterCloseFor(progress, rows);
+    return { text: formatReviewMonthsSection({ progress, rows, ownStoreCodes: own }), ...(removedAfterClose ? { removedAfterClose } : {}) };
   } catch {
-    return "GOOGLE REVIEWS — L3, L6, YTD AND MONTH BY MONTH\n\nThe month-by-month figures could not be read just now. Give no L3, L6, YTD or monthly figure; point the manager to Google Reviews in the sidebar, Overview, Month by month.";
+    return { text: "GOOGLE REVIEWS — L3, L6, YTD AND MONTH BY MONTH\n\nThe month-by-month figures could not be read just now. Give no L3, L6, YTD or monthly figure; point the manager to Google Reviews in the sidebar, Overview, Month by month." };
   }
 }
 
@@ -152,8 +166,9 @@ export async function loadGoogleReviewsChatBlock(input: {
         : null;
     const months = await readMonthsSection(input.question, rows, own, input.now ?? new Date());
     return {
-      text: [month, weeks, months].filter(Boolean).join("\n\n"),
+      text: [month, weeks, months?.text].filter(Boolean).join("\n\n"),
       figures: rows.length > 0,
+      ...(months?.removedAfterClose ? { removedAfterClose: months.removedAfterClose } : {}),
     };
   } catch {
     return { text: reviewsUnavailableBlock("The Google review figures could not be read just now."), figures: false };

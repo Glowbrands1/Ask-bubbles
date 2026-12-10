@@ -1,13 +1,14 @@
 import { loadFormDeletionsChatBlock } from "@/lib/ai/form-deletions-chat-read";
 import { isGoogleReviewQuestion } from "@/lib/ai/google-reviews-chat";
 import { loadGoogleReviewsChatBlock } from "@/lib/ai/google-reviews-chat-read";
+import { googleReviewsClosedMonthChangesEnabled } from "@/lib/config/chat-quality-flags";
 import { assignmentTrackerText, canSeeAssignmentTracker, type AssignmentTracker } from "@/lib/ai-training/assignments";
 import { activePermissionMatrix, canAccessAdminConsole, hasPermission } from "@/lib/permissions";
 import { DOCUMENT_SOURCE_LABEL, DOCUMENT_STATUS_LABEL, KNOWLEDGE_CATEGORY_LABEL } from "@/data/knowledge-taxonomy";
 import { pagesToolLine, type PageReaderTool } from "@/config/ai-readable-pages";
 import { FORM_RECORDS_PERMISSION } from "@/lib/forms/chat-form-records";
 import { relativeBusinessDay } from "@/lib/forms/follow-up";
-import { WHATS_NEW, whatsNewFor, type WhatsNewRelease } from "@/config/whats-new";
+import { WHATS_NEW, WHATS_NEW_VISIBLE_DAYS, whatsNewFor, type WhatsNewRelease } from "@/config/whats-new";
 import { whatsNewVisibleFor, wovenHrNotifyFor } from "@/lib/whats-new/whats-new-access";
 import type { TrainingCatalog } from "@/lib/ai-training/types";
 import type { AccessScope, DocumentStatus, KnowledgeDocument, Permission, Role } from "@/types";
@@ -221,6 +222,10 @@ function reviewsQuestion(question: string, store: string | null, period: string 
   return isGoogleReviewQuestion(asked) ? asked : `Google reviews ${asked}`;
 }
 
+/** GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (10 Dec 2026): what removed_after_close means, and what to say with it. */
+export const REMOVED_AFTER_CLOSE_NOTE =
+  "removed_after_close: per store, for each closed month, how many reviews counted in that month Google removed after the month ended. The month figures (and L3, L6, YTD) are already after Google's removals: when giving a closed month's figure, say it is after Google's removals, and, where removed_after_close is above 0, how many reviews counted in that month Google removed after it ended (so a figure seen earlier may have been higher).";
+
 /** read_reviews({salon?, period?}): the Google Reviews page's figures, every store, the manager's own marked. */
 export async function readReviews(context: DataToolContext, input: { store?: unknown; period?: unknown }, deps: DataToolDeps = DEFAULT_DATA_TOOL_DEPS): Promise<ToolResult> {
   const block = await deps.loadReviewsBlock({
@@ -233,7 +238,11 @@ export async function readReviews(context: DataToolContext, input: { store?: unk
   return {
     figures: untrusted(block.text, REVIEWS_SOURCE),
     has_figures: block.figures,
-    note: "Give only these figures, with the period and the " + appConfig().locationWord + " each is for. The manager's own " + appConfig().locationWordPlural + " are marked; every " + appConfig().locationWord + " is shown, as the Google Reviews page shows them.",
+    /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): absent with it off. */
+    ...(block.removedAfterClose ? { removed_after_close: block.removedAfterClose } : {}),
+    note:
+      "Give only these figures, with the period and the " + appConfig().locationWord + " each is for. The manager's own " + appConfig().locationWordPlural + " are marked; every " + appConfig().locationWord + " is shown, as the Google Reviews page shows them." +
+      (block.removedAfterClose ? " " + REMOVED_AFTER_CLOSE_NOTE : ""),
   };
 }
 
@@ -981,6 +990,9 @@ export async function readWhatsNew(context: DataToolContext, input: { since?: un
     })),
     ...(total > shown ? { listed: shown, of: total } : {}),
     ...(from ? { since: formatBusinessDay(from) } : {}),
+    // What's New keeps 90 days (port from the sibling app, 10 Dec 2026). Asked about an older change, the answer says
+    // the page keeps the last 90 days, rather than that nothing changed.
+    kept_for: `The What's New page keeps updates for ${WHATS_NEW_VISIBLE_DAYS} days; older ones are no longer listed.`,
     note:
       (shown === 0
         ? from
@@ -1006,7 +1018,11 @@ export function dataToolSpecs(config: AppConfig) {
     {
       name: "read_reviews",
       description:
-        "The Google Reviews page's figures for every " + place + ", with the manager's own " + places + " marked: qualifying reviews month to date against the monthly goal, this week and last, the average star, and the newest reviews; with L3 (last 3 full months), L6 (last 6 full months), YTD and each month when the manager asks for a period. Narrowed to a " + place + " the manager names." + pagesToolLine(config.readablePages, "read_reviews"),
+        "The Google Reviews page's figures for every " + place + ", with the manager's own " + places + " marked: qualifying reviews month to date against the monthly goal, this week and last, the average star, and the newest reviews; with L3 (last 3 full months), L6 (last 6 full months), YTD and each month when the manager asks for a period. Narrowed to a " + place + " the manager names." +
+        (googleReviewsClosedMonthChangesEnabled()
+          ? " With the months, removed_after_close: for each closed month, how many reviews counted in it Google removed after the month ended (the month's figure is already after them)."
+          : "") +
+        pagesToolLine(config.readablePages, "read_reviews"),
       input_schema: {
         type: "object",
         properties: {
