@@ -6,6 +6,7 @@ import { APPROVED_GOOGLE_STORES } from "@/config/company/google-reviews";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import { classifyDatabaseError } from "./database-error";
+import type { ClosedMonthChanges, RemovedReview } from "./closed-month-changes";
 import { monthlyProgress, progressMonths, type MonthlyProgress } from "./monthly-progress";
 import { centralMidnight, centralToday, closedMonthContext, goalContext, monthOf, type GoalContext, type GoalRow } from "./goals";
 import type { GoogleFailureCode } from "./types";
@@ -357,6 +358,11 @@ export function deriveBlocker(input: {
 export interface GoalData {
   context: GoalContext;
   rows: GoalRow[];
+  /**
+   * One closed month only, and only with GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (absent with it off): per store
+   * code, the reviews counted in that month that Google removed after it ended (`closed-month-changes.ts`).
+   */
+  removedAfterClose?: Record<string, number>;
 }
 
 /** Maps the v2 counts function's rows to goal rows, in the allowlist's order. */
@@ -417,7 +423,12 @@ export async function readGoalData(now: Date = new Date(), client: SupabaseClien
  * own function (`readGoalDataForMonth`), so a month here is the figure the
  * leaderboard shows for that month. See `monthly-progress.ts`.
  */
-export async function readMonthlyProgress(now: Date = new Date(), client: SupabaseClient = getSupabaseAdmin()): Promise<MonthlyProgress> {
+export async function readMonthlyProgress(
+  now: Date = new Date(),
+  client: SupabaseClient = getSupabaseAdmin(),
+  /** GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (`readClosedMonthChanges`); absent, the table is as before. */
+  closedMonthChanges?: ClosedMonthChanges,
+): Promise<MonthlyProgress> {
   const today = centralToday(now);
   const months = progressMonths(today);
   const [perMonth, postedByStore] = await Promise.all([
@@ -430,5 +441,42 @@ export async function readMonthlyProgress(now: Date = new Date(), client: Supaba
       }),
     ),
   ]);
-  return monthlyProgress(perMonth, today, new Map(postedByStore));
+  return monthlyProgress(perMonth, today, new Map(postedByStore), closedMonthChanges);
+}
+
+/**
+ * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026; `closed-month-changes.ts`; never called with it off):
+ * the 3–5★ reviews created from `fromMonth` up to `toMonth` (exclusive; both `yyyy-mm`, Central) that a complete read
+ * later marked removed. Read from `google_reviews_feed`, since the goal counts leave removed reviews out; whether each
+ * counted is decided by the goal rule in `closed-month-changes.ts`. Read in pages, so none is dropped.
+ */
+export async function readRemovedReviews(fromMonth: string, toMonth: string, client: SupabaseClient = getSupabaseAdmin()): Promise<RemovedReview[]> {
+  const from = centralDayStart(`${fromMonth}-01`);
+  const to = centralDayStart(`${toMonth}-01`);
+  const size = 1000;
+  const out: RemovedReview[] = [];
+  for (let offset = 0; ; offset += size) {
+    const { data, error } = await client
+      .from("google_reviews_feed")
+      .select("id,store_code,google_review_id,star_rating,review_create_time,removed_at")
+      .not("removed_at", "is", null)
+      .gte("star_rating", 3)
+      .gte("review_create_time", from)
+      .lt("review_create_time", to)
+      .order("id", { ascending: true })
+      .range(offset, offset + size - 1);
+    check(error);
+    const page = (data ?? []) as Record<string, unknown>[];
+    for (const r of page) {
+      out.push({
+        id: String(r.id),
+        storeCode: String(r.store_code),
+        googleReviewId: String(r.google_review_id),
+        starRating: num(r.star_rating),
+        createdAt: String(r.review_create_time),
+        removedAt: String(r.removed_at),
+      });
+    }
+    if (page.length < size) return out;
+  }
 }
