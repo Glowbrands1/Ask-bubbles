@@ -18,6 +18,10 @@ import { lastResult, loopStandIn, type LoopView } from "./loop-stand-in";
  * OFFER_STORE_CHECK_EARLY_ENABLED (default off): the General Manager letter's Bonus location of a place that is no store
  * is refused when the chat writes it and when the card saves it, with "Enter a valid store"; it never reaches the PDF.
  * The approver's own letter (unflagged, as in the sibling app's #1477) is a Finalize rule, covered in `hr-approval-lifecycle.test.ts`.
+ *
+ * Before the flag was turned on (11 Dec 2026), the store text on production's offer letters was checked: a finalized
+ * General Manager letter of 8 Dec had "none" as its bonus location, which the check would have refused. "none" or "N/A"
+ * on the bonus location line now means no store: it is saved, and the bonus line prints without one.
  * Every person is invented.
  */
 const REPORT = `Offer-letter QA, 7 Dec 2026 (Cursor PR #1279): "A bonus location or store that is not exactly one Buff City Soap store used to be caught only when the PDF was drawn" and "An HR approver's own offer letter used to skip HR"; HR's own words not found; invented people`;
@@ -67,7 +71,7 @@ export const DEC7_OFFER_LETTER_BONUS_LOCATION_STORE_CASES: ReplayCase[] = [
     id: "dec7-offer-letter-bonus-location-not-a-store-refused-early",
     title: '"the bonus location is Atlantis" on a General Manager offer letter: refused with "Enter a valid store" when the chat writes it and when the card saves it, so it never reaches the PDF',
     report: REPORT,
-    status: { open: "OFFER_STORE_CHECK_EARLY_ENABLED is off in production: the line is saved as typed, and only the PDF refuses it" },
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       const { instanceId, model, reply } = await createdLetter(t, "Atlantis");
@@ -85,6 +89,26 @@ export const DEC7_OFFER_LETTER_BONUS_LOCATION_STORE_CASES: ReplayCase[] = [
       ]);
       expect(saved.offerStoreCheck).toBe(true);
       expect(t.values(instanceId).bonus_location ?? "").not.toBe("Atlantis");
+    },
+  },
+  {
+    id: "dec11-offer-letter-bonus-location-none-is-saved",
+    title: '"none" as a General Manager offer letter\'s bonus location (a manager\'s answer on a finalized letter, 8 Dec 2026): saved by the card, and never "Enter a valid store" from the chat or the card',
+    report: `Production offer letters checked before turning ${FLAG} on, 11 Dec 2026: a finalized General Manager letter's bonus location was "none"; invented people`,
+    status: "fixed",
+    fixFlags: [FLAG],
+    async run(t) {
+      const { instanceId, model, reply } = await createdLetter(t, "none");
+      // The chat saves a manager's field only from 8+ characters of their own message (edit_form's stated edits), so a
+      // four-letter "none" is the card's to type. What the chat must not do is call it an unknown store.
+      expect(JSON.stringify(editOutput(model))).not.toMatch(/Enter a valid store|not a Buff City Soap store/);
+      expect(reply.content).not.toMatch(/Enter a valid store|not a Buff City Soap store/);
+
+      for (const typed of ["none", "N/A"]) {
+        const saved = (await t.saveOnCard!(instanceId, { bonus_location: typed })) as { rejected?: { key: string; reason: string }[] };
+        expect(saved.rejected ?? [], typed).toEqual([]);
+        expect(t.values(instanceId).bonus_location, typed).toBe(typed);
+      }
     },
   },
   {
