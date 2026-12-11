@@ -17,9 +17,9 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
  * WHO IS ANSWERED. Only an email that is an ACTIVE account here. Anyone else gets `account: false` and nothing else.
  * The Hub sends only its own signed-in person's verified email.
  *
- * ONLY AI TRAINING (the AI Training reviewer, leadership meeting 11 Dec 2026): "I don't want all of the notifications. The only thing
- * that I was requesting was if somebody submitted their AI homework in Ask Sunny, I had to go into Ask Sunny to approve
- * it." Terminations, form requests and the rest stay in this app's own bell. So the Hub is sent, and can mark read,
+ * ONLY AI TRAINING (the AI Training reviewer, leadership meeting 11 Dec 2026): "I don't want all of the notifications."
+ * She asked only that AI homework submitted in the apps reach her in the Hub, so she need not open each app to review
+ * it; "It was mostly just getting the AI training." Terminations, form requests and the rest stay in this app's own bell. So the Hub is sent, and can mark read,
  * only that person's AI Training notifications (`ai_training_*`: a submission or resubmission to review, a review
  * received or done). "Mark all read" in the Hub marks only those read here; every other notification is left alone.
  *
