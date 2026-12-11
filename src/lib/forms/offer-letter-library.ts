@@ -77,6 +77,17 @@ export const OFFER_CLOSING =
 
 const ALLOWANCE_HELP = "Write the line as it should appear, or N/A if it does not apply.";
 
+/*
+ * WHO IS OFFERED A CELL PHONE ALLOWANCE (HR, 12 Dec 2026): "Assistant Salon Directors for STC and Assistant Store
+ * Managers for BCS are NOT entitled to cell phone reimbursements so please update the offer letters accordingly." The
+ * Assistant Manager letter has no allowance field, so the form and the chat never ask for one, and the printed letter
+ * never carries one, even from a draft started on an earlier revision that stored a value. The General Manager letter
+ * keeps the field.
+ */
+export function offerCarriesCellPhoneAllowance(role: OfferLetterRole): boolean {
+  return role === "general-manager";
+}
+
 function managerLine(
   key: string,
   label: string,
@@ -174,10 +185,14 @@ function offerDocument(role: OfferLetterRole): FormDocument {
       kind: "field",
       field: managerLine("bonus_effective_date", "Bonus effective date", "date"),
     },
-    {
-      kind: "field",
-      field: managerLine("cell_phone_allowance", "Cell phone allowance", "text", { help: ALLOWANCE_HELP }),
-    },
+    ...(offerCarriesCellPhoneAllowance(role)
+      ? [
+          {
+            kind: "field" as const,
+            field: managerLine("cell_phone_allowance", "Cell phone allowance", "text", { help: ALLOWANCE_HELP }),
+          },
+        ]
+      : []),
     {
       kind: "field",
       field: managerLine("discount_line", "Employee discount", "text", {
@@ -273,7 +288,7 @@ function offerSeed(role: OfferLetterRole): TemplateSeed {
     shortName: generalManager ? "GM Offer Letter" : "AM Offer Letter",
     description: generalManager
       ? "The full-time General Manager offer: salary, the store bonus, allowances, hours and the acceptance."
-      : "The full-time Assistant Manager offer: hourly pay, the store bonus, allowances, hours and the acceptance.",
+      : "The full-time Assistant Manager offer: hourly pay, the store bonus, the discount, hours and the acceptance.",
     category: "offers",
     layoutFamily: "standard",
     requiredPermission: "create_hiring_form",
@@ -285,15 +300,16 @@ function offerSeed(role: OfferLetterRole): TemplateSeed {
     document: offerDocument(role),
     variants: [],
     /*
-     * Revision 2 is not on production yet. It publishes the letterhead, the
-     * reports-to line, the General Manager hours, the store's state, and the
-     * creator's signature together. A production visit to Form Templates
-     * installs it over revision 1.
+     * Revision 2 publishes the letterhead, the reports-to line, the General
+     * Manager hours, the store's state, and the creator's signature together.
+     * Revision 3 (Assistant Manager only) takes the cell phone allowance off
+     * that letter (HR, 12 Dec 2026). A production visit to Form Templates
+     * installs it over the earlier revision.
      */
-    revision: 2,
+    revision: generalManager ? 2 : 3,
     revisionNote: generalManager
       ? "Revision 2 prints the JB & Associates letterhead. The letter reports to a position title, peak-season hours are 45+, each store prints with the state on its record, and the signature is the person who created the letter."
-      : "Revision 2 prints the JB & Associates letterhead. The letter reports to a position title, each store prints with the state on its record, and the signature is the person who created the letter.",
+      : "Revision 2 prints the JB & Associates letterhead. The letter reports to a position title, each store prints with the state on its record, and the signature is the person who created the letter. Revision 3 removes the cell phone allowance: Assistant Store Managers are not entitled to cell phone reimbursement.",
     bundledPdfName: generalManager ? "General Manager Offer Letter.pdf" : "Assistant Manager Offer Letter.pdf",
   };
 }
@@ -568,7 +584,7 @@ export function offerLetterRuns(role: OfferLetterRole, values: OfferLetterValues
     ? `${textOf(values, "bonus_program")} for the ${offerLocationName(textOf(values, "bonus_location"))}, effective ${bonusDate}.`
     : `${textOf(values, "bonus_program")} effective ${bonusDate}.`;
 
-  const bullets = [offerPayLine(textOf(values, "pay_line"), generalManager ? "salary" : "hourly"), bonus, offerAllowanceLine(values.cell_phone_allowance), textOf(values, "discount_line")]
+  const bullets = [offerPayLine(textOf(values, "pay_line"), generalManager ? "salary" : "hourly"), bonus, offerCarriesCellPhoneAllowance(role) ? offerAllowanceLine(values.cell_phone_allowance) : null, textOf(values, "discount_line")]
     .filter((line): line is string => Boolean(line && line.trim() !== ""))
     .map((line) => `- ${line.replace(/^[-\u2022]\s*/, "")}`);
 
