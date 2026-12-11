@@ -20,7 +20,6 @@ import { lastResult, loopStandIn, type LoopView } from "./loop-stand-in";
  */
 const REPORT = `HR, 9 Dec 2026: "if someone tells Bubbles in the offer letter that it's for a general manager and the pay is $45,000, Do they have to be specific to say it's $45,000 per year? … I don't know if we give them boxes where they enter the hourly pay or an annual salary so that it always transfers over to the letter correctly"; invented people`;
 const FLAG = "OFFER_PAY_BOXES_ENABLED";
-const OPEN = { open: "OFFER_PAY_BOXES_ENABLED is off in production: the letter has one typed pay line, the chat never asks per hour or per year, and the pay the manager gave is not written" };
 const TEMPLATE = "offer-letter-general-manager";
 const CANDIDATE = "Quinn Adler";
 const ASKED = `general manager offer letter for ${CANDIDATE}, the pay is $45,000`;
@@ -64,7 +63,8 @@ export const DEC9_HR_OFFER_PAY_BOXES_CASES: ReplayCase[] = [
     id: "dec9-hr-offer-pay-no-unit-is-asked",
     title: `"${ASKED}": the card's propose_form result asks "${QUESTION}" and never guesses which box`,
     report: REPORT,
-    status: OPEN,
+    // Changed on purpose: was open in production; OFFER_PAY_BOXES_ENABLED is on there since 11 Dec 2026 (owner: "switch on").
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       setUp(t);
@@ -81,7 +81,8 @@ export const DEC9_HR_OFFER_PAY_BOXES_CASES: ReplayCase[] = [
     id: "dec9-hr-offer-pay-per-year-answer-fills-annual-salary",
     title: `"${ASKED}", then "per year", then Create: Annual salary holds 45,000 and Hourly pay is empty (the letter reads $45,000 per year)`,
     report: REPORT,
-    status: OPEN,
+    // Changed on purpose: was open in production; OFFER_PAY_BOXES_ENABLED is on there since 11 Dec 2026 (owner: "switch on").
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       setUp(t);
@@ -99,7 +100,8 @@ export const DEC9_HR_OFFER_PAY_BOXES_CASES: ReplayCase[] = [
     id: "dec9-hr-offer-pay-edit-names-the-box",
     title: '"change the pay to $48,000 a year" on the letter: edit_form writes Annual salary 48,000 and clears Hourly pay; "make it 48000" (no unit) is asked about, not written',
     report: REPORT,
-    status: OPEN,
+    // Changed on purpose: was open in production; OFFER_PAY_BOXES_ENABLED is on there since 11 Dec 2026 (owner: "switch on").
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       setUp(t);
