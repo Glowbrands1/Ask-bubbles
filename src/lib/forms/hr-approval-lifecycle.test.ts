@@ -84,7 +84,7 @@ async function policyReview() {
 const bells = (to: string) => extra.app_notifications!.filter((row) => row.recipient_email === to);
 
 describe("which Finalize goes to HR", () => {
-  it("a manager's Policy Review does; their Coaching Form does not; HR's own form does not; with no approver, or off, nothing does", async () => {
+  it("a manager's Policy Review does; their Coaching Form does not; HR's own form does too; with no approver, or off, nothing does", async () => {
     const instance = await policyReview();
     expect(await finalizeGoesToHr(manager, instance)).toBe(true);
     const coaching = await createInstance({
@@ -92,7 +92,14 @@ describe("which Finalize goes to HR", () => {
       locationId: "loc-store-a", locationName: "Invented Store", createdBy: CREATOR, source: "manual", formDate: "2026-11-23",
     });
     expect(await finalizeGoesToHr(manager, coaching)).toBe(false);
-    expect(await finalizeGoesToHr(hr, instance)).toBe(false);
+    // Changed on purpose (owner, 11 Dec 2026: "let remove skipping her approval when she creates it"): HR's own form is
+    // sent for approval like anyone's (it used to skip it), and HR approves it on the card.
+    const hrOwn = await createInstance({
+      templateKey: "policy-review", variantKey: null, employeeName: "Juniper Calloway", employeeRole: null,
+      locationId: "loc-store-a", locationName: "Invented Store", createdBy: HR, source: "manual", formDate: "2026-11-23",
+    });
+    expect(await finalizeGoesToHr(hr, hrOwn)).toBe(true);
+    expect(await finalizeGoesToHr(hr, coaching)).toBe(false);
     // No active approver: nobody could approve it, so Finalize finalizes as before (owner, 23 Nov 2026).
     extra.form_hr_approvers = [{ app_user_id: HR, revoked_at: "2026-11-23T00:00:00Z" }];
     expect(await finalizeGoesToHr(manager, instance)).toBe(false);
@@ -103,7 +110,7 @@ describe("which Finalize goes to HR", () => {
     expect(await finalizeGoesToHr(manager, instance)).toBe(false);
   });
 
-  it("an HR approver's own offer letter still goes to HR; their other form does not", async () => {
+  it("an HR approver's own offer letter goes to HR, and so does their other form", async () => {
     const ownReview = await createInstance({
       templateKey: "policy-review",
       variantKey: null,
@@ -115,7 +122,9 @@ describe("which Finalize goes to HR", () => {
       source: "manual",
       formDate: "2026-11-23",
     });
-    expect(await finalizeGoesToHr(hr, ownReview)).toBe(false);
+    // Changed on purpose (owner, 11 Dec 2026: "let remove skipping her approval when she creates it"): an approver's own
+    // form no longer skips HR, whatever the template (coaching aside).
+    expect(await finalizeGoesToHr(hr, ownReview)).toBe(true);
 
     const letter = await createInstance({
       templateKey: "offer-letter-general-manager",

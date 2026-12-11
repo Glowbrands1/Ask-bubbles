@@ -198,6 +198,8 @@ async function load(viewer: Viewer, env: { flag?: boolean } = {}) {
   vi.doMock("@/lib/forms/hr-approval", () => ({
     hrApprovalViewFor: async () => null,
     finalizeGoesToHr: async () => false,
+    // HR's Finalize as HR's Approve (HR, 11 Dec 2026) is not what these readers test: never, here.
+    finalizeIsHrApproval: () => false,
     sendForHrApproval: async () => null,
     decideHrApproval: async () => null,
     commentOnHrApproval: async () => undefined,
