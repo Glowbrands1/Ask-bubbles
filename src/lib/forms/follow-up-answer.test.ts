@@ -4,7 +4,7 @@ import { followUpAnsweredFromContext, followUpDateFromQuote, monthDayKey } from 
 
 /**
  * Andrea's chat, 10–11 Dec 2026 (FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED). The card asked "Follow-up date: not set — enter
- * Rakhya's next scheduled shift." and she answered, on Thursday 10 Dec 2026, with her words as typed:
+ * Tamsin's next scheduled shift." and she answered, on Thursday 10 Dec 2026, with her words as typed:
  */
 const SAID = "her next shift is sunday  dec 13, payroll deduct does not apply";
 const TODAY = "2026-12-10"; // a Thursday

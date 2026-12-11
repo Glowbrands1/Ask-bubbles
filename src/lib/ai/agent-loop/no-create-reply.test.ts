@@ -8,10 +8,10 @@ const LINE = "There's no Create button on this card yet: tell me the date it hap
 describe("a reply over a card with no Create button", () => {
   it("drops every sentence that sends the manager to the button, and ends with what is missing", () => {
     const out = withoutCreatePrompt(
-      "Here's the Corrective Action Form for **Rakhya**.\n\n**Policy:** Attendance Policy, JBA Policy Manual p.14\n\nThe card above is still open; press Create when it looks right, or tell me what to change.",
+      "Here's the Corrective Action Form for **Tamsin**.\n\n**Policy:** Attendance Policy, JBA Policy Manual p.14\n\nThe card above is still open; press Create when it looks right, or tell me what to change.",
       LINE,
     );
-    expect(out).toBe(`Here's the Corrective Action Form for **Rakhya**.\n\n**Policy:** Attendance Policy, JBA Policy Manual p.14\n\n${LINE}`);
+    expect(out).toBe(`Here's the Corrective Action Form for **Tamsin**.\n\n**Policy:** Attendance Policy, JBA Policy Manual p.14\n\n${LINE}`);
   });
 
   it("answers \"there is no create draft button for me to press\" with the missing detail, not scrolling or refreshing", () => {

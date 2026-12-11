@@ -7,7 +7,7 @@ import { withYearlessDatesWritten } from "@/lib/forms/late-open";
  * THE FOLLOW-UP DATE THE MANAGER GAVE (Andrea's Corrective Action chat, 10–11 Dec 2026; FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED)
  * ============================================================================
  *
- * The card asked "Follow-up date: not set — enter Rakhya's next scheduled shift." and the manager answered "her next
+ * The card asked "Follow-up date: not set — enter Tamsin's next scheduled shift." and the manager answered "her next
  * shift is sunday dec 13, payroll deduct does not apply". Dec 13 is the follow-up date she was asked for, not a day of the
  * incident. Two readings, neither a list of words:
  *
