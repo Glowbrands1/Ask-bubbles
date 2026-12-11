@@ -35,6 +35,8 @@ import type { AccessScope, ChatFormProposal, ChatMessage } from "@/types";
  * Re-recorded on purpose on 23 Nov 2026 (Pau, 23 Nov: BCS terms in the forms): the only change is that the forms library
  * block lists the six forms unhidden under Buff City Soap's names (three EPPs, three interviews).
  * Re-recorded on purpose on 4 Dec 2026 (Pau: offer letters): the only change is those two letters in the forms library block.
+ * Re-recorded on purpose on 12 Dec 2026 (HR: no cell phone allowance for Assistant Store Managers): the only change is
+ * the Assistant Manager Offer Letter's description in the forms library block ("allowances" is now "the discount").
  */
 
 const sent = vi.hoisted(() => ({ bodies: [] as string[] }));
