@@ -74,7 +74,8 @@ describe("the offer letter templates", () => {
       expect(seed.category).toBe("offers");
       expect(seed.document.style?.requireAllFields).toBe(true);
       expect(seed.document.style?.addressFooter).toBe(FORM_LETTER_ADDRESS_FOOTER);
-      expect(seed.revision).toBe(2);
+      // The Assistant Manager letter is on revision 3: it dropped the cell phone allowance (HR, 12 Dec 2026).
+      expect(seed.revision).toBe(seed.key === ASSISTANT_MANAGER_OFFER_KEY ? 3 : 2);
       expect(seed.document.style?.logo).toBeUndefined();
       expect(seed.document.style?.compose).toBe("offer-letter");
       expect(supportsInlineDraft(seed.key, seed.variants)).toBe(true);
