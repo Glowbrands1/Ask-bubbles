@@ -17,7 +17,7 @@ import { lastResult, loopStandIn, type LoopView } from "./loop-stand-in";
  *
  * OFFER_STORE_CHECK_EARLY_ENABLED (default off): the General Manager letter's Bonus location of a place that is no store
  * is refused when the chat writes it and when the card saves it, with "Enter a valid store"; it never reaches the PDF.
- * The approver's own letter (unflagged, as Ask Sunny #1477) is a Finalize rule, covered in `hr-approval-lifecycle.test.ts`.
+ * The approver's own letter (unflagged, as in the sibling app's #1477) is a Finalize rule, covered in `hr-approval-lifecycle.test.ts`.
  * Every person is invented.
  */
 const REPORT = `Offer-letter QA, 7 Dec 2026 (Cursor PR #1279): "A bonus location or store that is not exactly one Buff City Soap store used to be caught only when the PDF was drawn" and "An HR approver's own offer letter used to skip HR"; HR's own words not found; invented people`;
