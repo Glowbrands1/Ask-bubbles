@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { cardChangePlanRebuildEnabled, followUpDateRequiredEnabled } from "@/lib/config/chat-quality-flags";
+import { cardChangePlanRebuildEnabled, followUpDateRequiredEnabled, offerStoreCheckEarlyEnabled } from "@/lib/config/chat-quality-flags";
+import { OFFER_LETTER_TEMPLATE_KEYS } from "@/lib/forms/offer-letter-library";
 import { followUpRequiredHint, followUpRequiredKind } from "@/lib/forms/follow-up-required";
 import { syncCorrectiveActionPlan } from "@/lib/forms/ca-action-plan-sync";
 import { PAYROLL_DEDUCT_AMOUNT_KEY } from "@/lib/forms/payroll-deduct-amount";
@@ -105,6 +106,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       ...(finalizeToHr ? { finalizeToHr: true } : {}),
       ...(finalizeApproves ? { finalizeApproves: true } : {}),
       ...followUpRequiredView(loaded.instance),
+      ...offerStoreCheckView(loaded.instance),
     };
     // CARD_CHANGE_PLAN_REBUILD_ENABLED: the Change something panel offers the Payroll deduction amount.
     return NextResponse.json(cardChangePlanRebuildEnabled() ? { ...withHr, cardChangeAmount: true } : withHr);
@@ -124,6 +126,14 @@ function followUpRequiredView(instance: { templateKey: string; layoutFamily?: st
   if (!followUpDateRequiredEnabled() || instance.status !== "draft") return {};
   const kind = followUpRequiredKind(instance);
   return kind ? { followUpRequired: { hint: followUpRequiredHint(kind, instance.employeeName) } } : {};
+}
+
+/**
+ * OFFER_STORE_CHECK_EARLY_ENABLED: an offer letter's card says under Location and Bonus location when the line is not
+ * one store, and above Save when the save refused it. Off, nothing is sent and the card is as before.
+ */
+function offerStoreCheckView(instance: { templateKey: string }) {
+  return offerStoreCheckEarlyEnabled() && OFFER_LETTER_TEMPLATE_KEYS.has(instance.templateKey) ? { offerStoreCheck: true } : {};
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -181,6 +191,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     return NextResponse.json({
       ...(loaded ? redactLoadedHrApproval(actor, loaded) : loaded),
       rejected: result.rejected,
+      ...(loaded ? offerStoreCheckView(loaded.instance) : {}),
       ...(planRebuilt ? { actionPlanRebuilt: true } : {}),
     });
   } catch (error) {

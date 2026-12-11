@@ -140,7 +140,8 @@ export function finalizeIsHrApproval(actor: FormsActor, instance: InstanceRow): 
  *
  * AN HR APPROVER'S OWN FORMS WAIT FOR APPROVAL TOO (owner, 11 Dec 2026: "let remove skipping her approval when she
  * creates it"). They used to finalize at once (owner, Nov 2026: "her own forms skip this step"); now they are sent like
- * anyone's, and HR approves them on the card.
+ * anyone's, and HR approves them on the card. That includes an offer letter (#1299 sent only an approver's own offer
+ * letter to HR); every form but coaching now waits for HR.
  */
 export async function finalizeGoesToHr(actor: FormsActor, instance: InstanceRow): Promise<boolean> {
   if (!hrApprovalEnabled() || !actor.verified) return false;

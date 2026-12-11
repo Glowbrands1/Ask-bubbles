@@ -109,6 +109,58 @@ describe("which Finalize goes to HR", () => {
     delete process.env.FORMS_HR_APPROVAL_ENABLED;
     expect(await finalizeGoesToHr(manager, instance)).toBe(false);
   });
+
+  it("an HR approver's own offer letter goes to HR, and so does their other form", async () => {
+    const ownReview = await createInstance({
+      templateKey: "policy-review",
+      variantKey: null,
+      employeeName: "Juniper Calloway",
+      employeeRole: "Team Member Part Time",
+      locationId: "loc-store-a",
+      locationName: "Invented Store",
+      createdBy: HR,
+      source: "manual",
+      formDate: "2026-11-23",
+    });
+    // Changed on purpose (owner, 11 Dec 2026: "let remove skipping her approval when she creates it"): an approver's own
+    // form no longer skips HR, whatever the template (coaching aside).
+    expect(await finalizeGoesToHr(hr, ownReview)).toBe(true);
+
+    const letter = await createInstance({
+      templateKey: "offer-letter-general-manager",
+      variantKey: null,
+      employeeName: "Riley Navarro",
+      locationId: "loc-66",
+      locationName: "Kearney, NE",
+      createdBy: HR,
+      createdByRole: "district_manager",
+      createdByName: "Wren Oak",
+      source: "manual",
+      formDate: "2026-12-01",
+    });
+    expect(await finalizeGoesToHr(hr, letter)).toBe(true);
+
+    await saveInstanceValues(
+      letter.id,
+      {
+        values: {
+          supervisor_title: "District Manager",
+          start_date: "2026-12-15",
+          pay_line: "Annual Salary of $ 52,000",
+          bonus_location: "Kearney, NE",
+          bonus_effective_date: "2027-01-01",
+          cell_phone_allowance: "N/A",
+          signer_phone: "402-555-0199",
+        },
+        checked: {},
+      },
+      HR,
+    );
+    const sent = await sendForHrApproval(letter.id, hr, null);
+    expect(sent.status).toBe("draft");
+    expect(sent.hrApprovalState).toBe("pending");
+    expect(sent.createdBy).toBe(HR);
+  });
 });
 
 describe("the round trip", () => {

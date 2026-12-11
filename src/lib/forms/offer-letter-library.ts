@@ -1,4 +1,5 @@
 import { FORM_LETTERHEAD_BRAND_NAME, FORM_LETTER_ADDRESS_FOOTER } from "@/config/company/forms/letterhead";
+import { offerStoreCheckEarlyEnabled } from "@/lib/config/chat-quality-flags";
 import { ROLE_LABEL, ROLES } from "@/lib/permissions";
 import { parseStoreName, resolveStoreText } from "@/lib/stores/resolver";
 import type { Role } from "@/types";
@@ -76,6 +77,17 @@ export const OFFER_CLOSING =
   "We are pleased to offer you the above-mentioned position and hope that you will find your employment with us to be a rewarding experience. If you have any questions, please call me at";
 
 const ALLOWANCE_HELP = "Write the line as it should appear, or N/A if it does not apply.";
+
+/*
+ * WHO IS OFFERED A CELL PHONE ALLOWANCE (HR, 12 Dec 2026): "Assistant Salon Directors for STC and Assistant Store
+ * Managers for BCS are NOT entitled to cell phone reimbursements so please update the offer letters accordingly." The
+ * Assistant Manager letter has no allowance field, so the form and the chat never ask for one, and the printed letter
+ * never carries one, even from a draft started on an earlier revision that stored a value. The General Manager letter
+ * keeps the field.
+ */
+export function offerCarriesCellPhoneAllowance(role: OfferLetterRole): boolean {
+  return role === "general-manager";
+}
 
 function managerLine(
   key: string,
@@ -174,10 +186,14 @@ function offerDocument(role: OfferLetterRole): FormDocument {
       kind: "field",
       field: managerLine("bonus_effective_date", "Bonus effective date", "date"),
     },
-    {
-      kind: "field",
-      field: managerLine("cell_phone_allowance", "Cell phone allowance", "text", { help: ALLOWANCE_HELP }),
-    },
+    ...(offerCarriesCellPhoneAllowance(role)
+      ? [
+          {
+            kind: "field" as const,
+            field: managerLine("cell_phone_allowance", "Cell phone allowance", "text", { help: ALLOWANCE_HELP }),
+          },
+        ]
+      : []),
     {
       kind: "field",
       field: managerLine("discount_line", "Employee discount", "text", {
@@ -273,7 +289,7 @@ function offerSeed(role: OfferLetterRole): TemplateSeed {
     shortName: generalManager ? "GM Offer Letter" : "AM Offer Letter",
     description: generalManager
       ? "The full-time General Manager offer: salary, the store bonus, allowances, hours and the acceptance."
-      : "The full-time Assistant Manager offer: hourly pay, the store bonus, allowances, hours and the acceptance.",
+      : "The full-time Assistant Manager offer: hourly pay, the store bonus, the discount, hours and the acceptance.",
     category: "offers",
     layoutFamily: "standard",
     requiredPermission: "create_hiring_form",
@@ -285,15 +301,16 @@ function offerSeed(role: OfferLetterRole): TemplateSeed {
     document: offerDocument(role),
     variants: [],
     /*
-     * Revision 2 is not on production yet. It publishes the letterhead, the
-     * reports-to line, the General Manager hours, the store's state, and the
-     * creator's signature together. A production visit to Form Templates
-     * installs it over revision 1.
+     * Revision 2 publishes the letterhead, the reports-to line, the General
+     * Manager hours, the store's state, and the creator's signature together.
+     * Revision 3 (Assistant Manager only) takes the cell phone allowance off
+     * that letter (HR, 12 Dec 2026). A production visit to Form Templates
+     * installs it over the earlier revision.
      */
-    revision: 2,
+    revision: generalManager ? 2 : 3,
     revisionNote: generalManager
       ? "Revision 2 prints the JB & Associates letterhead. The letter reports to a position title, peak-season hours are 45+, each store prints with the state on its record, and the signature is the person who created the letter."
-      : "Revision 2 prints the JB & Associates letterhead. The letter reports to a position title, each store prints with the state on its record, and the signature is the person who created the letter.",
+      : "Revision 2 prints the JB & Associates letterhead. The letter reports to a position title, each store prints with the state on its record, and the signature is the person who created the letter. Revision 3 removes the cell phone allowance: Assistant Store Managers are not entitled to cell phone reimbursement.",
     bundledPdfName: generalManager ? "General Manager Offer Letter.pdf" : "Assistant Manager Offer Letter.pdf",
   };
 }
@@ -461,6 +478,52 @@ export function offerStoreLabel(store: { code: string; name: string; state: stri
   return `${state} ${place}`;
 }
 
+/** The location and bonus-location lines: both print a store, and both are checked before the PDF. */
+export const OFFER_STORE_LINE_KEYS = ["location", "bonus_location"] as const;
+
+/**
+ * A store line the letter will not print. Shown when the letter is drafted
+ * or the line is typed, before a PDF is drawn. A blank is not an error: the
+ * letter asks for the line later. The message asks for a valid store.
+ */
+export class OfferStoreError extends Error {
+  readonly code = "offer_store";
+  readonly status = 422;
+  constructor(message: string) {
+    super(message);
+    this.name = "OfferStoreError";
+  }
+}
+
+function offerStoreQuery(value: string): string {
+  return value.trim().replace(/[,\s]+$/, "").replace(/\s+location$/i, "").trim();
+}
+
+function shownStoreQuery(trimmed: string): string {
+  return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed;
+}
+
+/** Why this text is not one store, or null when it is blank or exactly one store. */
+export function offerLocationIssue(value: string): string | null {
+  const trimmed = offerStoreQuery(value);
+  if (trimmed === "") return null;
+  const shown = shownStoreQuery(trimmed);
+  const resolution = resolveStoreText(trimmed);
+  if (resolution.kind === "ambiguous") {
+    const names = resolution.candidates.map((store) => store.name).join("; ");
+    return `"${shown}" matches more than one store (${names}). Enter one store.`;
+  }
+  if (resolution.kind !== "resolved" || resolution.confirm) {
+    return `"${shown}" is not a Buff City Soap store. Enter a valid store.`;
+  }
+  try {
+    offerStoreLabel(resolution.store);
+  } catch {
+    return `"${shown}" is not a Buff City Soap store. Enter a valid store.`;
+  }
+  return null;
+}
+
 /**
  * The store, then the word "location" ("at our NE Kearney location"). The
  * state is the one on the store record the name resolves to. A blank is
@@ -468,8 +531,16 @@ export function offerStoreLabel(store: { code: string; name: string; state: stri
  * not exactly one store is refused, rather than printed with no state.
  */
 export function offerLocationName(value: string): string {
-  const trimmed = value.trim().replace(/[,\s]+$/, "").replace(/\s+location$/i, "").trim();
+  const trimmed = offerStoreQuery(value);
   if (trimmed === "") return "";
+  /*
+   * OFFER_STORE_CHECK_EARLY_ENABLED: the PDF says what the form already said ("Enter a valid store"), as an
+   * OfferStoreError (422). Off, the PDF refuses with the messages it always had.
+   */
+  if (offerStoreCheckEarlyEnabled()) {
+    const issue = offerLocationIssue(trimmed);
+    if (issue) throw new OfferStoreError(issue);
+  }
   const resolution = resolveStoreText(trimmed);
   if (resolution.kind === "ambiguous") {
     throw new Error(
@@ -482,6 +553,40 @@ export function offerLocationName(value: string): string {
     );
   }
   return `${offerStoreLabel(resolution.store)} location`;
+}
+
+/**
+ * Drops a location or bonus location that is not exactly one store. Other
+ * fields are kept. A blank line is kept, so a draft can be saved unfinished.
+ */
+export function refuseUnknownOfferStores(
+  compose: string | undefined,
+  values: Record<string, string>,
+): { values: Record<string, string>; rejected: { key: string; reason: string }[] } {
+  if (compose !== "offer-letter") return { values, rejected: [] };
+  const rejected: { key: string; reason: string }[] = [];
+  const next = { ...values };
+  for (const key of OFFER_STORE_LINE_KEYS) {
+    if (!(key in next)) continue;
+    const issue = offerLocationIssue(next[key] ?? "");
+    if (!issue) continue;
+    delete next[key];
+    rejected.push({ key, reason: issue });
+  }
+  return { values: next, rejected };
+}
+
+/** A stored location or bonus location the letter cannot print, if one is filled in. */
+export function offerStoredStoreProblem(
+  values: readonly { fieldKey: string; value: string | null }[],
+): { key: string; message: string } | null {
+  for (const key of OFFER_STORE_LINE_KEYS) {
+    const row = values.find((entry) => entry.fieldKey === key);
+    if (!row) continue;
+    const issue = offerLocationIssue(row.value ?? "");
+    if (issue) return { key, message: issue };
+  }
+  return null;
 }
 
 function isAccountRole(value: string): value is Role {
@@ -568,7 +673,7 @@ export function offerLetterRuns(role: OfferLetterRole, values: OfferLetterValues
     ? `${textOf(values, "bonus_program")} for the ${offerLocationName(textOf(values, "bonus_location"))}, effective ${bonusDate}.`
     : `${textOf(values, "bonus_program")} effective ${bonusDate}.`;
 
-  const bullets = [offerPayLine(textOf(values, "pay_line"), generalManager ? "salary" : "hourly"), bonus, offerAllowanceLine(values.cell_phone_allowance), textOf(values, "discount_line")]
+  const bullets = [offerPayLine(textOf(values, "pay_line"), generalManager ? "salary" : "hourly"), bonus, offerCarriesCellPhoneAllowance(role) ? offerAllowanceLine(values.cell_phone_allowance) : null, textOf(values, "discount_line")]
     .filter((line): line is string => Boolean(line && line.trim() !== ""))
     .map((line) => `- ${line.replace(/^[-\u2022]\s*/, "")}`);
 

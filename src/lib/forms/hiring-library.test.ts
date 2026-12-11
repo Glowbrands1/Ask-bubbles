@@ -240,7 +240,8 @@ describe("the Coaching Form matches 01. Coaching Form.docx", () => {
       demotion: 2,
       "position-transfer": 1,
       // CHANGED ON PURPOSE (Pau, 4 Dec 2026): revision 2 publishes the JB & Associates letterhead, reports-to as a position title only, and General Manager peak hours of 45+.
-      "offer-letter-assistant-manager": 2,
+      // CHANGED ON PURPOSE, revision 3 (HR, 12 Dec 2026): Assistant Store Managers are not entitled to cell phone reimbursement; the allowance field is removed.
+      "offer-letter-assistant-manager": 3,
       "offer-letter-general-manager": 2,
     };
     for (const seed of TEMPLATE_SEEDS) {
