@@ -27,6 +27,7 @@ import {
 import { canPersonEdit } from "@/lib/forms/responsibility";
 import { cn } from "@/lib/utils/cn";
 import { NO_AUTOFILL } from "./autofill";
+import { offerLocationIssue } from "@/lib/forms/offer-letter-library";
 import { shownHelp } from "@/lib/forms/required-fields";
 
 /**
@@ -82,6 +83,7 @@ export function ResponsiveForm({
   onToggle,
   className,
   missing,
+  storeCheck = false,
 }: {
   document: FormDocument;
   variant: FormVariant | null;
@@ -96,6 +98,11 @@ export function ResponsiveForm({
    * "add a pop up that there are missing fields and highlight it"). Each is outlined and marked Required.
    */
   missing?: ReadonlySet<string>;
+  /**
+   * OFFER_STORE_CHECK_EARLY_ENABLED (the server sends `offerStoreCheck`): an offer letter's Location or Bonus location
+   * that is not one store says so under the field as it is typed. Off, nothing is said there.
+   */
+  storeCheck?: boolean;
 }) {
   const visible = React.useMemo(
     () => doc.blocks.filter((block) => blockAppliesToVariant(block, variant?.key ?? null)),
@@ -115,6 +122,7 @@ export function ResponsiveForm({
           onValue={onValue}
           onToggle={onToggle}
           missing={missing ?? NONE_MISSING}
+          storeCheck={storeCheck}
         />
       ))}
     </div>
@@ -130,6 +138,7 @@ function BlockField({
   onValue,
   onToggle,
   missing,
+  storeCheck,
 }: {
   block: FormBlock;
   variant: FormVariant | null;
@@ -139,6 +148,7 @@ function BlockField({
   onValue?: (key: string, value: string) => void;
   onToggle?: (key: string, option: string) => void;
   missing: ReadonlySet<string>;
+  storeCheck: boolean;
 }) {
   const text = (value: string) => interpolate(value, variant);
 
@@ -201,6 +211,7 @@ function BlockField({
           readOnly={readOnly}
           onValue={onValue}
           missing={missing.has(block.field.key)}
+          problem={storeCheck ? storeLineProblem(style, block.field.key, values.values[block.field.key] ?? "") : undefined}
         />
       );
 
@@ -233,6 +244,7 @@ function BlockField({
                   : undefined
               }
               missing={missing.has(field.key)}
+              problem={storeCheck ? storeLineProblem(style, field.key, values.values[field.key] ?? "") : undefined}
             />
           ))}
         </div>
@@ -523,6 +535,7 @@ function FieldControl({
   onValue,
   lockedNote,
   missing = false,
+  problem,
 }: {
   field: FormField;
   variant: FormVariant | null;
@@ -533,6 +546,8 @@ function FieldControl({
   /** Why this line cannot be typed in yet; shown instead of the input's value. */
   lockedNote?: string;
   missing?: boolean;
+  /** A store line that is not one store. Shown as the person types it. */
+  problem?: string;
 }) {
   const mayType = !readOnly && !lockedNote && canPersonEdit(field.responsibility);
   const label = interpolate(field.label, variant);
@@ -547,7 +562,8 @@ function FieldControl({
           id={id}
           className="min-w-0"
           rows={Math.max(4, field.minLines ?? 0)}
-          aria-invalid={missing || undefined}
+          aria-invalid={missing || Boolean(problem) || undefined}
+          aria-describedby={problem ? `${id}-problem` : undefined}
           value={value}
           readOnly={!mayType}
           disabled={!mayType}
@@ -565,7 +581,8 @@ function FieldControl({
            * one stays a date picker, which stores ISO whatever it displays.
            */
           type={field.input === "date" && (mayType || style?.dateFormat !== "us") ? "date" : "text"}
-          aria-invalid={missing || undefined}
+          aria-invalid={missing || Boolean(problem) || undefined}
+          aria-describedby={problem ? `${id}-problem` : undefined}
           value={field.input === "date" && !mayType ? displayDate(value, style) : value}
           readOnly={!mayType}
           disabled={!mayType}
@@ -574,6 +591,11 @@ function FieldControl({
       )}
       {shownHelp(field) ? (
         <p className="text-xs leading-snug text-subtle-foreground">{shownHelp(field)}</p>
+      ) : null}
+      {problem ? (
+        <p id={`${id}-problem`} className="text-xs font-medium text-status-failed">
+          {problem}
+        </p>
       ) : null}
       {missing ? <MissingNote /> : null}
       {lockedNote && !readOnly ? (
@@ -595,6 +617,12 @@ const MISSING_OUTLINE = "rounded-[var(--radius-sm)] outline outline-2 outline-of
 /** `data-missing-field` is what the pop-up's "Show me" scrolls to. */
 function missingAttributes(key: string, missing: boolean): Record<string, string> {
   return missing ? { "data-missing-field": key } : {};
+}
+
+/** A location or bonus location that is not exactly one store, said under the field (OFFER_STORE_CHECK_EARLY_ENABLED). */
+function storeLineProblem(style: FormDocumentStyle | undefined, key: string, value: string): string | undefined {
+  if (style?.compose !== "offer-letter" || (key !== "location" && key !== "bonus_location")) return undefined;
+  return offerLocationIssue(value) ?? undefined;
 }
 
 function MissingNote({ text = "Required — fill this in before finalizing or sending for approval." }: { text?: string }) {

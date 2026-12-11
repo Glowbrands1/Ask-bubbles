@@ -9,6 +9,7 @@ import { ChatStoreError } from "@/lib/chat/errors";
 import { isDemoMode } from "@/lib/config/runtime";
 import { configurationProblems, MissingConfigurationError } from "@/lib/config/server-env";
 import { EmbeddingError } from "@/lib/embeddings/types";
+import { OfferStoreError } from "@/lib/forms/offer-letter-library";
 import { TemplatePublishRefusedError } from "@/lib/forms/template-sync-policy";
 import { IngestionError } from "@/lib/ingestion/errors";
 import { ReportValidationError } from "@/lib/reporting/errors";
@@ -171,6 +172,11 @@ export function errorResponse(error: unknown, route = "route"): NextResponse {
       { error: redact(error.message), code: "embedding_failed" },
       { status: error.status },
     );
+  }
+
+  if (error instanceof OfferStoreError) {
+    // The message asks for a valid store. It is written here, not taken from a database error.
+    return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
   }
 
   logRouteError(route, error);

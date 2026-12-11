@@ -1,4 +1,5 @@
 import { FORM_LETTERHEAD_BRAND_NAME, FORM_LETTER_ADDRESS_FOOTER } from "@/config/company/forms/letterhead";
+import { offerStoreCheckEarlyEnabled } from "@/lib/config/chat-quality-flags";
 import { ROLE_LABEL, ROLES } from "@/lib/permissions";
 import { parseStoreName, resolveStoreText } from "@/lib/stores/resolver";
 import type { Role } from "@/types";
@@ -477,6 +478,52 @@ export function offerStoreLabel(store: { code: string; name: string; state: stri
   return `${state} ${place}`;
 }
 
+/** The location and bonus-location lines: both print a store, and both are checked before the PDF. */
+export const OFFER_STORE_LINE_KEYS = ["location", "bonus_location"] as const;
+
+/**
+ * A store line the letter will not print. Shown when the letter is drafted
+ * or the line is typed, before a PDF is drawn. A blank is not an error: the
+ * letter asks for the line later. The message asks for a valid store.
+ */
+export class OfferStoreError extends Error {
+  readonly code = "offer_store";
+  readonly status = 422;
+  constructor(message: string) {
+    super(message);
+    this.name = "OfferStoreError";
+  }
+}
+
+function offerStoreQuery(value: string): string {
+  return value.trim().replace(/[,\s]+$/, "").replace(/\s+location$/i, "").trim();
+}
+
+function shownStoreQuery(trimmed: string): string {
+  return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed;
+}
+
+/** Why this text is not one store, or null when it is blank or exactly one store. */
+export function offerLocationIssue(value: string): string | null {
+  const trimmed = offerStoreQuery(value);
+  if (trimmed === "") return null;
+  const shown = shownStoreQuery(trimmed);
+  const resolution = resolveStoreText(trimmed);
+  if (resolution.kind === "ambiguous") {
+    const names = resolution.candidates.map((store) => store.name).join("; ");
+    return `"${shown}" matches more than one store (${names}). Enter one store.`;
+  }
+  if (resolution.kind !== "resolved" || resolution.confirm) {
+    return `"${shown}" is not a Buff City Soap store. Enter a valid store.`;
+  }
+  try {
+    offerStoreLabel(resolution.store);
+  } catch {
+    return `"${shown}" is not a Buff City Soap store. Enter a valid store.`;
+  }
+  return null;
+}
+
 /**
  * The store, then the word "location" ("at our NE Kearney location"). The
  * state is the one on the store record the name resolves to. A blank is
@@ -484,8 +531,16 @@ export function offerStoreLabel(store: { code: string; name: string; state: stri
  * not exactly one store is refused, rather than printed with no state.
  */
 export function offerLocationName(value: string): string {
-  const trimmed = value.trim().replace(/[,\s]+$/, "").replace(/\s+location$/i, "").trim();
+  const trimmed = offerStoreQuery(value);
   if (trimmed === "") return "";
+  /*
+   * OFFER_STORE_CHECK_EARLY_ENABLED: the PDF says what the form already said ("Enter a valid store"), as an
+   * OfferStoreError (422). Off, the PDF refuses with the messages it always had.
+   */
+  if (offerStoreCheckEarlyEnabled()) {
+    const issue = offerLocationIssue(trimmed);
+    if (issue) throw new OfferStoreError(issue);
+  }
   const resolution = resolveStoreText(trimmed);
   if (resolution.kind === "ambiguous") {
     throw new Error(
@@ -498,6 +553,40 @@ export function offerLocationName(value: string): string {
     );
   }
   return `${offerStoreLabel(resolution.store)} location`;
+}
+
+/**
+ * Drops a location or bonus location that is not exactly one store. Other
+ * fields are kept. A blank line is kept, so a draft can be saved unfinished.
+ */
+export function refuseUnknownOfferStores(
+  compose: string | undefined,
+  values: Record<string, string>,
+): { values: Record<string, string>; rejected: { key: string; reason: string }[] } {
+  if (compose !== "offer-letter") return { values, rejected: [] };
+  const rejected: { key: string; reason: string }[] = [];
+  const next = { ...values };
+  for (const key of OFFER_STORE_LINE_KEYS) {
+    if (!(key in next)) continue;
+    const issue = offerLocationIssue(next[key] ?? "");
+    if (!issue) continue;
+    delete next[key];
+    rejected.push({ key, reason: issue });
+  }
+  return { values: next, rejected };
+}
+
+/** A stored location or bonus location the letter cannot print, if one is filled in. */
+export function offerStoredStoreProblem(
+  values: readonly { fieldKey: string; value: string | null }[],
+): { key: string; message: string } | null {
+  for (const key of OFFER_STORE_LINE_KEYS) {
+    const row = values.find((entry) => entry.fieldKey === key);
+    if (!row) continue;
+    const issue = offerLocationIssue(row.value ?? "");
+    if (issue) return { key, message: issue };
+  }
+  return null;
 }
 
 function isAccountRole(value: string): value is Role {

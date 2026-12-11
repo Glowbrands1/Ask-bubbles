@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import type { FormsActor } from "./access";
 import { caLevelCheckEnabled, caLevelCheckFor, type CaLevelCheck } from "./ca-level-check";
+import { OFFER_LETTER_TEMPLATE_KEYS } from "./offer-letter-library";
 import {
   HR_COMMENT_KIND,
   HR_DECISION_KIND,
@@ -122,12 +123,25 @@ export function formLine(instance: Pick<InstanceRow, "templateName" | "employeeN
 /**
  * Whether this actor's Finalize sends the form to HR instead. Off with the flag, and while no active approver exists;
  * never for the two coaching forms; never for an HR approver's own form (owner:
- * "her own forms skip this step"); never for a preview identity, which no HR
+ * "her own forms skip this step"), except an offer letter, which still goes to
+ * HR when the approver wrote it; never for a preview identity, which no HR
  * account could answer.
  */
 export async function finalizeGoesToHr(actor: FormsActor, instance: InstanceRow): Promise<boolean> {
-  if (!hrApprovalEnabled() || !actor.verified || actor.hrApprover === true) return false;
+  if (!hrApprovalEnabled() || !actor.verified) return false;
   if (instance.status !== "draft") return false;
+  /*
+   * An approver's own form skips HR when the overview already names the template.
+   * An offer letter does not skip. A row with no template key is decided below,
+   * from the template itself.
+   */
+  if (
+    actor.hrApprover === true &&
+    instance.templateKey.length > 0 &&
+    !OFFER_LETTER_TEMPLATE_KEYS.has(instance.templateKey)
+  ) {
+    return false;
+  }
   /*
    * NO APPROVER, NO HOLD. With the flag on and nobody on `form_hr_approvers`, a form sent to HR would wait with nobody
    * able to approve it — so Finalize finalizes as before until an approver exists.
@@ -141,11 +155,14 @@ export async function finalizeGoesToHr(actor: FormsActor, instance: InstanceRow)
   // By the template's id, which every form row carries: the template's own permission decides (`templateRoutesToHr`).
   const { data, error } = await getSupabaseAdmin()
     .from("form_templates")
-    .select("required_permission")
+    .select("required_permission, key")
     .eq("id", instance.templateId)
     .maybeSingle();
   if (error) throw new Error(`Could not read the form's template: ${error.message}`);
-  const permission = (data as { required_permission?: unknown } | null)?.required_permission;
+  const template = data as { required_permission?: unknown; key?: unknown } | null;
+  const templateKey = typeof template?.key === "string" && template.key.length > 0 ? template.key : instance.templateKey;
+  if (actor.hrApprover === true && !OFFER_LETTER_TEMPLATE_KEYS.has(templateKey)) return false;
+  const permission = template?.required_permission;
   return templateRoutesToHr(typeof permission === "string" ? permission : null);
 }
 

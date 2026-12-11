@@ -1705,6 +1705,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "ADD_ALREADY_ON_FORM_SAYS_SO_ENABLED",
   // GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES (port from the sibling app, 10 Dec 2026; default off; same flag in both apps).
   "GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED",
+  // OFFER_STORE_CHECK_EARLY (offer letters, 7 Dec 2026, #1279; default off; this app only).
+  "OFFER_STORE_CHECK_EARLY_ENABLED",
 ] as const;
 
 /**
@@ -6534,6 +6536,18 @@ export function roleSlashStoreEnabled(): boolean {
  */
 export function offerRoleShortFormEnabled(): boolean {
   return envFlag("OFFER_ROLE_SHORT_FORM_ENABLED");
+}
+
+/**
+ * OFFER_STORE_CHECK_EARLY_ENABLED (offer letters, 7 Dec 2026, Cursor PR #1279; default off): a General Manager letter's
+ * Bonus location of "Atlantis" was saved, and only the PDF refused it. On: an offer letter's Location or Bonus location
+ * that is not exactly one Buff City Soap store is refused when the letter is started (422), when the line is saved or
+ * written by the chat (rejected, with "Enter a valid store"), and at Finalize (422); the form says so under the field.
+ * A blank line is still allowed until it is sent (`forms/offer-letter-library.ts`, `forms/instances.ts`). Off, as
+ * before: the line is saved as typed, and the PDF refuses it with its old message.
+ */
+export function offerStoreCheckEarlyEnabled(): boolean {
+  return envFlag("OFFER_STORE_CHECK_EARLY_ENABLED");
 }
 
 /**

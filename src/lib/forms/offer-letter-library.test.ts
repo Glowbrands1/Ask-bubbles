@@ -1,5 +1,5 @@
 import { extractText, getDocumentProxy } from "unpdf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { FORM_LETTER_ADDRESS_FOOTER } from "@/config/company/forms/letterhead";
 import { COMPANY_LOCATIONS } from "@/lib/locations";
@@ -20,11 +20,14 @@ import {
   OFFER_BENEFIT_LINES,
   OFFER_ENTITY_DEFAULT,
   OFFER_LETTER_TEMPLATE_SEEDS,
+  OfferStoreError,
   composeOfferLetter,
   offerAllowanceLine,
   offerLetterBlankFields,
+  offerLocationIssue,
   offerLocationName,
   offerRequesterSignoff,
+  refuseUnknownOfferStores,
   offerStoreLabel,
   offerLetterDraftAccess,
   offerLetterTemplateKey,
@@ -211,7 +214,35 @@ describe("the printed letter", () => {
     expect(offerLocationName("Omaha, NE")).toBe(`${omaha} location`);
     expect(offerLocationName("West Dodge location")).toBe(`${omaha} location`);
     expect(offerLocationName("NE Kearney")).toBe(`${kearney} location`);
-    expect(() => offerLocationName("Midtown")).toThrow(/not a Buff City Soap store/);
+    try {
+      // OFFER_STORE_CHECK_EARLY_ENABLED off (production today): the PDF refuses with the message it always had.
+      vi.stubEnv("OFFER_STORE_CHECK_EARLY_ENABLED", "");
+      expect(() => offerLocationName("Midtown")).toThrow(/not a Buff City Soap store with a state/);
+      expect(() => offerLocationName("Midtown")).not.toThrow(OfferStoreError);
+      // On: it says what the form already said, as the 422 the routes answer.
+      vi.stubEnv("OFFER_STORE_CHECK_EARLY_ENABLED", "true");
+      expect(() => offerLocationName("Midtown")).toThrow(/Enter a valid store/);
+      expect(() => offerLocationName("Midtown")).toThrow(OfferStoreError);
+      expect(offerLocationName("NE Kearney")).toBe(`${kearney} location`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(offerLocationIssue("")).toBeNull();
+    expect(offerLocationIssue("   ")).toBeNull();
+    expect(offerLocationIssue("Kearney, NE")).toBeNull();
+    expect(offerLocationIssue("West Dodge")).toBeNull();
+    expect(offerLocationIssue("Atlantis")).toMatch(/not a Buff City Soap store/);
+    expect(offerLocationIssue("Atlantis")).toMatch(/Enter a valid store/);
+    expect(offerLocationIssue("Sioux Falls")).toMatch(/Enter one store/);
+    const refused = refuseUnknownOfferStores("offer-letter", {
+      bonus_location: "Atlantis",
+      pay_line: "Annual Salary of $ 52,000",
+    });
+    expect(refused.rejected).toEqual([
+      expect.objectContaining({ key: "bonus_location", reason: expect.stringMatching(/Enter a valid store/) }),
+    ]);
+    expect(refused.values).toEqual({ pay_line: "Annual Salary of $ 52,000" });
+    expect(refuseUnknownOfferStores("standard", { bonus_location: "Atlantis" }).rejected).toEqual([]);
     expect(() => offerStoreLabel({ code: "0", name: "Nowhere", state: null })).toThrow(/no state/);
     const assistant = composeOfferLetter("assistant-manager", {
       ...FILLED,
