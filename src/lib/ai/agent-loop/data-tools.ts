@@ -6,6 +6,7 @@ import { assignmentTrackerText, canSeeAssignmentTracker, type AssignmentTracker 
 import { activePermissionMatrix, canAccessAdminConsole, hasPermission } from "@/lib/permissions";
 import { DOCUMENT_SOURCE_LABEL, DOCUMENT_STATUS_LABEL, KNOWLEDGE_CATEGORY_LABEL } from "@/data/knowledge-taxonomy";
 import { pagesToolLine, type PageReaderTool } from "@/config/ai-readable-pages";
+import type { CaLevelCheck } from "@/lib/forms/ca-level-judge";
 import { FORM_RECORDS_PERMISSION } from "@/lib/forms/chat-form-records";
 import { relativeBusinessDay } from "@/lib/forms/follow-up";
 import { WHATS_NEW, WHATS_NEW_VISIBLE_DAYS, whatsNewFor, type WhatsNewRelease } from "@/config/whats-new";
@@ -74,7 +75,7 @@ export interface DataToolDeps {
    */
   readonly loadKnowledgeDocuments: (scopeId: string) => Promise<readonly KnowledgeDocument[]>;
   /** HR approval (`readHrApprovalsFor`): HR's queue, or the asker's own forms with HR. */
-  readonly loadHrApprovals: (input: { subject: string; verified: boolean; now: Date }) => Promise<HrApprovalsRead>;
+  readonly loadHrApprovals: (input: { subject: string; verified: boolean; now: Date; email?: string }) => Promise<HrApprovalsRead>;
   /**
    * The follow-up queue (`readFollowUpQueue`): the forms and counts Home, the rail badge and the Forms Register's
    * banner and pills show this reader. Null when the asker is not a verified account. Optional, so a test's deps that
@@ -122,6 +123,8 @@ export type HrApprovalsRead =
   | {
       readonly kind: "hr";
       readonly queue: readonly {
+        /** The form's id: keys `levelChecks`. */
+        id?: string;
         line: string;
         createdByName: string;
         state: string;
@@ -131,6 +134,8 @@ export type HrApprovalsRead =
         waiting: string;
         overdue: boolean;
       }[];
+      /** CA_LEVEL_CHECK_ENABLED: each Corrective Action's level check, by form id (`ca-level-check.ts`). */
+      readonly levelChecks?: Readonly<Record<string, CaLevelCheck>>;
       /**
        * The same approver's queue in the sibling app (`siblingHrReadFor`): null when the link is not configured,
        * "unavailable" when the sibling did not answer. Optional, so a dep that predates it reads as not configured.
@@ -160,8 +165,8 @@ export const DEFAULT_DATA_TOOL_DEPS: DataToolDeps = {
   loadAssignmentTracker: async () => (await import("@/lib/ai-training/assignments-repository")).loadAssignmentTracker(),
   loadTrainingCatalog: async () => (await import("@/lib/ai-training/repository")).loadCatalog(false),
   loadKnowledgeDocuments: async (scopeId) => new (await import("@/lib/knowledge/providers/supabase")).SupabaseKnowledgeProvider().listDocuments(scopeId),
-  loadHrApprovals: async ({ subject, verified, now }) =>
-    (await import("@/lib/forms/hr-approval")).readHrApprovalsFor(subject, verified, now),
+  loadHrApprovals: async ({ subject, verified, now, email }) =>
+    (await import("@/lib/forms/hr-approval")).readHrApprovalsFor(subject, verified, now, email),
   loadCalendar: async ({ subject, email, displayName, verified, role, scope, from, to }) => {
     if (!verified || !subject || !scope) return null;
     const { loadCalendarFor } = await import("@/lib/calendar/load.server");
@@ -322,13 +327,36 @@ function siblingHrSection(sibling: NonNullable<Extract<HrApprovalsRead, { kind: 
   };
 }
 
+/**
+ * CA_LEVEL_CHECK_ENABLED (HR meeting, 9 Dec 2026; Pau, 11 Dec 2026: "should always reference to the Sheet"): what the
+ * model is told to do with a Corrective Action's level_check.
+ */
+const LEVEL_CHECK_NOTE =
+  "A Corrective Action's level_check is what HR's tracking sheet and the forms on file show for that person: always give its summary with the form, and when it has a flag, say the flag first, as written (e.g. an earlier Verbal Warning two months ago, so this Verbal should be a Written). It is advice: HR decides the level, and nothing on the form was changed. earlier lists each step with its date and where it was found; counted false means older than 12 months, undated, or a Coaching. Never name a termination: past a Written Warning, the next step goes through leadership.";
+
+function levelCheckForModel(check: CaLevelCheck): Record<string, unknown> {
+  return {
+    ...(check.flag ? { flag: check.flag } : {}),
+    summary: check.summary,
+    ...(check.expected ? { next_step_by_the_steps: check.expected } : {}),
+    earlier: check.earlier.map((step) => ({
+      level: step.level,
+      date: step.dateText,
+      found_in: step.source === "hr_sheet" ? "HR's tracking sheet" : "forms on file",
+      ...(step.what ? { what: untrusted(step.what, step.source === "hr_sheet" ? "HR's tracking sheet" : hrApprovalsSource()) } : {}),
+      counted: step.counted,
+    })),
+  };
+}
+
 export async function readHrApprovals(context: DataToolContext, deps: DataToolDeps = DEFAULT_DATA_TOOL_DEPS): Promise<ToolResult> {
   const subject = context.actor.subject ?? "";
-  const read = await deps.loadHrApprovals({ subject, verified: context.actor.verified === true, now: context.now ?? new Date() });
+  const read = await deps.loadHrApprovals({ subject, verified: context.actor.verified === true, now: context.now ?? new Date(), ...(context.actor.email ? { email: context.actor.email } : {}) });
   if (read.kind === "off") {
     return { source: hrApprovalsSource(), note: "HR approval of forms is not turned on. Say that forms are finalized directly, and nothing else about HR approval." };
   }
   if (read.kind === "hr") {
+    const levelChecks = read.levelChecks ?? null;
     return {
       source: hrApprovalsSource(),
       reader: "HR approver",
@@ -341,6 +369,7 @@ export async function readHrApprovals(context: DataToolContext, deps: DataToolDe
           sent: formatBusinessTime(row.requestedAt) ?? row.requestedAt,
           waiting: row.waiting,
           overdue: row.overdue,
+          ...(row.id && levelChecks?.[row.id] ? { level_check: levelCheckForModel(levelChecks[row.id]!) } : {}),
         })),
       sent_back_or_rejected: read.queue
         .filter((row) => !(row.state === "pending" || row.managerReplied === true))
@@ -351,7 +380,7 @@ export async function readHrApprovals(context: DataToolContext, deps: DataToolDe
         approved: formatBusinessTime(row.approvedAt) ?? row.approvedAt,
         approved_by: row.approvedByName,
       })),
-      note: "List the forms waiting for this HR approver, oldest first, saying which are overdue (waited more than one business day) and which the manager replied to after HR sent them back (\"manager replied to changes\": HR may approve it as it stands). They approve, send back or reject each one from Pending HR approval in " + appConfig().formsPageName + "; a form sent back can be approved at any time. approved_recently is what HR already approved (newest first, the Approved tab); answer \"what have I approved?\" from it.",
+      note: "List the forms waiting for this HR approver, oldest first, saying which are overdue (waited more than one business day) and which the manager replied to after HR sent them back (\"manager replied to changes\": HR may approve it as it stands). They approve, send back or reject each one from Pending HR approval in " + appConfig().formsPageName + "; a form sent back can be approved at any time. approved_recently is what HR already approved (newest first, the Approved tab); answer \"what have I approved?\" from it." + (levelChecks ? " " + LEVEL_CHECK_NOTE : ""),
       ...siblingHrSection(read.sibling ?? null),
     };
   }
