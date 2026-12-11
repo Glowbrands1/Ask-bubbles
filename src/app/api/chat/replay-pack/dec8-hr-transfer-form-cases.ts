@@ -35,7 +35,8 @@ export const DEC8_HR_TRANSFER_FORM_CASES: ReplayCase[] = [
     id: "dec8-hr-transfer-form-for-p-is-the-position-transfer-form",
     title: "\"create a transfer form for <P>\": the Position Transfer Form's card, never \"There's no transfer form in the forms library\"",
     report: REPORT,
-    status: { open: "FORM_NAME_LAST_WORD_ENABLED is off in production: \"transfer form\" names no form, so the card is refused" },
+    // Changed on purpose: was open in production; FORM_NAME_LAST_WORD_ENABLED on there since 11 Dec 2026 (owner: "go do it", after the HR chat audit).
+    status: "fixed",
     fixFlags: ["FORM_NAME_LAST_WORD_ENABLED"],
     async run(t) {
       if (skip(t)) return;
@@ -56,7 +57,8 @@ export const DEC8_HR_TRANSFER_FORM_CASES: ReplayCase[] = [
     id: "dec8-hr-transfer-form-bare-no-not-in-library-line",
     title: "\"create a transfer form\" answered \"Who is the Position Transfer Form for?\": no \"There's no transfer form in the forms library\" line added after it",
     report: REPORT,
-    status: { open: "FORM_NAME_LAST_WORD_ENABLED is off in production: the reply gains \"There's no transfer form in the forms library\"" },
+    // Changed on purpose: was open in production; FORM_NAME_LAST_WORD_ENABLED on there since 11 Dec 2026 (owner: "go do it", after the HR chat audit).
+    status: "fixed",
     fixFlags: ["FORM_NAME_LAST_WORD_ENABLED"],
     async run(t) {
       if (skip(t)) return;

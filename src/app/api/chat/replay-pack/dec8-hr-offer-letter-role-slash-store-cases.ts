@@ -34,7 +34,8 @@ export const DEC8_HR_OFFER_LETTER_ROLE_SLASH_STORE_CASES: ReplayCase[] = [
     id: "dec8-hr-offer-letter-role-slash-store",
     title: "\"create a General Manager offer letter for <P>, gm / dodge at 20/hr\": the General Manager letter's card at the West Dodge store",
     report: REPORT,
-    status: { open: "ROLE_SLASH_STORE_ENABLED is off in production: \"gm / dodge\" names no store, so the card has no location" },
+    // Changed on purpose: was open in production; ROLE_SLASH_STORE_ENABLED on there since 11 Dec 2026 (owner: "go do it", after the HR chat audit).
+    status: "fixed",
     fixFlags: ["ROLE_SLASH_STORE_ENABLED"],
     async run(t) {
       if (skip(t)) return;
@@ -57,7 +58,8 @@ export const DEC8_HR_OFFER_LETTER_ROLE_SLASH_STORE_CASES: ReplayCase[] = [
     id: "dec8-hr-offer-letter-gm-short-form-picks-the-letter",
     title: "\"create offer letter for <P> for gm / dodge at 20/hr\": the General Manager letter's card at the West Dodge store, never \"Which one: …\"",
     report: REPORT,
-    status: { open: "OFFER_ROLE_SHORT_FORM_ENABLED and ROLE_SLASH_STORE_ENABLED are off in production: the loop asks which letter" },
+    // Changed on purpose: was open in production; OFFER_ROLE_SHORT_FORM_ENABLED and ROLE_SLASH_STORE_ENABLED on there since 11 Dec 2026 (owner: "go do it", after the HR chat audit).
+    status: "fixed",
     fixFlags: ["OFFER_ROLE_SHORT_FORM_ENABLED", "ROLE_SLASH_STORE_ENABLED"],
     async run(t) {
       if (skip(t)) return;
