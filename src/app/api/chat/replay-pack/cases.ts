@@ -207,6 +207,17 @@ export interface GoogleReviewsMonthsOnFile {
   removed?: readonly import("@/lib/google-reviews/closed-month-changes").RemovedReview[];
 }
 
+/**
+ * `t.googleReviewsMonthsOnFile(data)` (10 Dec 2026): the Google Reviews page's day (`today`, Central `yyyy-mm-dd`), each
+ * store's qualifying reviews per month (store code → `yyyy-mm` → count; a month not given is 0; every store counts from
+ * Dec 2025), and the reviews Google removed (read only with GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED on).
+ */
+export interface GoogleReviewsMonthsOnFile {
+  today: string;
+  months: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  removed?: readonly import("@/lib/google-reviews/closed-month-changes").RemovedReview[];
+}
+
 export interface ReplayCase {
   id: string;
   title: string;
