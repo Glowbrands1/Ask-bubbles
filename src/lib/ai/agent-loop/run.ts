@@ -16,7 +16,7 @@ import { cardTurns, personKey, readLoopRecords, shownTextKey, replyTurns, type C
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { nextShiftIsFollowUpEnabled, openFormsInChatEnabled } from "@/lib/config/chat-quality-flags";
+import { followUpAnswerKeepsCreateEnabled, openFormsInChatEnabled } from "@/lib/config/chat-quality-flags";
 import { blankTemplatePreviewEnabled, chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
 import { held } from "../held-promise";
 import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
@@ -50,6 +50,7 @@ import { asksCoachingHowTo, asksHistoryFirstAdvice, coachingAnswerShape, coachin
 
 import { adviceNotForm, onlyAsksWho } from "./advice-not-form";
 import { createFormButtonNoCardNote, isCreateFormButtonTurn } from "./create-form-button";
+import { withoutCreatePrompt } from "./no-create-reply";
 import { formAskedOutsideLibrary, saysNoSuchForm, withLibraryForms } from "./form-not-in-library";
 import { progressStatus } from "./progress";
 import {
@@ -605,6 +606,13 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLe
         incident_date: { type: "string", description: "YYYY-MM-DD, the " + place + "'s local date." },
         level_evidence: evidence("With warning_level verbal or written: the manager message and the words from it that state this form's level, from the message being answered or the one before it. A request that names the level (\"a verbal CA\", \"create a written\") states it: quote those words. \"She was written up before\" is not this form's level."),
         payroll_evidence: evidence("With payroll_deduct: the manager message and the words from it that answer whether payroll deduct applies: the message being answered, or an answer that came right after your reply showing THIS person's card (never another person's answer)."),
+        /* FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED (Andrea's chat, 10–11 Dec 2026): the follow-up date as the model reads the turn. */
+        ...(followUpAnswerKeepsCreateEnabled()
+          ? {
+              follow_up_date: { type: "string", description: "YYYY-MM-DD. Only when the manager gave the follow-up date in their words, for example in answer to the card's \"Follow-up date: not set — enter <name>'s next scheduled shift\" (the person's next shift is the follow-up date). With follow_up_evidence. Never a date they did not give, and never the day it happened (that is incident_date)." },
+              follow_up_evidence: evidence("With follow_up_date: the manager message of this request and its words that give that day (\"her next shift is sunday dec 13\")."),
+            }
+          : {}),
         warning_level: { type: "string", enum: ["verbal", "written", "termination"], description: "Only when the manager stated it for this form. termination: only when the rules book's Termination lines say this form is one." },
         exit_type: { type: "string", enum: ["resignation", "termination"], description: "Employee Exit Form only: which the rules book's Exit lines say this exit is." },
         exit_how: { type: "string", enum: ["immediate_voluntary_resignation", "notice_not_fulfilled", "no_call_no_show"], description: "Employee Exit Form resignation only: how the person left, when the manager said it (immediate_voluntary_resignation: left by choice with no notice, as \"immediate voluntary termination\", \"quit on the spot\"; notice_not_fulfilled: gave notice but did not work it; no_call_no_show). With exit_how_evidence. Never for a termination." },
@@ -867,6 +875,18 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         }),
       )).filter((form): form is NonNullable<typeof form> => form !== null)
     : [];
+  /*
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED (Andrea's chat, 10–11 Dec 2026): she asked where the Create button was, got two
+   * plain replies, then pressed "Create a form from this conversation", and the turn saw no card because the last reply
+   * had none. The card still active in this chat: the last reply's, else this chat's latest card (the server's card
+   * records), unless a form is open or that card's form for that person was created in this chat. Off, the last reply's.
+   */
+  const latestCardIndex = followUpAnswerKeepsCreateEnabled() && !cardOnScreen && !input.openFormId && lastReplyIndex >= 0
+    ? Math.max(-1, ...[...cards.keys()].filter((index) => index < lastReplyIndex))
+    : -1;
+  const latestCard = latestCardIndex >= 0 ? (cards.get(latestCardIndex) ?? null) : null;
+  const latestCardCreated = Boolean(latestCard && (input.chatOpenFormIds ?? []).length > 0 && (chatOpenForms.length === 0 || chatOpenForms.some((form) => form.form === latestCard.templateName && form.employee !== null && personKey(form.employee) === latestCard.nameKey)));
+  const activeCard: CardRecord | null = cardOnScreen ?? (latestCard && !latestCardCreated ? latestCard : null);
   const context: ToolContext = {
     request: input.request,
     actor: input.actor,
@@ -1147,7 +1167,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     ...(chatOpenForms.length > 0 ? { otherOpenForms: chatOpenForms } : {}),
     cardOpen: cardOpenAtStart,
     cardOpenForm: cardOnScreen?.templateName ?? null,
-    ...(cardOnScreen?.noCreate && nextShiftIsFollowUpEnabled() ? { cardOpenNoCreate: createNotOfferedLine(cardOnScreen.noCreate) } : {}),
+    ...(activeCard?.noCreate && followUpAnswerKeepsCreateEnabled() ? { cardOpenNoCreate: createNotOfferedLine(activeCard.noCreate), ...(activeCard !== cardOnScreen ? { activeCardForm: activeCard.templateName ?? "a card" } : {}) } : {}),
     managerName: input.actor.displayName,
     role: input.actor.role,
     salons: authorizedSalonIds(input.actor.scope).map((id) => salonLabel(id)!),
@@ -1156,7 +1176,13 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     headings: manual?.headings ?? [],
     openFormId: input.openFormId,
     answeringWhoQuestion: whoAsked ? (templates.find((row) => row.key === whoAsked.templateKey)?.name ?? "form") : null,
-    createFormButton: buttonPressed ? (input.openFormId ? { kind: "draft_open" } : cardOnScreen ? { kind: "card_open", form: cardOnScreen.templateName ?? null } : { kind: "nothing" }) : null,
+    createFormButton: buttonPressed
+      ? (input.openFormId
+          ? { kind: "draft_open" }
+          : activeCard
+            ? { kind: "card_open", form: activeCard.templateName ?? null, ...(activeCard !== cardOnScreen ? { earlier: true } : {}), ...(activeCard.noCreate && followUpAnswerKeepsCreateEnabled() ? { waitingFor: createNotOfferedLine(activeCard.noCreate) } : {}) }
+            : { kind: "nothing" })
+      : null,
     ...(input.answerMode && input.answerMode !== "standard" ? { answerMode: input.answerMode } : {}),
     ...(generalAdvice ? { generalAdvice: { topic: restrictedTopic(adviceWords, appConfig().brandName) } } : {}),
   });
@@ -1771,8 +1797,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
          * CREATE_FORM_BUTTON_PICKS_FORM (port from the sibling app; Pau, 25 Nov 2026): the button pressed with a card on screen and
          * no card under this reply ("press Create draft" with nothing to press) goes back once to propose it.
          */
-        if (buttonPressed && stoppedAt === "reply" && cardOpenAtStart && !input.openFormId && !effects.proposal && !effects.formOpened && !effects.replyMustAsk) {
-          const again = await handBack(createFormButtonNoCardNote(cardOnScreen?.templateName ?? null));
+        if (buttonPressed && stoppedAt === "reply" && activeCard && !input.openFormId && !effects.proposal && !effects.formOpened && !effects.replyMustAsk) {
+          const again = await handBack(createFormButtonNoCardNote(activeCard.templateName ?? null));
           if (again) text = again;
         }
         if (stoppedAt === "reply" && !effects.proposal && !effects.formOpened && !effects.formUpdate && templates.length > 0) {
@@ -1913,8 +1939,19 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   if (inactiveLines.size === 1 && text) text = withOneInactiveLine(text, [...inactiveLines][0]!, appConfig().staffSystem);
   /* QA (23 Nov 2026, u22 live): a reply with this turn's card that names no form opens with the card's own opening. */
   if (effects.proposal && text) text = withCardOpening(text, effects.proposal.templateName, replyNames.size === 1 ? [...replyNames][0]! : effects.proposal.employeeName);
+  /*
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED (Andrea's chat, 10–11 Dec 2026): with no Create button on screen (this turn's card
+   * offers none, or, with no new card, the chat's active card offered none), the reply never sends the manager to it: it
+   * says the detail the card waits for (`no-create-reply.ts`).
+   */
+  if (followUpAnswerKeepsCreateEnabled() && stoppedAt === "reply" && text && !input.openFormId && !effects.formOpened) {
+    const noButtonLine = effects.proposal
+      ? (effects.proposal.supportsInlineDraft ? null : (effects.proposalNoCreateLine ?? null))
+      : activeCard?.noCreate ? createNotOfferedLine(activeCard.noCreate) : null;
+    if (noButtonLine) text = withoutCreatePrompt(text, noButtonLine);
+  }
   const cardSlot: CardSlot | null = effects.proposal
-    ? { proposalId: effects.proposal.proposalId, employeeKey: effects.proposalEmployeeId ? personKey(effects.proposalEmployeeId) : null, nameKey: effects.proposal.employeeName ? personKey(effects.proposal.employeeName) : null, templateKey: effects.proposal.templateKey, templateName: effects.proposal.templateName ?? null, ...(effects.proposalAsked?.length ? { asked: effects.proposalAsked } : {}), ...(effects.proposalLevel ? { level: effects.proposalLevel } : {}), ...(effects.proposalPayroll ? { payroll: effects.proposalPayroll } : {}), ...(effects.proposalPayroll === "yes" && effects.proposalPayrollAmount ? { payrollAmount: effects.proposalPayrollAmount } : {}), ...(effects.proposal.policyLine ? { policyLine: effects.proposal.policyLine } : {}), ...(effects.proposalAccountKey ? { accountKey: effects.proposalAccountKey } : {}), ...(effects.proposalExitType ? { exitType: effects.proposalExitType } : {}), ...(effects.proposal.issue ? { issueKey: shownTextKey(effects.proposal.issue) } : {}), coachingTopic: (effects.proposal as { coachingTopic?: string | null }).coachingTopic ?? null, ...(effects.proposal.formDate ? { incidentDate: effects.proposal.formDate } : {}), ...(effects.proposal.subject === "team" && effects.proposal.locationId ? { teamStoreId: effects.proposal.locationId } : {}), ...(effects.proposalPriorDates?.length ? { priorDates: effects.proposalPriorDates } : {}), ...(effects.proposalOnFileOffered?.length ? { onFileOffered: effects.proposalOnFileOffered } : {}), ...(effects.proposal.locationId ? { storeId: effects.proposal.locationId } : {}), ...(effects.proposalSameIncidentChecked ? { sameIncidentChecked: effects.proposalSameIncidentChecked } : {}), ...(effects.proposalNoCreate ? { noCreate: effects.proposalNoCreate } : {}) }
+    ? { proposalId: effects.proposal.proposalId, employeeKey: effects.proposalEmployeeId ? personKey(effects.proposalEmployeeId) : null, nameKey: effects.proposal.employeeName ? personKey(effects.proposal.employeeName) : null, templateKey: effects.proposal.templateKey, templateName: effects.proposal.templateName ?? null, ...(effects.proposalAsked?.length ? { asked: effects.proposalAsked } : {}), ...(effects.proposalLevel ? { level: effects.proposalLevel } : {}), ...(effects.proposalPayroll ? { payroll: effects.proposalPayroll } : {}), ...(effects.proposalPayroll === "yes" && effects.proposalPayrollAmount ? { payrollAmount: effects.proposalPayrollAmount } : {}), ...(effects.proposal.policyLine ? { policyLine: effects.proposal.policyLine } : {}), ...(effects.proposalAccountKey ? { accountKey: effects.proposalAccountKey } : {}), ...(effects.proposalExitType ? { exitType: effects.proposalExitType } : {}), ...(effects.proposal.issue ? { issueKey: shownTextKey(effects.proposal.issue) } : {}), coachingTopic: (effects.proposal as { coachingTopic?: string | null }).coachingTopic ?? null, ...(effects.proposal.formDate ? { incidentDate: effects.proposal.formDate } : {}), ...(effects.proposal.subject === "team" && effects.proposal.locationId ? { teamStoreId: effects.proposal.locationId } : {}), ...(effects.proposalPriorDates?.length ? { priorDates: effects.proposalPriorDates } : {}), ...(effects.proposalOnFileOffered?.length ? { onFileOffered: effects.proposalOnFileOffered } : {}), ...(effects.proposal.locationId ? { storeId: effects.proposal.locationId } : {}), ...(effects.proposalSameIncidentChecked ? { sameIncidentChecked: effects.proposalSameIncidentChecked } : {}), ...(effects.proposalNoCreate ? { noCreate: effects.proposalNoCreate } : {}), ...(effects.proposalFollowUp ? { followUp: effects.proposalFollowUp } : {}) }
     : null;
   /* Fix batch items 4 and 3: this turn's "Did you mean", for the next turn's name question record (one-way keys only). */
   const nameQuestionSlot: NameQuestionSlot | null = effects.nameQuestion && stoppedAt === "reply"
