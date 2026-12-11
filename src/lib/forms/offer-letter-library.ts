@@ -1,4 +1,5 @@
 import { FORM_LETTERHEAD_BRAND_NAME, FORM_LETTER_ADDRESS_FOOTER } from "@/config/company/forms/letterhead";
+import { offerStoreCheckEarlyEnabled } from "@/lib/config/chat-quality-flags";
 import { ROLE_LABEL, ROLES } from "@/lib/permissions";
 import { parseStoreName, resolveStoreText } from "@/lib/stores/resolver";
 import type { Role } from "@/types";
@@ -165,7 +166,7 @@ function offerDocument(role: OfferLetterRole): FormDocument {
           {
             kind: "field" as const,
             field: managerLine("bonus_location", "Bonus location", "text", {
-              help: "A Buff City Soap store. The letter prints its state, then the place, then the word location. Anything else is not saved: enter a valid store.",
+              help: "The store on the bonus line. The letter prints its state, then the place, then the word location.",
             }),
           },
         ]
@@ -516,10 +517,25 @@ export function offerLocationIssue(value: string): string | null {
 export function offerLocationName(value: string): string {
   const trimmed = offerStoreQuery(value);
   if (trimmed === "") return "";
-  const issue = offerLocationIssue(trimmed);
-  if (issue) throw new OfferStoreError(issue);
+  /*
+   * OFFER_STORE_CHECK_EARLY_ENABLED: the PDF says what the form already said ("Enter a valid store"), as an
+   * OfferStoreError (422). Off, the PDF refuses with the messages it always had.
+   */
+  if (offerStoreCheckEarlyEnabled()) {
+    const issue = offerLocationIssue(trimmed);
+    if (issue) throw new OfferStoreError(issue);
+  }
   const resolution = resolveStoreText(trimmed);
-  if (resolution.kind !== "resolved") throw new OfferStoreError(issue ?? `"${shownStoreQuery(trimmed)}" is not a Buff City Soap store. Enter a valid store.`);
+  if (resolution.kind === "ambiguous") {
+    throw new Error(
+      `"${trimmed}" matches more than one store (${resolution.candidates.map((store) => store.name).join("; ")}). The offer letter will not pick one.`,
+    );
+  }
+  if (resolution.kind !== "resolved" || resolution.confirm) {
+    throw new Error(
+      `"${trimmed}" is not a Buff City Soap store with a state. The offer letter will not print a location without one.`,
+    );
+  }
   return `${offerStoreLabel(resolution.store)} location`;
 }
 

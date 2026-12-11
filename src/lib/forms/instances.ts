@@ -50,7 +50,7 @@ import {
 } from "./prior-actions";
 import { applyRequiredClosings } from "./required-closing";
 import { offeredOffenseKeys } from "./offense-keys";
-import { allFieldsRequiredEnabled, exitAllFieldsRequiredEnabled, caSalesPolicyEnabled, followUpDateRequiredEnabled, requiredFieldsAtFinalizeEnabled, revisionArchivedNotOpenEnabled } from "@/lib/config/chat-quality-flags";
+import { allFieldsRequiredEnabled, exitAllFieldsRequiredEnabled, caSalesPolicyEnabled, followUpDateRequiredEnabled, offerStoreCheckEarlyEnabled, requiredFieldsAtFinalizeEnabled, revisionArchivedNotOpenEnabled } from "@/lib/config/chat-quality-flags";
 import { missingFollowUpDate } from "./follow-up-required";
 import {
   exitSubmissionProblems,
@@ -653,11 +653,11 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
   if (!template) throw new Error(`No form template called "${input.templateKey}".`);
   if (!template.active) throw new Error("That form template is not active.");
   /*
-   * An offer letter's store is checked before the draft exists. A name that is
+   * OFFER_STORE_CHECK_EARLY_ENABLED: an offer letter's store is checked before the draft exists. A name that is
    * not one store is refused here, with the same message as typing it later.
-   * A blank store is still allowed: the letter asks for it on the form.
+   * A blank store is still allowed: the letter asks for it on the form. Off, as before.
    */
-  if (OFFER_LETTER_TEMPLATE_KEYS.has(input.templateKey)) {
+  if (offerStoreCheckEarlyEnabled() && OFFER_LETTER_TEMPLATE_KEYS.has(input.templateKey)) {
     const issue = offerLocationIssue(input.locationName ?? "");
     if (issue) throw new OfferStoreError(issue);
   }
@@ -994,10 +994,12 @@ export async function saveInstanceValues(
       delete result.values[key];
       result.rejected.push({ key, reason: "The signature is the person who created the letter." });
     }
-    // A bonus location or store that is not one store is refused now, not when the PDF is drawn.
-    const stores = refuseUnknownOfferStores(document.style.compose, result.values);
-    for (const item of stores.rejected) delete result.values[item.key];
-    result.rejected.push(...stores.rejected);
+    // OFFER_STORE_CHECK_EARLY_ENABLED: a bonus location or store that is not one store is refused now, not when the PDF is drawn.
+    if (offerStoreCheckEarlyEnabled()) {
+      const stores = refuseUnknownOfferStores(document.style.compose, result.values);
+      for (const item of stores.rejected) delete result.values[item.key];
+      result.rejected.push(...stores.rejected);
+    }
   }
   /*
    * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): an offer letter's pay box takes an amount. Anything else, or an amount in
@@ -1123,9 +1125,12 @@ export async function applyAssistantDraft(
 
   const document = parseFormDocument(loaded.version.document);
   const result = enforceResponsibilities(document, loaded.instance.variantKey, draft);
-  const draftedStores = refuseUnknownOfferStores(document.style?.compose, result.values);
-  for (const item of draftedStores.rejected) delete result.values[item.key];
-  result.rejected.push(...draftedStores.rejected);
+  // OFFER_STORE_CHECK_EARLY_ENABLED: the chat's draft of an offer letter cannot write a store line that is not one store.
+  if (offerStoreCheckEarlyEnabled()) {
+    const draftedStores = refuseUnknownOfferStores(document.style?.compose, result.values);
+    for (const item of draftedStores.rejected) delete result.values[item.key];
+    result.rejected.push(...draftedStores.rejected);
+  }
 
   /*
    * ==========================================================================
@@ -1210,9 +1215,12 @@ export async function applyAssistantRevision(
 
   const document = parseFormDocument(loaded.version.document);
   const result = enforceResponsibilities(document, loaded.instance.variantKey, draft);
-  const revisedStores = refuseUnknownOfferStores(document.style?.compose, result.values);
-  for (const item of revisedStores.rejected) delete result.values[item.key];
-  result.rejected.push(...revisedStores.rejected);
+  // OFFER_STORE_CHECK_EARLY_ENABLED: nor can the chat's edit of one.
+  if (offerStoreCheckEarlyEnabled()) {
+    const revisedStores = refuseUnknownOfferStores(document.style?.compose, result.values);
+    for (const item of revisedStores.rejected) delete result.values[item.key];
+    result.rejected.push(...revisedStores.rejected);
+  }
   const fields = fieldsForVariant(document, loaded.instance.variantKey);
   holdUnclearOfferPay(document, result);
   const refused = refuseUnverifiedPolicyValues(fields, result.values, {});
@@ -1381,11 +1389,11 @@ export function finalizePreflight(before: LoadedInstance, options: FinalizeOptio
     if (blank.length > 0) throw new RequiredFieldsBlankError(blank, blankBeforeSubmissionMessage(blank));
   }
   /*
-   * A filled location or bonus location that is not one store is refused here,
+   * OFFER_STORE_CHECK_EARLY_ENABLED: a filled location or bonus location that is not one store is refused here,
    * while the letter is still a draft. The PDF is not the first place that
-   * says so.
+   * says so. Off, as before: the PDF refuses it.
    */
-  if (document.style?.compose === "offer-letter") {
+  if (offerStoreCheckEarlyEnabled() && document.style?.compose === "offer-letter") {
     const storeProblem = offerStoredStoreProblem(before.values);
     if (storeProblem) throw new OfferStoreError(storeProblem.message);
   }

@@ -34,7 +34,7 @@ import { COMPANY_LOCATION_NICKNAMES } from "@/config/company/locations";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { blankFormPhrase } from "@/lib/forms/forms-guide";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
-import { OFFER_LETTER_TEMPLATE_KEYS, offerLetterBlankFields, offerLetterDateFromWords, offerLetterTemplateKey } from "@/lib/forms/offer-letter-library";
+import { OFFER_LETTER_TEMPLATE_KEYS, OFFER_STORE_LINE_KEYS, offerLetterBlankFields, offerLetterDateFromWords, offerLetterTemplateKey } from "@/lib/forms/offer-letter-library";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { authorizedSalonIds, PLACE_LEVEL, readSalonMentions, rosterSalonName, salonStreet } from "./places";
 import { withinRosterLimit, type DirectoryRosterRow } from "@/lib/forms/employee-roster";
@@ -70,6 +70,7 @@ import {
   formNameCloseSpellingEnabled,
   formNameLastWordEnabled,
   offerRoleShortFormEnabled,
+  offerStoreCheckEarlyEnabled,
   separatedCardKeepsDateEnabled,
   signedDayNotFormDateEnabled,
   parallelReadsEnabled,
@@ -8556,6 +8557,14 @@ export async function editForm(
       ? await (await import("@/lib/forms/form-write")).statedFieldsWrite(id, statedEdits, context.actor.subject)
       : { saved: [] as string[], rejected: [] as { key: string; reason: string }[] };
     for (const field of stated.saved) delete values[field];
+    /*
+     * OFFER_STORE_CHECK_EARLY_ENABLED (offer letters, 7 Dec 2026, #1279): a store line the manager stated that is not one
+     * store was refused above with "Enter a valid store". It does not go on to the revision's writer, whose refusal
+     * ("manager fields are not drafted") would replace that reason in the result. Off, as before.
+     */
+    if (offerStoreCheckEarlyEnabled()) {
+      for (const row of stated.rejected) if ((OFFER_STORE_LINE_KEYS as readonly string[]).includes(row.key)) delete values[row.key];
+    }
     clearAsked = clearAsked.filter((field) => !stated.saved.includes(field));
     const statedLines = stated.saved.map((field) => ({ field: labels[field] ?? field, ...(statedEdits[field] === "" ? { cleared: true } : { now: untrusted(statedEdits[field]!) }) }));
     // The revision's writer, as chat-revision.ts saves: the one writer with FORM_EDIT_SINGLE_WRITER_ENABLED, else the old one.

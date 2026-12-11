@@ -67,7 +67,8 @@ describe("an offer letter created by user A", () => {
     expect(letter).not.toContain("Alex Quinn");
   });
 
-  it("refuses an unknown bonus location when it is typed, and keeps the other lines", async () => {
+  it("refuses an unknown bonus location when it is typed, and keeps the other lines (OFFER_STORE_CHECK_EARLY_ENABLED on)", async () => {
+    process.env.OFFER_STORE_CHECK_EARLY_ENABLED = "true";
     const created = await createInstance({
       templateKey: "offer-letter-general-manager",
       variantKey: null,
@@ -102,7 +103,8 @@ describe("an offer letter created by user A", () => {
     expect(again?.values.find((row) => row.fieldKey === "bonus_location")?.value).toBe("Kearney, NE");
   });
 
-  it("refuses to start a letter at a store that is not one, and refuses to send a letter that already has a bad bonus location", async () => {
+  it("refuses to start a letter at a store that is not one, and refuses to send a letter that already has a bad bonus location (OFFER_STORE_CHECK_EARLY_ENABLED on)", async () => {
+    process.env.OFFER_STORE_CHECK_EARLY_ENABLED = "true";
     await expect(
       createInstance({
         templateKey: "offer-letter-general-manager",
@@ -153,5 +155,47 @@ describe("an offer letter created by user A", () => {
     const loaded = await loadInstance(created.id);
     expect(() => finalizePreflight(loaded!)).toThrow(OfferStoreError);
     expect(() => finalizePreflight(loaded!)).toThrow(/Enter a valid store/);
+  });
+
+  it("OFFER_STORE_CHECK_EARLY_ENABLED off (production today): as before, the letter starts, the bonus location is saved as typed, Finalize does not check it, and the PDF refuses it", async () => {
+    delete process.env.OFFER_STORE_CHECK_EARLY_ENABLED;
+    const elsewhere = await createInstance({
+      templateKey: "offer-letter-general-manager",
+      variantKey: null,
+      employeeName: "Riley Navarro",
+      locationId: "loc-nowhere",
+      locationName: "Atlantis",
+      createdBy: USER_A,
+      createdByRole: "regional_manager",
+      createdByName: "Casey Marin",
+      source: "manual",
+    });
+    expect(elsewhere.id).toBeTruthy();
+
+    const created = await createInstance({
+      templateKey: "offer-letter-general-manager",
+      variantKey: null,
+      employeeName: "Riley Navarro",
+      locationId: "loc-66",
+      locationName: "Kearney, NE",
+      createdBy: USER_A,
+      createdByRole: "regional_manager",
+      createdByName: "Casey Marin",
+      source: "manual",
+    });
+    const saved = await saveInstanceValues(
+      created.id,
+      { values: { bonus_location: "Atlantis", supervisor_title: "District Manager" }, checked: {} },
+      USER_A,
+    );
+    expect(saved.rejected).toEqual([]);
+    const loaded = await loadInstance(created.id);
+    expect(loaded?.values.find((row) => row.fieldKey === "bonus_location")?.value).toBe("Atlantis");
+    expect(() => finalizePreflight(loaded!)).not.toThrow(OfferStoreError);
+
+    const values = Object.fromEntries((loaded?.values ?? []).map((row) => [row.fieldKey, row.value ?? ""]));
+    expect(() => composeOfferLetter("general-manager", { ...values, bonus_program: "Store bonus", bonus_effective_date: "2027-01-01" })).toThrow(
+      /not a Buff City Soap store with a state/,
+    );
   });
 });

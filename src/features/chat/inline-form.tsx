@@ -27,6 +27,7 @@ import { checkboxGroupsForVariant, fieldsForVariant } from "@/lib/forms/document
 import { yearCheckWarnings } from "@/lib/forms/date-year-check";
 import { blankBeforeSubmission, REQUIRED_FIELDS_BLANK } from "@/lib/forms/required-fields";
 import { OFFER_PAY_BOX_KEYS } from "@/lib/forms/offer-pay-boxes";
+import { OFFER_STORE_LINE_KEYS } from "@/lib/forms/offer-letter-library";
 import { FOLLOW_UP_DATE_KEY } from "@/lib/forms/follow-up-required";
 import { planSummary } from "@/lib/forms/plan-summary";
 import { manualStandingNotice } from "@/lib/forms/standing-notices";
@@ -172,6 +173,11 @@ interface LoadedInstance {
    * Corrective Action, exit form or offer letter); `hint` is the guidance shown under the date control.
    */
   followUpRequired?: { hint: string };
+  /**
+   * OFFER_STORE_CHECK_EARLY_ENABLED: this offer letter refuses a Location or Bonus location that is not one store, and
+   * says so under the field. Sent by the server only with the flag on.
+   */
+  offerStoreCheck?: boolean;
 }
 
 type SaveState =
@@ -729,7 +735,13 @@ export function InlineForm({
           body: JSON.stringify({ values: edits.values, checked: edits.checked, base: splitValues(loaded.values) }),
         },
       );
-      const refused = (result.rejected ?? []).map((item) => item.reason).filter((reason) => reason.trim() !== "");
+      // OFFER_STORE_CHECK_EARLY_ENABLED: a store line the server refused is said above Save. Off, the server sends no flag and nothing is said.
+      const refused = result.offerStoreCheck
+        ? (result.rejected ?? [])
+            .filter((item) => (OFFER_STORE_LINE_KEYS as readonly string[]).includes(item.key))
+            .map((item) => item.reason)
+            .filter((reason) => reason.trim() !== "")
+        : [];
       setRefusedNote(refused.length > 0 ? refused.join(" ") : null);
       /*
        * The response carries the RELOADED instance, so what is displayed after
@@ -878,6 +890,7 @@ export function InlineForm({
           variant={variant}
           values={edits}
           missing={readOnly ? undefined : stillBlank}
+          storeCheck={!readOnly && loaded.offerStoreCheck === true}
           readOnly={readOnly}
           onValue={(key, value) =>
             change({ ...edits, values: { ...edits.values, [key]: value } })

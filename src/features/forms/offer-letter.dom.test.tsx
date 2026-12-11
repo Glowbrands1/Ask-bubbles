@@ -51,13 +51,14 @@ describe("the Assistant Manager offer letter on the fill surface", () => {
 });
 
 describe("the General Manager bonus location, as it is typed", () => {
-  function BonusLocation() {
+  function BonusLocation({ storeCheck }: { storeCheck?: boolean }) {
     const [bonusLocation, setBonusLocation] = useState("");
     return (
       <ResponsiveForm
         document={generalManagerOfferDocument()}
         variant={null}
         values={{ values: { bonus_location: bonusLocation }, checked: {} }}
+        storeCheck={storeCheck}
         onValue={(key, value) => {
           if (key === "bonus_location") setBonusLocation(value);
         }}
@@ -65,12 +66,21 @@ describe("the General Manager bonus location, as it is typed", () => {
     );
   }
 
-  it("asks for a valid store when the bonus location is not one", async () => {
+  it("asks for a valid store when the bonus location is not one (OFFER_STORE_CHECK_EARLY_ENABLED on: the server sends offerStoreCheck)", async () => {
     const user = userEvent.setup();
-    render(<BonusLocation />);
+    render(<BonusLocation storeCheck />);
     expect(screen.queryByText(/Enter a valid store/)).toBeNull();
     await user.type(screen.getByLabelText("Bonus location"), "Atlantis");
     expect(screen.getByText(/Atlantis/)).toBeTruthy();
     expect(screen.getByText(/Enter a valid store/)).toBeTruthy();
+    expect(screen.getByLabelText("Bonus location").getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("says nothing under the field with the flag off, as before", async () => {
+    const user = userEvent.setup();
+    render(<BonusLocation />);
+    await user.type(screen.getByLabelText("Bonus location"), "Atlantis");
+    expect(screen.queryByText(/Enter a valid store/)).toBeNull();
+    expect(screen.getByLabelText("Bonus location").getAttribute("aria-invalid")).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { extractText, getDocumentProxy } from "unpdf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { FORM_LETTER_ADDRESS_FOOTER } from "@/config/company/forms/letterhead";
 import { COMPANY_LOCATIONS } from "@/lib/locations";
@@ -20,6 +20,7 @@ import {
   OFFER_BENEFIT_LINES,
   OFFER_ENTITY_DEFAULT,
   OFFER_LETTER_TEMPLATE_SEEDS,
+  OfferStoreError,
   composeOfferLetter,
   offerAllowanceLine,
   offerLetterBlankFields,
@@ -212,7 +213,19 @@ describe("the printed letter", () => {
     expect(offerLocationName("Omaha, NE")).toBe(`${omaha} location`);
     expect(offerLocationName("West Dodge location")).toBe(`${omaha} location`);
     expect(offerLocationName("NE Kearney")).toBe(`${kearney} location`);
-    expect(() => offerLocationName("Midtown")).toThrow(/Enter a valid store/);
+    try {
+      // OFFER_STORE_CHECK_EARLY_ENABLED off (production today): the PDF refuses with the message it always had.
+      vi.stubEnv("OFFER_STORE_CHECK_EARLY_ENABLED", "");
+      expect(() => offerLocationName("Midtown")).toThrow(/not a Buff City Soap store with a state/);
+      expect(() => offerLocationName("Midtown")).not.toThrow(OfferStoreError);
+      // On: it says what the form already said, as the 422 the routes answer.
+      vi.stubEnv("OFFER_STORE_CHECK_EARLY_ENABLED", "true");
+      expect(() => offerLocationName("Midtown")).toThrow(/Enter a valid store/);
+      expect(() => offerLocationName("Midtown")).toThrow(OfferStoreError);
+      expect(offerLocationName("NE Kearney")).toBe(`${kearney} location`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(offerLocationIssue("")).toBeNull();
     expect(offerLocationIssue("   ")).toBeNull();
     expect(offerLocationIssue("Kearney, NE")).toBeNull();
