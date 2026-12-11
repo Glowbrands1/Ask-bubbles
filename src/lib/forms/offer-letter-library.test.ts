@@ -27,6 +27,7 @@ import {
   offerLocationIssue,
   offerLocationName,
   offerRequesterSignoff,
+  offerStoredStoreProblem,
   refuseUnknownOfferStores,
   offerStoreLabel,
   offerLetterDraftAccess,
@@ -261,6 +262,41 @@ describe("the printed letter", () => {
     expect(general).toContain(`at our ${kearney} location, reports to the General Manager`);
     expect(general).toContain(`for the ${omaha} location, effective`);
     expect(general).not.toContain("location location");
+  });
+
+  it('a bonus location answered "none" (a General Manager letter, 8 Dec 2026) is no store, not an unknown one', () => {
+    // The manager's exact answer on the bonus location line, from a finalized production letter.
+    const typed = "none";
+    expect(offerLocationIssue(typed, "bonus_location")).toBeNull();
+    for (const answer of ["None", "N/A", "n/a", "NA", "not applicable", "none."]) {
+      expect(offerLocationIssue(answer, "bonus_location"), answer).toBeNull();
+    }
+    // On the location line it is still not a store.
+    expect(offerLocationIssue(typed, "location")).toMatch(/Enter a valid store/);
+    expect(offerLocationIssue(typed)).toMatch(/Enter a valid store/);
+    const kept = refuseUnknownOfferStores("offer-letter", { location: "Grand Island, NE", bonus_location: typed });
+    expect(kept.rejected).toEqual([]);
+    expect(kept.values.bonus_location).toBe(typed);
+    expect(refuseUnknownOfferStores("offer-letter", { location: typed }).rejected).toEqual([
+      expect.objectContaining({ key: "location" }),
+    ]);
+    expect(offerStoredStoreProblem([{ fieldKey: "location", value: "Grand Island, NE" }, { fieldKey: "bonus_location", value: typed }])).toBeNull();
+    try {
+      vi.stubEnv("OFFER_STORE_CHECK_EARLY_ENABLED", "true");
+      const letter = composeOfferLetter("general-manager", {
+        ...FILLED,
+        position: "full-time General Manager",
+        location: "Grand Island, NE",
+        bonus_program: "Participation in the General Manager Store Bonus Program",
+        bonus_location: typed,
+        min_weekly_hours: "45",
+        peak_weekly_hours: "45+",
+      }).join("\n");
+      expect(letter).toContain("Participation in the General Manager Store Bonus Program, effective");
+      expect(letter).not.toMatch(/for the\s*(?:none|,)/i);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("prints every store with the state on its record, on both letters", () => {

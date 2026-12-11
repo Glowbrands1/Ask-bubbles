@@ -622,7 +622,7 @@ function missingAttributes(key: string, missing: boolean): Record<string, string
 /** A location or bonus location that is not exactly one store, said under the field (OFFER_STORE_CHECK_EARLY_ENABLED). */
 function storeLineProblem(style: FormDocumentStyle | undefined, key: string, value: string): string | undefined {
   if (style?.compose !== "offer-letter" || (key !== "location" && key !== "bonus_location")) return undefined;
-  return offerLocationIssue(value) ?? undefined;
+  return offerLocationIssue(value, key) ?? undefined;
 }
 
 function MissingNote({ text = "Required — fill this in before finalizing or sending for approval." }: { text?: string }) {
