@@ -26,6 +26,7 @@ import {
   commentOnHrApproval,
   decideHrApproval,
   finalizeGoesToHr,
+  finalizeIsHrApproval,
   HrApprovalError,
   hrApprovalViewFor,
   mayEditWhileWithHr,
@@ -90,6 +91,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
      * The approver list unreadable (audit, 29 Nov 2026): the form still opens, without the "send for approval" label, and
      * the card's Finalize is refused by the POST below with HR_APPROVAL_UNCHECKED. Any other failure is no longer hidden.
      */
+    // HR's Finalize on someone else's form waiting for HR or sent back is HR's Approve (HR, 11 Dec 2026): the card says so.
+    const finalizeApproves = finalizeIsHrApproval(actor, loaded.instance);
     const finalizeToHr = await finalizeGoesToHr(actor, loaded.instance).catch((error: unknown) => {
       // `HrApprovalUncheckedError`, the one 503 `finalizeGoesToHr` throws.
       if (error instanceof HrApprovalError && error.status === 503) return false;
@@ -100,6 +103,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       ...redactLoadedHrApproval(actor, loaded),
       ...(hrApproval ? { hrApproval } : {}),
       ...(finalizeToHr ? { finalizeToHr: true } : {}),
+      ...(finalizeApproves ? { finalizeApproves: true } : {}),
       ...followUpRequiredView(loaded.instance),
     };
     // CARD_CHANGE_PLAN_REBUILD_ENABLED: the Change something panel offers the Payroll deduction amount.
@@ -215,9 +219,18 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
     if (body?.action === "finalize") {
       /*
+       * HR'S FINALIZE IS HR'S APPROVE (HR, 11 Dec 2026: "I finalized a CA for <P> and it will not let me approve"): on
+       * someone else's form waiting for HR or sent back by HR, HR's Finalize used to finalize it past approval and clear
+       * its state. Now it is the Approve: recorded as approved by HR, the manager told (`finalizeIsHrApproval`).
+       */
+      if (finalizeIsHrApproval(actor, loaded.instance)) {
+        const instance = await decideHrApproval(id, actor, "approve", null, { followUpDate: body.followUpDate ?? null });
+        return NextResponse.json({ instance: redactHrApproval(actor, instance), hrApproval: await hrApprovalViewFor(actor, instance), approvedByHr: true });
+      }
+      /*
        * HR APPROVAL (FORMS_HR_APPROVAL_ENABLED): every form but the two coaching forms is sent to HR instead of being
        * finalized — the same checks first, so a blank required field or an unacknowledged policy is still refused
-       * while the manager can fix it. HR's own forms finalize as before.
+       * while the manager can fix it. HR's own forms are sent too (owner, 11 Dec 2026), and HR approves them.
        */
       if (await finalizeGoesToHr(actor, loaded.instance)) {
         const instance = await sendForHrApproval(

@@ -120,14 +120,32 @@ export function formLine(instance: Pick<InstanceRow, "templateName" | "employeeN
 }
 
 /**
+ * HR'S FINALIZE IS HR'S APPROVE (HR, 11 Dec 2026: "I finalized a CA for <P> and it will not let me approve"). HR sent a
+ * manager's Corrective Action back, made the changes on the form herself and pressed Finalize, not Approve. Finalize
+ * finalized it past HR approval and cleared its state: no Approve button, nothing recorded, the manager never told. Now
+ * HR's Finalize on someone else's form that is waiting for HR or sent back by HR IS the Approve (`decideHrApproval`):
+ * recorded as approved, the manager told (owner, 11 Dec 2026). Not on a form HR created or sent: that is HR's own form.
+ */
+export function finalizeIsHrApproval(actor: FormsActor, instance: InstanceRow): boolean {
+  if (!hrApprovalEnabled() || !actor.verified || actor.hrApprover !== true) return false;
+  if (instance.status !== "draft") return false;
+  if (instance.hrApprovalState !== "pending" && instance.hrApprovalState !== "changes_requested") return false;
+  return !isCreatorOrSender(actor, instance);
+}
+
+/**
  * Whether this actor's Finalize sends the form to HR instead. Off with the flag, and while no active approver exists;
- * never for the two coaching forms; never for an HR approver's own form (owner:
- * "her own forms skip this step"); never for a preview identity, which no HR
- * account could answer.
+ * never for the two coaching forms; never for a preview identity, which no HR account could answer; never when it is
+ * HR's Approve (`finalizeIsHrApproval`).
+ *
+ * AN HR APPROVER'S OWN FORMS WAIT FOR APPROVAL TOO (owner, 11 Dec 2026: "let remove skipping her approval when she
+ * creates it"). They used to finalize at once (owner, Nov 2026: "her own forms skip this step"); now they are sent like
+ * anyone's, and HR approves them on the card.
  */
 export async function finalizeGoesToHr(actor: FormsActor, instance: InstanceRow): Promise<boolean> {
-  if (!hrApprovalEnabled() || !actor.verified || actor.hrApprover === true) return false;
+  if (!hrApprovalEnabled() || !actor.verified) return false;
   if (instance.status !== "draft") return false;
+  if (finalizeIsHrApproval(actor, instance)) return false;
   /*
    * NO APPROVER, NO HOLD. With the flag on and nobody on `form_hr_approvers`, a form sent to HR would wait with nobody
    * able to approve it — so Finalize finalizes as before until an approver exists.
@@ -239,9 +257,10 @@ export async function sendForHrApproval(
   const approvers = approversRead.status === "ok" ? approversRead.approvers : [];
   /*
    * Audit, 29 Nov 2026: the manager is told "Sent for HR approval" whatever happens here. When HR could not be read, or
-   * no other active approver exists, nobody's bell rings for this form: the owner is told, codes only.
+   * no active approver exists, nobody can approve this form: the owner is told, codes only. An approver sending their
+   * own form (owner, 11 Dec 2026) is not that: they approve it themselves on the card, even as the only approver.
    */
-  if (approversRead.status === "failed" || approvers.every((approver) => approver.id === actor.id)) {
+  if (approversRead.status === "failed" || approvers.length === 0) {
     await notifyOps({
       kind: "hr_approval_request_not_rung",
       title: "HR approval: a form was sent but no approver was told",
@@ -286,6 +305,8 @@ export async function decideHrApproval(
   actor: FormsActor,
   decision: HrDecision,
   noteInput: unknown,
+  /** HR's Finalize as Approve (`finalizeIsHrApproval`): the follow-up date on HR's card, kept over the one sent with it. */
+  options: { followUpDate?: string | null } = {},
 ): Promise<InstanceRow> {
   if (actor.hrApprover !== true) throw new HrApprovalError("Only HR can decide on this form.", 403);
   const before = await loadInstance(instanceId);
@@ -316,7 +337,8 @@ export async function decideHrApproval(
   if (decision === "approve") {
     // Read the follow-up date the manager chose when they sent it.
     const { data } = await supabase.from("form_instances").select("hr_approval_follow_up_date").eq("id", instanceId).maybeSingle();
-    const followUp = (data as { hr_approval_follow_up_date?: unknown } | null)?.hr_approval_follow_up_date;
+    const sentWith = (data as { hr_approval_follow_up_date?: unknown } | null)?.hr_approval_follow_up_date;
+    const followUp = typeof options.followUpDate === "string" && options.followUpDate.trim() ? options.followUpDate : sentWith;
     /*
      * THE FORM'S OWN HISTORY SAYS THE MANAGER FINALIZED IT — they pressed "Finalize and send for approval", and it
      * takes effect now. HR's approval is recorded only in the approval history, which only the creator and HR read
@@ -349,8 +371,9 @@ export async function decideHrApproval(
   await recordHrEvent(instanceId, action, actor.id, note);
   await clearRequestBells(instanceId);
 
-  // The creator and the sender, once each when they are the same person.
-  const decisionRecipients = await creatorAndSenderEmails(before.instance);
+  // The creator and the sender, once each when they are the same person; never HR about HR's own decision (their own form).
+  const deciderEmail = await accountEmail(actor.id);
+  const decisionRecipients = (await creatorAndSenderEmails(before.instance)).filter((email) => email !== deciderEmail);
   if (decisionRecipients.length > 0) {
     const title =
       decision === "approve"
