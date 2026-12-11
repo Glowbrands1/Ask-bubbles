@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { L10Frame, hubMeetingUrl } from "@/features/l10/L10Frame";
-import { endMeetingAction, loadMeetingAction, saveMeetingAction } from "@/features/l10/actions";
+import { endMeetingAction, loadMeetingAction, saveMeetingAction, sendIssueAction } from "@/features/l10/actions";
 import { L10_TAB_LABELS, listRecaps, openMeeting } from "@/features/l10/data.server";
 import { bloomStyle, hasReference, isMeetingKey } from "@/features/l10/lib/config";
 import { businessDate } from "@/features/l10/lib/dueStatus";
@@ -86,6 +86,8 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
         loadProblems={loadProblems}
         schedule={schedule}
         canEditSchedule={Boolean(identity?.verified)}
+        sendTargets={m.sendTargets}
+        sendIssue={sendIssueAction}
       />
     </L10Frame>
   );
