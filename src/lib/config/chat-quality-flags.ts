@@ -6507,6 +6507,36 @@ export function formNameCloseSpellingEnabled(): boolean {
 }
 
 /**
+ * FORM_NAME_LAST_WORD_ENABLED (port from the sibling app, a54dac9; HR's own chats there, audited 8 Dec 2026; default off;
+ * same flag in both apps): "create a transfer form" and "create a transfer form for <P>" were answered "There's no transfer
+ * form in the forms library" — the Position Transfer Form is in it. A form of two or more words answers to its name's last
+ * word ("Transfer") when no other form in the library has that word (`agent-loop/tools.ts` quoteNamesForm, given the
+ * library). Off, as before.
+ */
+export function formNameLastWordEnabled(): boolean {
+  return envFlag("FORM_NAME_LAST_WORD_ENABLED");
+}
+
+/**
+ * ROLE_SLASH_STORE_ENABLED (port from the sibling app's ROLE_SLASH_SALON, 6efcb4c; HR's own chat there, audited 8 Dec 2026;
+ * default off): "<title> / <store>" ("gm / dodge") names no store, so the letter has no location. A
+ * store title's short form followed by "/" reads as "<title> at" for the store readers (`forms/place-from-cue.ts`). Off, as
+ * before.
+ */
+export function roleSlashStoreEnabled(): boolean {
+  return envFlag("ROLE_SLASH_STORE_ENABLED");
+}
+
+/**
+ * OFFER_ROLE_SHORT_FORM_ENABLED (HR's own chats audited 8 Dec 2026; default off): "create offer letter for <P> for gm /
+ * dodge" asked which offer letter. On the loop, when the letters' titles leave more than one, the role's short form
+ * ("gm", "agm", read by `offerLetterTemplateKey`) picks one (`agent-loop/tools.ts`). Off, as before.
+ */
+export function offerRoleShortFormEnabled(): boolean {
+  return envFlag("OFFER_ROLE_SHORT_FORM_ENABLED");
+}
+
+/**
  * OPEN_FORM_STATE_IN_LOOP_ENABLED (port from the sibling app; its silent-failure scan, 29 Nov 2026; default off; same flag in both apps): the
  * manager finalized <P>'s 11/28 Coaching Form, and the loop went on saying "The Coaching Form for <P> above (dated
  * 11/28) is still open — press Create", then "you already have an open Coaching Form draft … only one draft per

@@ -43,3 +43,28 @@ describe("PLACE_FROM_CUE_ENABLED: \"a CA for <name> from <store>\" names the sto
     expect(at(text)).toMatchObject({ resolution: "resolved", locationId: "loc-264" });
   });
 });
+
+/*
+ * Port from the sibling app (6efcb4c; HR's own chat there, 7 Dec 2026, audited 8 Dec 2026): "create offer letter for <P>
+ * for asd / kearney at 16/hr" named no salon. Here "gm / dodge" named no store. ROLE_SLASH_STORE_ENABLED. Invented person.
+ */
+describe("\"<title> / <store>\" names the store (ROLE_SLASH_STORE_ENABLED)", () => {
+  const EVERY_STORE: AccessScope = { level: "global", primaryAreaId: null, alsoCoversAreaIds: [] };
+  const read = (text: string) => proposeLocation(EVERY_STORE, text, []);
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("flag on: \"gm / dodge\" is the West Dodge store", () => {
+    vi.stubEnv("ROLE_SLASH_STORE_ENABLED", "1");
+    expect(read("create a General Manager offer letter for Marlo Dresner, gm / dodge at 20/hr")).toEqual({ resolution: "resolved", locationId: "loc-264" });
+  });
+
+  it("flag off: no store, as before", () => {
+    vi.stubEnv("ROLE_SLASH_STORE_ENABLED", "0");
+    expect(read("create a General Manager offer letter for Marlo Dresner, gm / dodge at 20/hr")).not.toEqual({ resolution: "resolved", locationId: "loc-264" });
+  });
+
+  it("a slash after no title names no store", () => {
+    vi.stubEnv("ROLE_SLASH_STORE_ENABLED", "1");
+    expect(read("create a General Manager offer letter for Marlo Dresner at 20/hr, start 8/12")).not.toMatchObject({ resolution: "resolved" });
+  });
+});
