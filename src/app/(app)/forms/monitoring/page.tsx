@@ -37,6 +37,7 @@ import { HrTrackingUpload, type HrTrackingUploadStatus } from "@/features/forms/
 import { hrTrackingStatus } from "@/lib/forms/hr-tracking-import";
 import { supabaseSecretKeyConfigured } from "@/lib/config/server-env";
 import { privateAwareLimit, privateCreatorsActive } from "@/lib/forms/private-creators";
+import { parseShowCount } from "@/lib/forms/monitoring-page-size";
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
 import { mayUseHrTrackingSheet } from "@/lib/forms/hr-tracking-viewers";
 import { EmployeeFormSearchBox, EmployeeFormSearchResults } from "@/form-revisions/employee-form-search";
@@ -48,7 +49,6 @@ export const metadata: Metadata = { title: "Forms Register" };
 export const dynamic = "force-dynamic";
 
 /** The list's page of rows: the newest this many forms. */
-const LIST_LIMIT = 200;
 
 /**
  * FORM MONITORING, read from the database rather than from this browser.
@@ -67,12 +67,14 @@ const LIST_LIMIT = 200;
 export default async function FormMonitoringPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; followup?: string; app?: string; employee?: string; status?: string }>;
+  searchParams: Promise<{ view?: string; followup?: string; app?: string; employee?: string; status?: string; show?: string }>;
 }) {
   const identity = await requirePagePermission("view_form_monitoring");
   noteAppUsage(identity, "form_monitoring");
 
-  const { view: requestedView, followup: requestedFollowUp, app: requestedApp, employee: requestedEmployee, status: requestedStatus } = await searchParams;
+  const { view: requestedView, followup: requestedFollowUp, app: requestedApp, employee: requestedEmployee, status: requestedStatus, show: requestedShow } = await searchParams;
+  // How many forms to load: one page, and "Load more" adds a page. See `monitoring-page-size.ts`.
+  const listLimit = parseShowCount(requestedShow);
   /*
    * The follow-up filter comes from the URL so a view survives a refresh and can be
    * linked to, and it is narrowed here rather than trusted — an unknown
@@ -180,7 +182,7 @@ export default async function FormMonitoringPage({
        */
       // PRIVATE_CREATOR_FORMS: over-read, then trim to the page of 200; one row more than the page either way, so the
       // page can say when it stopped (QA, 24 Nov 2026: a count of loaded rows must say that is what it is).
-      const requested = privateCreatorsActive() ? privateAwareLimit(LIST_LIMIT + 1) : LIST_LIMIT + 1;
+      const requested = privateCreatorsActive() ? privateAwareLimit(listLimit + 1) : listLimit + 1;
       /*
        * HR'S LIST LEAVES OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026: "Can those be like removed from my view since
        * I don't have to track them and they don't need my approval?"; `hr-coaching-hidden.ts`): narrowed in the query
@@ -188,8 +190,8 @@ export default async function FormMonitoringPage({
        */
       const read = await listInstances(requested, monitoringListFilterFor(access.actor));
       const instances = visibleInstances(access.actor, read).filter((instance) => !coachingOutOfHrView(access.actor, instance));
-      listCapped = read.length >= requested || instances.length > LIST_LIMIT;
-      instances.splice(LIST_LIMIT);
+      listCapped = read.length >= requested || instances.length > listLimit;
+      instances.splice(listLimit);
       const toMonitored = (instance: InstanceRow): MonitoredForm => ({
         id: instance.id,
         templateName: instance.templateName,
@@ -337,7 +339,8 @@ export default async function FormMonitoringPage({
             attention={attention}
             outstanding={outstanding}
             outstandingExcluded={outstandingExcluded}
-            listLimit={listCapped ? LIST_LIMIT : null}
+            listLimit={listCapped ? listLimit : null}
+            showCount={listLimit}
             demo={demo}
             mayDeleteFinalized={mayDeleteFinalizedForm(identity)}
             search={employeeSearchOffered ? <EmployeeFormSearchBox query="" className="" /> : null}
