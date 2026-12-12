@@ -503,10 +503,23 @@ function shownStoreQuery(trimmed: string): string {
   return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed;
 }
 
-/** Why this text is not one store, or null when it is blank or exactly one store. */
-export function offerLocationIssue(value: string): string | null {
+/**
+ * A bonus location answered "none" or "N/A": the bonus line names no store.
+ * A manager's General Manager letter (8 Dec 2026) had "none" there; the early
+ * store check would have refused it as "not a Buff City Soap store".
+ */
+export function offerNoBonusStore(value: string | undefined): boolean {
+  return /^(?:n\/?a|none|not applicable|no bonus(?:\s+location)?)\.?$/i.test(offerStoreQuery(value ?? ""));
+}
+
+/**
+ * Why this text is not one store, or null when it is blank or exactly one
+ * store. On the bonus location line, "none" or "N/A" is not an issue either.
+ */
+export function offerLocationIssue(value: string, key?: string): string | null {
   const trimmed = offerStoreQuery(value);
   if (trimmed === "") return null;
+  if (key === "bonus_location" && offerNoBonusStore(trimmed)) return null;
   const shown = shownStoreQuery(trimmed);
   const resolution = resolveStoreText(trimmed);
   if (resolution.kind === "ambiguous") {
@@ -568,7 +581,7 @@ export function refuseUnknownOfferStores(
   const next = { ...values };
   for (const key of OFFER_STORE_LINE_KEYS) {
     if (!(key in next)) continue;
-    const issue = offerLocationIssue(next[key] ?? "");
+    const issue = offerLocationIssue(next[key] ?? "", key);
     if (!issue) continue;
     delete next[key];
     rejected.push({ key, reason: issue });
@@ -583,7 +596,7 @@ export function offerStoredStoreProblem(
   for (const key of OFFER_STORE_LINE_KEYS) {
     const row = values.find((entry) => entry.fieldKey === key);
     if (!row) continue;
-    const issue = offerLocationIssue(row.value ?? "");
+    const issue = offerLocationIssue(row.value ?? "", key);
     if (issue) return { key, message: issue };
   }
   return null;
@@ -669,8 +682,12 @@ export function offerLetterRuns(role: OfferLetterRole, values: OfferLetterValues
   const opening = `On behalf of ${entity}, we are pleased to offer you the position of ${position} ${place}${supervision}. The compensation for this full-time position and benefits are described below. The proposed start date of the following benefits and compensation is ${offerLetterDate(textOf(values, "start_date"))}.`;
 
   const bonusDate = offerLetterDate(textOf(values, "bonus_effective_date"));
+  const bonusStore = textOf(values, "bonus_location");
+  // OFFER_STORE_CHECK_EARLY_ENABLED: a bonus location of "none" or "N/A" prints the bonus line with no store.
   const bonus = generalManager
-    ? `${textOf(values, "bonus_program")} for the ${offerLocationName(textOf(values, "bonus_location"))}, effective ${bonusDate}.`
+    ? offerStoreCheckEarlyEnabled() && offerNoBonusStore(bonusStore)
+      ? `${textOf(values, "bonus_program")}, effective ${bonusDate}.`
+      : `${textOf(values, "bonus_program")} for the ${offerLocationName(bonusStore)}, effective ${bonusDate}.`
     : `${textOf(values, "bonus_program")} effective ${bonusDate}.`;
 
   const bullets = [offerPayLine(textOf(values, "pay_line"), generalManager ? "salary" : "hourly"), bonus, offerCarriesCellPhoneAllowance(role) ? offerAllowanceLine(values.cell_phone_allowance) : null, textOf(values, "discount_line")]
