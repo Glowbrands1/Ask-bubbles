@@ -261,18 +261,20 @@ describe("a complete assistant answer", () => {
 });
 
 /**
- * Report links are an allowlist read from the registry. Buff City Soap has no
- * live report registered, so the allowlist is empty and NOTHING links — the
- * renderer behaves exactly as before. (`rich-text-report-links.dom.test.tsx`
- * registers a report and proves the links work.)
+ * Report links are an allowlist read from the registry.
+ *
+ * CHANGED ON PURPOSE (Pau, 14 Dec 2026): this used to assert that nothing links, because Buff City Soap had no live
+ * report. Store Performance is now live, so the Reports root is on the allowlist and links; anything off the allowlist
+ * (an outside site) still stays the text it was. (`rich-text-report-links.dom.test.tsx` covers the links in full.)
  */
-describe("links, with no live report registered", () => {
-  it("leaves every bracket-paren pair as the text it was", () => {
+describe("links, with Store Performance live", () => {
+  it("links the Reports root and leaves an outside link as the text it was", () => {
     const content = "Open [Reports](/reports) or [Power BI](https://app.powerbi.com).";
     render(<RichText content={content} />);
 
-    expect(screen.queryByRole("link")).toBeNull();
-    expect(document.body.textContent).toBe(content);
+    const links = screen.getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/reports"]);
+    expect(document.body.textContent).toBe("Open Reports or [Power BI](https://app.powerbi.com).");
   });
 });
 

@@ -221,6 +221,12 @@ const ALLOWED_UI = [
   // gains a section scoped to `.training-prose` and `.training-callout-*`.
   "src/app/(app)/ai-training/",
   "src/features/ai-training/",
+  // STORE PERFORMANCE report (requested by Pau, 14 Dec 2026, asked to merge it: "can u merge it make it live"): the
+  // Reports page's first live report, as new pages and components, with its own tables and the View reports permission.
+  // The report route's page renders it for that one report id; every other report id still renders its placeholder.
+  // No chat or form behaviour changes.
+  "src/app/(app)/reports/",
+  "src/features/reports/store-performance/",
   // WHAT'S NEW and the AI-READABLE PAGES list (Paulyne, 26 Nov 2026, both apps; QA, 24 Nov 2026, could not find the list
   // of pages the AI can read): two new pages and their screens only, with one rail entry each (navigation.ts, listed
   // below). Read-only lists from typed config; no existing page, chat or form behaviour changes, no flag involved.

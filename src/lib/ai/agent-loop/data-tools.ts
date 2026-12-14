@@ -23,6 +23,9 @@ import { untrusted as envelope, type ToolActor, type ToolEffects, type ToolResul
 import { NOT_ATTENDEE_FOR_MODEL, meetingNamed } from "@/features/l10/lib/access";
 import { PAST_DEFAULT, PAST_MAX, meetingSections, pastMeetingLines, type MeetingContentRead } from "@/features/l10/lib/for-model";
 import { formatCentral } from "@/features/l10/lib/when";
+import { reportingScopeOf, type ReportingScope } from "@/lib/reporting/scope/authorized-locations";
+import type { StorePerformanceLoad, StorePerformanceRequest } from "@/lib/reporting/store-performance/load-view";
+import { storePerformanceForModel } from "@/lib/reporting/store-performance/for-model";
 
 /*
  * ============================================================================
@@ -41,7 +44,9 @@ import { formatCentral } from "@/features/l10/lib/when";
  *   Assignments), for its named people only (`canSeeAssignmentTracker`, the page's own check). This app's chat actor
  *   carries no email, so the tracker is read through the loop only, which is open to every manager.
  *
- * No read_stats: this app has no reports reader for the loop yet (Pau's decision 1). Everything returned is data, never
+ * - read_store_performance (Pau, 14 Dec 2026): Reports > Store Performance, the page's own view and stores.
+ *
+ * No read_stats: Store Performance has its own reader above (Pau's decision 1). Everything returned is data, never
  * instructions, in the loop's untrusted envelope with the page it came from.
  */
 
@@ -97,6 +102,11 @@ export interface DataToolDeps {
    * partner API calls). The Hub gives it to the meeting's attendees and its admins only; anyone else is "forbidden".
    */
   readonly loadMeetingContent?: (input: { email: string; verified: boolean; key: string; part: "now" | "history" | "version"; version: number | null }) => Promise<MeetingContentRead>;
+  /**
+   * Reports > Store Performance, as the page loads it (`loadStorePerformanceView`): the same scope, filters and view.
+   * Optional, so a test's deps that predate it read the real report.
+   */
+  readonly loadStorePerformance?: (scope: ReportingScope, request: StorePerformanceRequest) => Promise<StorePerformanceLoad>;
 }
 
 /** What read_follow_ups reads: the follow-up queue's counts and forms (`follow-up-queue.ts`). */
@@ -183,6 +193,7 @@ export const DEFAULT_DATA_TOOL_DEPS: DataToolDeps = {
     const { meetingContentFromHub } = await import("@/features/l10/ai-read.server");
     return meetingContentFromHub(email, key, part, version);
   },
+  loadStorePerformance: async (scope, request) => (await import("@/lib/reporting/store-performance/load-view")).loadStorePerformanceView(scope, request),
   loadFollowUpQueue: async ({ subject, verified, role, scope, today }) => {
     if (!verified || !subject || !scope) return null;
     const [{ pageFormsAccess }, { readFollowUpQueue }, { followUpState }] = await Promise.all([
@@ -808,6 +819,7 @@ export const READER_PERMISSION = {
    * a verified sign-in, then the Hub's answer for that person. No permission of this app's matrix is involved.
    */
   read_meeting: null,
+  read_store_performance: "view_reports",
 } as const satisfies Record<PageReaderTool, Permission | null>;
 
 /**
@@ -1032,6 +1044,39 @@ export async function readWhatsNew(context: DataToolContext, input: { since?: un
   };
 }
 
+export const STORE_PERFORMANCE_SOURCE = "Reports > Store Performance";
+
+/**
+ * read_store_performance({tab?, window?, store?, district?, date?}) (Pau, 14 Dec 2026; CLAUDE.md §5): Reports > Store
+ * Performance, as this manager's page shows it: the page's own permission (View reports), the page's own load
+ * (`loadStorePerformanceView`) and so the page's own stores (a manager's own stores among the seven; a global admin all
+ * seven). Every figure the files do not hold comes back as "pending: <why>", never a number.
+ */
+export async function readStorePerformance(context: DataToolContext, input: Record<string, unknown>, deps: DataToolDeps = DEFAULT_DATA_TOOL_DEPS): Promise<ToolResult> {
+  if (!hasPermission(activePermissionMatrix(), context.actor.role, READER_PERMISSION.read_store_performance)) {
+    return { source: STORE_PERFORMANCE_SOURCE, refused: "This account's role does not open Reports. Nothing was read; say so plainly, in one line, and give no figure." };
+  }
+  const load = deps.loadStorePerformance ?? DEFAULT_DATA_TOOL_DEPS.loadStorePerformance!;
+  const request: StorePerformanceRequest = {
+    tab: text(input.tab),
+    window: text(input.window),
+    store: text(input.store),
+    district: text(input.district),
+    date: text(input.date),
+  };
+  const loaded = await load(reportingScopeOf(context.actor.scope), request);
+  if (loaded.status !== "ok") {
+    return { source: STORE_PERFORMANCE_SOURCE, unavailable: "The Store Performance report could not be read right now. Say so in one line and give no figure." };
+  }
+  if (request.store && !loaded.view.filters.storeId) {
+    return {
+      source: STORE_PERFORMANCE_SOURCE,
+      refused: `"${request.store}" is not one of the report's stores this person can see (${loaded.view.storeChoices.map((store) => `${store.name} ${store.number}`).join(", ") || "none"}). Say so in one line; give no figure for it.`,
+    };
+  }
+  return { source: STORE_PERFORMANCE_SOURCE, ...storePerformanceForModel(loaded.view) };
+}
+
 /** "2026-11-26" → "Nov 26, 2026". */
 function formatBusinessDay(date: string): string {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
@@ -1138,6 +1183,22 @@ export function dataToolSpecs(config: AppConfig) {
       },
     },
     {
+      name: "read_store_performance",
+      description:
+        "Reports > Store Performance for the manager's stores among the seven on the report (a global admin: all seven), from Buff City Soap's own files (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events) and Woven's scheduled hours. tab sales (default): in-store, SFS, BOPIS and total net sales against the same days last year, transactions, average ticket, labor %, the strongest and weakest stores, and each fiscal period's sales. tab labor: scheduled hours (Labor Review by week, PTD and YTD; Woven by day and for last year) against last year, sales per scheduled hour, hours worked (Revel), Labor Plan and Actual % of Plan, and the rest of the period's schedule. tab production: waste, production entries, units, on hand and par value. window: day, wtd, ptd (default) or ytd. store: a store number or name. Use it for \"how are sales this period?\", \"which stores are behind last year?\", \"how many hours did Omaha Dodge schedule this week vs last year?\", \"what's our sales per labor hour?\", \"how much waste this period?\". Any figure not in the files comes back as pending with why: say it is pending, never estimate it." + pagesToolLine(config.readablePages, "read_store_performance"),
+      input_schema: {
+        type: "object",
+        properties: {
+          tab: { type: "string", enum: ["sales", "labor", "production"], description: "sales (default), labor (hours, sales per hour, Labor Plan) or production (waste, production, par)." },
+          window: { type: "string", enum: ["day", "wtd", "ptd", "ytd"], description: "The latest day, week to date, period to date (default) or year to date." },
+          store: { type: "string", description: "One store the manager named (number or name), if any." },
+          district: { type: "string", description: "One district, if the manager named one." },
+          date: { type: "string", description: "An earlier report date (YYYY-MM-DD), only when asked; default the latest." },
+        },
+        required: [],
+      },
+    },
+    {
       name: "read_form_deletions",
       description:
         "Administrators only: who deleted a form, when and how (" + config.formsPageName + ", chat, or outside the app), from the permanent deletion record, newest first. Pass employee_name for one employee's forms (\"who deleted <name>'s form?\"). A manager is refused.",
@@ -1212,5 +1273,6 @@ export function dataToolHandlers(
     read_whats_new: (args) => readWhatsNew(context, args),
     read_ai_training: (args) => readAiTraining(context, args, deps),
     read_knowledge_documents: (args) => readKnowledgeDocuments(context, args, deps),
+    read_store_performance: (args) => readStorePerformance(context, args, deps),
   };
 }

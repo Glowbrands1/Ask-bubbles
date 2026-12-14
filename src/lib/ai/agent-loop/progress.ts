@@ -71,6 +71,8 @@ export function progressStatus(tool: string, args: unknown): string {
       return "Checking what's new…";
     case "read_ai_training":
       return "Checking AI Training…";
+    case "read_store_performance":
+      return "Checking Store Performance…";
     case "read_knowledge_documents":
       return "Checking the Knowledge Base…";
     case "read_forms_guide":

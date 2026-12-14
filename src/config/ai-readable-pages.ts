@@ -27,7 +27,7 @@ import type { Permission } from "@/types";
  */
 
 /** The loop tools that read a page's figures. */
-export type PageReaderTool = "read_reviews" | "find_past_forms" | "read_hr_approvals" | "read_follow_ups" | "read_whats_new" | "read_ai_training" | "read_calendar" | "read_knowledge_documents" | "read_meeting";
+export type PageReaderTool = "read_reviews" | "find_past_forms" | "read_hr_approvals" | "read_follow_ups" | "read_whats_new" | "read_ai_training" | "read_calendar" | "read_knowledge_documents" | "read_meeting" | "read_store_performance";
 
 export interface PageReader {
   readonly tool: PageReaderTool;
@@ -97,7 +97,20 @@ const MEETING_HISTORY: PageReader = {
   replayCase: MEETING_CASE,
 };
 const TRAINING_EDITOR = "The AI Training editors' console (drafts, the archive, editing), for the editor list only: an admin console; " + NO_LOOP_READER;
-const NO_STATS = "This app's loop has no reports reader (no read_stats): " + NO_LOOP_READER;
+const STORE_PERFORMANCE_READER: PageReader = {
+  tool: "read_store_performance",
+  args: {},
+  figures: [
+    "in-store, SFS, BOPIS and total net sales against last year",
+    "transactions, average ticket and labor % of sales",
+    "the strongest and weakest stores",
+    "scheduled hours (Labor Review, Woven) against last year and sales per scheduled hour",
+    "hours worked (Revel), Labor Plan and Actual % of Plan (pending until supplied)",
+    "waste, production entries, on hand and par value",
+  ],
+  periods: ["a day", "week to date", "period to date", "year to date", "each fiscal period", "the rest of the period's schedule"],
+  replayCase: "dec14-store-performance-reaches-the-model",
+};
 
 export const AI_READABLE_PAGES: readonly AiReadablePage[] = [
   { kind: "page", route: "/", title: "Home", access: { permission: "view_overview" },
@@ -113,8 +126,12 @@ export const AI_READABLE_PAGES: readonly AiReadablePage[] = [
     notReadable: "The manager's own past conversations: the chat already holds the open conversation; " + NO_LOOP_READER },
 
   { kind: "page", route: "/reviews", title: "Google Reviews", access: { permission: "view_reports" }, reader: REVIEWS_READER },
-  { kind: "page", route: "/reports", title: "Reports", access: { permission: "view_reports" }, notReadable: "The list of reports: " + NO_STATS },
-  { kind: "page", route: "/reports/[reportId]", title: "One report", access: { permission: "view_reports" }, notReadable: "One report's figures: " + NO_STATS },
+  /*
+   * Pau, 14 Dec 2026: Store Performance, the one report the index lists. read_store_performance is the page's own view
+   * (`loadStorePerformanceView`), scoped to the same stores.
+   */
+  { kind: "page", route: "/reports", title: "Reports", access: { permission: "view_reports" }, reader: STORE_PERFORMANCE_READER },
+  { kind: "page", route: "/reports/[reportId]", title: "One report", access: { permission: "view_reports" }, reader: STORE_PERFORMANCE_READER },
 
   { kind: "page", route: "/forms/monitoring", title: "Forms Register", access: { permission: "view_form_monitoring" },
     reader: { tool: "find_past_forms", args: {}, figures: ["the forms on file per person, form and date", "their counts", "each form's status"], periods: ["a date", "a date range", "this month"], replayCase: "nov21-agent-loop-first-name-possessive-opens-forms-on-file" } },

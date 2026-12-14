@@ -330,7 +330,12 @@ describe("the Reports guide", () => {
     expect(buildReportsGuideSection({ reports: [], canViewReports: false, locationNoun: "store" })).toBeNull();
   });
 
-  it("leaves Buff City Soap's prompt unchanged while no live report is registered", () => {
+  /*
+   * CHANGED ON PURPOSE (Pau, 14 Dec 2026): this asserted that Buff City Soap's prompt had no Reports section, because
+   * no report was live. Store Performance is live now, so a manager who can open Reports is told where it is and how to
+   * link it, and the prompt is no longer the same as one built without Reports access.
+   */
+  it("points a manager who can open Reports to Store Performance, now that it is live", () => {
     const base = {
       assistantName: "Bubbles",
       brandName: "Buff City Soap",
@@ -342,9 +347,9 @@ describe("the Reports guide", () => {
     };
 
     const withAccess = buildSystemPrompt({ ...base, canViewReports: true });
-    expect(withAccess).toBe(buildSystemPrompt(base));
-    expect(withAccess).not.toContain("WHERE THE NUMBERS LIVE");
-    expect(withAccess).not.toContain("/reports");
+    expect(withAccess).not.toBe(buildSystemPrompt(base));
+    expect(withAccess).toContain("WHERE THE NUMBERS LIVE");
+    expect(withAccess).toContain("[Store Performance](/reports/store-performance)");
   });
 });
 
@@ -687,6 +692,8 @@ describe("PROMPT_CACHE_ENABLED off", () => {
     // (the owner, 26 Nov 2026: coaching how-to answers are a prep package); see `coaching-how-to.ts`.
     // It gained the history-first line on purpose (the owner, 28 Nov 2026: coaching and corrective-action advice about a
     // named employee starts from their forms on file); see `coaching-how-to.ts`, HISTORY_FIRST_LINE.
+    // It gained the REPORTS section on purpose (Pau, 14 Dec 2026): Store Performance is live, and this input has no
+    // Reports access, so the prompt says the account cannot open Reports (`buildReportsGuideSection`).
     expect(prompt).toBe(readFileSync(new URL("./prompts.base.fixture.txt", import.meta.url), "utf8"));
     expect(prompt).not.toContain("---DYNAMIC---");
     expect(prompt).not.toContain("Should Not Appear");

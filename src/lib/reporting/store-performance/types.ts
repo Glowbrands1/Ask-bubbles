@@ -1,0 +1,240 @@
+/**
+ * ============================================================================
+ * STORE PERFORMANCE — WHAT EACH IMPORTED FILE BECOMES
+ * ============================================================================
+ *
+ * Six source files feed the Store Performance report, each read by its own
+ * parser into one of the payloads below and stored as one import row
+ * (`store_performance_imports`), except the Woven schedule, which becomes one
+ * row per store-day (`store_schedule_days`) so a newer export replaces only
+ * the days it covers.
+ *
+ * EVERY FIGURE IS `number | null`. Null is "the file did not report it" —
+ * "No 2025 data", "Needs Woven", an empty cell — and the page shows it as
+ * Pending. Nothing here ever turns a missing figure into a zero.
+ */
+
+export type ImportKind =
+  | "daily_summary"
+  | "consolidated"
+  | "production"
+  | "production_waste"
+  | "labor_review"
+  | "woven_schedule";
+
+export const IMPORT_KIND_LABEL: Readonly<Record<ImportKind, string>> = {
+  daily_summary: "BCS Daily Summary",
+  consolidated: "BCS Consolidated report pack",
+  production: "BCS Production",
+  production_waste: "BCS Production & Waste Events",
+  labor_review: "BCS Labor Review",
+  woven_schedule: "Woven scheduled hours (CSV)",
+};
+
+export type WindowKey = "day" | "wtd" | "ptd" | "ytd";
+
+export const WINDOW_LABEL: Readonly<Record<WindowKey, string>> = {
+  day: "Day",
+  wtd: "Week to date",
+  ptd: "Period to date",
+  ytd: "Year to date",
+};
+
+/** The dates a window covers this year and the same fiscal days last year. ISO, inclusive. */
+export interface WindowDates {
+  readonly start: string | null;
+  readonly end: string | null;
+  readonly lyStart: string | null;
+  readonly lyEnd: string | null;
+}
+
+/** One store's figures for one window, as the Daily Summary prints them. */
+export interface WindowFigures {
+  readonly inStoreNet: number | null;
+  readonly sfsNet: number | null;
+  readonly bopisNet: number | null;
+  readonly totalNet: number | null;
+  /** Last year's net sales for the same fiscal days (the file's "2025" column). */
+  readonly lyNet: number | null;
+  readonly laborCost: number | null;
+  readonly laborCostLy: number | null;
+  /** The file's labor %, a fraction. */
+  readonly laborPct: number | null;
+  readonly transactionsInStore: number | null;
+  readonly transactionsTotal: number | null;
+  readonly transactionsLy: number | null;
+  readonly itemsSold: number | null;
+  readonly addOnSales: number | null;
+  readonly laundrySales: number | null;
+}
+
+export interface DailySummaryStore {
+  readonly storeId: string;
+  readonly sourceName: string;
+  readonly district: string | null;
+  readonly windows: Partial<Record<WindowKey, WindowFigures>>;
+}
+
+export interface DailySummaryPayload {
+  readonly kind: "daily_summary";
+  /** "P12-26", as the PTD tab prints it, when it does. */
+  readonly periodLabel: string | null;
+  readonly asOf: string;
+  readonly windows: Partial<Record<WindowKey, WindowDates>>;
+  readonly stores: readonly DailySummaryStore[];
+  /** Earlier periods' net sales by store (the LTP tab), newest first. */
+  readonly priorPeriods: readonly { readonly label: string; readonly byStore: Readonly<Record<string, number | null>> }[];
+  /** Store names in the file that are not one of the seven, dropped. */
+  readonly excluded: readonly string[];
+}
+
+/** One store-day from the Consolidated pack's Daily Data tab. */
+export interface ConsolidatedDay {
+  readonly date: string;
+  readonly storeId: string;
+  readonly netSales: number | null;
+  readonly transactions: number | null;
+  /** Hours clocked in Revel that day (`lab_hours`). Not Woven's actual hours. */
+  readonly clockedHours: number | null;
+  readonly laborCost: number | null;
+}
+
+export interface ConsolidatedPayload {
+  readonly kind: "consolidated";
+  readonly asOf: string;
+  readonly periodLabel: string | null;
+  readonly periodStart: string | null;
+  /** The current period's last day, from the Rev By Day tab's "Ending:" header. */
+  readonly periodEnd: string | null;
+  /** The pack's own Daily Summary tabs (Daily and PTD), when present. */
+  readonly summary: DailySummaryPayload | null;
+  readonly days: readonly ConsolidatedDay[];
+  /** In-store net sales by fiscal period this year (Rev By Day), by store. */
+  readonly periodSales: readonly { readonly label: string; readonly end: string | null; readonly byStore: Readonly<Record<string, number | null>> }[];
+  /** The KPI PTD tab's overall rank (1 = best) and total score, by store. */
+  readonly kpiRanks: Readonly<Record<string, { readonly rank: number | null; readonly totalScore: number | null }>>;
+  readonly excluded: readonly string[];
+}
+
+export interface ProductionStore {
+  readonly storeId: string;
+  readonly skuCount: number;
+  readonly onHandUnits: number | null;
+  /** The 4-week sales average, summed over the store's items. */
+  readonly avgWeeklySalesUnits: number | null;
+  /** Items whose par value the file reports as a number. */
+  readonly parReported: number;
+  /** Items whose par value the file says it still needs a source for. */
+  readonly parPending: number;
+  readonly parValue: number | null;
+  readonly amountToProduce: number | null;
+  /** The file's own "Needs …" text for a pending par, once. */
+  readonly parPendingReason: string | null;
+}
+
+export interface ProductionPayload {
+  readonly kind: "production";
+  readonly asOf: string;
+  readonly stores: readonly ProductionStore[];
+  readonly excluded: readonly string[];
+}
+
+export interface ProductionWasteStore {
+  readonly storeId: string;
+  readonly wasteTotal: number | null;
+  readonly samples: number | null;
+  readonly donation: number | null;
+  readonly finishedGoodQty: number | null;
+  readonly finishedGoodValue: number | null;
+  readonly rawMaterial: number | null;
+  readonly packaging: number | null;
+  readonly productionEvents: number;
+  readonly productionDays: number;
+  readonly unitsProduced: number | null;
+  readonly productionValue: number | null;
+}
+
+export interface ProductionWastePayload {
+  readonly kind: "production_waste";
+  readonly asOf: string;
+  readonly periodStart: string | null;
+  readonly stores: readonly ProductionWasteStore[];
+  readonly excluded: readonly string[];
+}
+
+/** One store's row on one Labor Review tab. */
+export interface LaborReviewStore {
+  readonly storeId: string;
+  readonly district: string | null;
+  /** Woven scheduled hours, as the Labor Review prints them. */
+  readonly scheduledHours: number | null;
+  /** Hours clocked in Revel ("Actual Revel Hours Used"). */
+  readonly revelHours: number | null;
+  /** Labor Plan (budget hours): "Needs Woven" in the files so far, so null. */
+  readonly laborPlan: number | null;
+  /** Actual % of Labor Plan, a fraction; null while the plan is missing. */
+  readonly actualPctOfPlan: number | null;
+}
+
+/** One tab of the Labor Review: a week, the period to date, or the year to date. */
+export interface LaborReviewWindow {
+  /** "week" tabs are "Week 1", "Week 2"…; the label is the tab's own. */
+  readonly scope: "week" | "ptd" | "ytd";
+  readonly label: string;
+  readonly start: string | null;
+  readonly end: string | null;
+  readonly stores: readonly LaborReviewStore[];
+}
+
+export interface LaborReviewPayload {
+  readonly kind: "labor_review";
+  readonly asOf: string;
+  readonly windows: readonly LaborReviewWindow[];
+  readonly excluded: readonly string[];
+}
+
+/**
+ * One Woven store-day.
+ *
+ * `not_published`: a zero in the trailing run of zeros at the end of a store's
+ * schedule — the schedule for those days is not published yet (Pau, 14 Dec
+ * 2026: "zeros after about 12/20 mean the schedule isn't published yet"). A
+ * zero inside the schedule (Thanksgiving, stores closed) stays a real zero.
+ */
+export type ScheduleStatus = "scheduled" | "not_published";
+
+export interface ScheduleDay {
+  readonly storeId: string;
+  readonly date: string;
+  readonly scheduledHours: number | null;
+  /** Woven's actual hours. Blank in the exports so far, so null: pending. */
+  readonly actualHours: number | null;
+  readonly status: ScheduleStatus;
+}
+
+export interface WovenSchedulePayload {
+  readonly kind: "woven_schedule";
+  readonly firstDate: string;
+  readonly lastDate: string;
+  readonly days: readonly ScheduleDay[];
+  readonly excluded: readonly string[];
+}
+
+export type ImportPayload =
+  | DailySummaryPayload
+  | ConsolidatedPayload
+  | ProductionPayload
+  | ProductionWastePayload
+  | LaborReviewPayload
+  | WovenSchedulePayload;
+
+/** What an import reports back to the person who uploaded it. Counts and names, never figures. */
+export interface ImportSummary {
+  readonly kind: ImportKind;
+  readonly label: string;
+  readonly asOf: string | null;
+  readonly periodLabel: string | null;
+  readonly storesMatched: number;
+  readonly excluded: readonly string[];
+  readonly rows: number;
+}

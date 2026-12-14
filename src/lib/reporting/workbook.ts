@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 
 import { ReportParseError } from "./errors";
 
@@ -210,24 +211,83 @@ export async function readWorkbook(buffer: Uint8Array): Promise<WorkbookView> {
   if (buffer.byteLength === 0) {
     throw new ReportParseError("workbook_unreadable", "The file is empty.");
   }
-  const workbook = new ExcelJS.Workbook();
+  // ExcelJS wants a Node Buffer-ish ArrayBuffer; a copy keeps the caller's
+  // view intact and avoids a detached-buffer surprise.
+  const bytes = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
+  let workbook = new ExcelJS.Workbook();
   try {
-    // ExcelJS wants a Node Buffer-ish ArrayBuffer; a copy keeps the caller's
-    // view intact and avoids a detached-buffer surprise.
-    await workbook.xlsx.load(
-      buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer,
-    );
+    await workbook.xlsx.load(bytes);
   } catch (cause) {
-    throw new ReportParseError(
-      "workbook_unreadable",
-      "The file could not be read as an Excel workbook.",
-      { cause },
-    );
+    /*
+     * ABSOLUTE PART PATHS (the BCS Labor Review, Daily Summary, Production and
+     * P&W workbooks, Dec 2026). Their sheet relationships point at
+     * "/xl/comments/comment1.xml" rather than "../comments/comment1.xml". Both
+     * are valid OOXML; ExcelJS 4.4 resolves only the relative form and fails
+     * the whole load on the cell comments. The retry rewrites those targets to
+     * the relative form and changes nothing else — no cell, no value.
+     */
+    const repaired = await relativizePartTargets(bytes).catch(() => null);
+    workbook = new ExcelJS.Workbook();
+    try {
+      if (!repaired) throw cause;
+      await workbook.xlsx.load(repaired);
+    } catch {
+      throw new ReportParseError(
+        "workbook_unreadable",
+        "The file could not be read as an Excel workbook.",
+        { cause },
+      );
+    }
   }
   if (workbook.worksheets.length === 0) {
     throw new ReportParseError("workbook_unreadable", "The workbook contains no sheets.");
   }
   return new ExcelWorkbookView(workbook);
+}
+
+/**
+ * The retry for a workbook ExcelJS cannot load as written (the BCS Daily
+ * Summary, Labor Review and Production & Waste workbooks, Dec 2026). It keeps
+ * every cell and value and removes only what no parser reads:
+ *
+ *   - CELL COMMENTS and their VML shapes: ExcelJS finds comments only at
+ *     `xl/commentsN.xml`; these files keep them at `xl/comments/comment1.xml`;
+ *   - PICTURES (the logo on the Overview tab): written with an unprefixed
+ *     drawing namespace ExcelJS cannot parse;
+ *
+ * and rewrites absolute part targets ("/xl/tables/table1.xml") to the
+ * relative form ExcelJS resolves ("../tables/table1.xml"). Null when there was
+ * nothing to change.
+ */
+export async function relativizePartTargets(bytes: ArrayBuffer): Promise<ArrayBuffer | null> {
+  const zip = await JSZip.loadAsync(bytes);
+  let changed = false;
+  const rewrite = async (name: string, edit: (xml: string) => string) => {
+    const xml = await zip.file(name)!.async("string");
+    const next = edit(xml);
+    if (next !== xml) {
+      zip.file(name, next);
+      changed = true;
+    }
+  };
+  for (const name of Object.keys(zip.files)) {
+    if (/^xl\/worksheets\/_rels\/[^/]+\.rels$/.test(name)) {
+      await rewrite(name, (xml) =>
+        xml
+          .replace(/<Relationship\b[^>]*relationships\/(?:comments|vmlDrawing|drawing)"[^>]*\/>/g, "")
+          .replace(/Target="\/xl\/([^"]+)"/g, (_match, rest: string) => `Target="../${rest}"`),
+      );
+    } else if (/^xl\/worksheets\/[^/]+\.xml$/.test(name)) {
+      await rewrite(name, (xml) => xml.replace(/<(?:\w+:)?(?:drawing|legacyDrawing)\b[^>]*\/>/g, ""));
+    }
+  }
+  for (const name of Object.keys(zip.files)) {
+    if (/^xl\/(?:comments|drawings)\//.test(name)) {
+      zip.remove(name);
+      changed = true;
+    }
+  }
+  return changed ? zip.generateAsync({ type: "arraybuffer" }) : null;
 }
 
 /**
