@@ -36,14 +36,14 @@ import type {
  * "DailySummary Daily" and "DailySummary PTD", read by the same code.
  */
 
-const WINDOW_SHEETS: Readonly<Record<WindowKey, readonly string[]>> = {
+const WINDOW_SHEETS: Readonly<Record<Exclude<WindowKey, "month">, readonly string[]>> = {
   day: ["daily", "dailysummary daily"],
   wtd: ["wtd", "dailysummary wtd"],
   ptd: ["ptd", "dailysummary ptd"],
   ytd: ["ytd", "dailysummary ytd"],
 };
 
-function windowSheet(workbook: WorkbookView, key: WindowKey): SheetView | null {
+function windowSheet(workbook: WorkbookView, key: Exclude<WindowKey, "month">): SheetView | null {
   const name = workbook.sheetNames.find((candidate) => WINDOW_SHEETS[key].includes(candidate.trim().toLowerCase()));
   return name ? workbook.sheet(name) : null;
 }

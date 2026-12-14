@@ -2,6 +2,7 @@ import { addDays, daysBetween, sumAll } from "./sheet-kit";
 import { REPORT_STORES, type ReportStore } from "./stores";
 import { change, fmtChange, fmtDate, fmtHours, fmtMoney, fmtPct, fmtRange, ratio } from "./format";
 import type {
+  ConsolidatedDay,
   ConsolidatedPayload,
   DailySummaryPayload,
   ImportKind,
@@ -35,6 +36,15 @@ import { IMPORT_KIND_LABEL, WINDOW_LABEL } from "./types";
  *
  * Scheduled hours (Pau, 14 Dec 2026): the Labor Review's weekly, PTD and YTD
  * scheduled hours per store; the Woven CSV for daily hours and for last year.
+ *
+ * THE MONTH WINDOW (Pau, 14 Dec 2026: "add a Month option"): a calendar month
+ * of this year, the current one to date. It adds up the files' day-by-day rows
+ * only — Revel sales, transactions, labor $ and hours from the Consolidated
+ * pack's Daily Data, Woven's scheduled hours, MarketMan's dated waste and
+ * production events — and a store-month is No data unless EVERY day of it is
+ * in those rows. Last year is the same calendar dates a year earlier (not the
+ * fiscal 364 days); the files carry no day-by-day sales for last year, so last
+ * year's sales are No data, while Woven's scheduled hours go back years.
  */
 
 export type StorePerformanceTab = "sales" | "labor" | "production";
@@ -63,11 +73,19 @@ export interface StorePerformanceSources {
   readonly scheduleSource: { readonly fileName: string; readonly importedAt: string; readonly lastDate: string } | null;
   /** Report dates with a sales import, newest first, for the date chip. */
   readonly reportDates: readonly string[];
+  /**
+   * Revel's day-by-day rows from every Consolidated pack up to the report date
+   * (a newer pack's day replaces an older one's), for the Month window. When
+   * absent, the latest pack's own days.
+   */
+  readonly salesDays?: readonly ConsolidatedDay[];
 }
 
 export interface StorePerformanceFilters {
   readonly tab: StorePerformanceTab;
   readonly window: WindowKey;
+  /** The calendar month ("2026-12") when the window is `month`. */
+  readonly month: string | null;
   readonly district: string | null;
   readonly storeId: string | null;
 }
@@ -192,6 +210,8 @@ export interface StorePerformanceView {
   readonly windowDates: WindowDates | null;
   readonly windowsAvailable: readonly WindowKey[];
   readonly windowLabel: string;
+  /** January of the report year to the report date's month, for the month picker. */
+  readonly monthChoices: readonly { readonly key: string; readonly label: string }[];
   readonly districts: readonly string[];
   /** Every store the viewer may see (for the store chips). */
   readonly storeChoices: readonly ViewStore[];
@@ -234,10 +254,89 @@ export const PENDING_REASON = {
   not_published: "The Woven schedule for these days is not published yet.",
   schedule_missing: "No Woven scheduled hours are imported for these days.",
   labor_review_missing: "The Labor Review for this window is not imported.",
+  month_sales: "No Revel day-by-day sales are imported for every day of this month.",
+  month_ly: "The files carry no day-by-day sales for last year, so a calendar month has no last-year sales.",
+  month_waste: "The Production & Waste file does not cover every day of this month.",
+  month_sfs: "Ship-from-store and BOPIS are not in the day-by-day rows.",
   par: "The Production file's par values still need their sources (BCS Product Display Counts, MarketMan on-hand).",
 } as const;
 
 const ALL_WINDOWS: readonly WindowKey[] = ["day", "wtd", "ptd", "ytd"];
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "2026-12" → "December 2026". */
+export function fmtMonth(month: string): string {
+  const [year, index] = month.split("-").map(Number);
+  return `${MONTH_NAMES[index - 1]} ${year}`;
+}
+
+function lastDayOf(month: string): string {
+  const [year, index] = month.split("-").map(Number);
+  return `${month}-${String(new Date(Date.UTC(year, index, 0)).getUTCDate()).padStart(2, "0")}`;
+}
+
+/** The same calendar date a year earlier; Feb 29 becomes Feb 28. */
+export function sameDateLastYear(iso: string): string {
+  const year = Number(iso.slice(0, 4)) - 1;
+  const monthDay = iso.slice(5) === "02-29" ? "02-28" : iso.slice(5);
+  return `${year}-${monthDay}`;
+}
+
+/** January of the report year through the report date's month. */
+function monthsTo(asOf: string): string[] {
+  const year = asOf.slice(0, 4);
+  const last = Number(asOf.slice(5, 7));
+  return Array.from({ length: last }, (_, index) => `${year}-${String(index + 1).padStart(2, "0")}`);
+}
+
+/** A calendar month's dates: the whole month, or to the report date for the current one. Last year: the same dates. */
+export function monthDates(month: string, asOf: string): WindowDates {
+  const end = lastDayOf(month) < asOf ? lastDayOf(month) : asOf;
+  const start = `${month}-01`;
+  return { start, end, lyStart: sameDateLastYear(start), lyEnd: sameDateLastYear(end) };
+}
+
+/** "December 2026, month to date" for the current month; "November 2026" for a whole one. */
+function monthLabel(month: string, asOf: string): string {
+  return lastDayOf(month) > asOf ? `${fmtMonth(month)}, month to date` : fmtMonth(month);
+}
+
+/** Revel's day-by-day rows added up for a store; undefined unless every date is there. */
+function monthFigures(days: ReadonlyMap<string, ConsolidatedDay>, storeId: string, dates: readonly string[]): WindowFigures | undefined {
+  const rows = dates.map((date) => days.get(`${storeId}|${date}`));
+  if (dates.length === 0 || rows.some((row) => !row)) return undefined;
+  const present = rows as ConsolidatedDay[];
+  return {
+    inStoreNet: sumAll(present.map((row) => row.netSales)),
+    sfsNet: null,
+    bopisNet: null,
+    totalNet: null,
+    lyNet: null,
+    laborCost: sumAll(present.map((row) => row.laborCost)),
+    laborCostLy: null,
+    laborPct: null,
+    transactionsInStore: sumAll(present.map((row) => row.transactions)),
+    transactionsTotal: null,
+    transactionsLy: null,
+    itemsSold: null,
+    addOnSales: null,
+    laundrySales: null,
+  };
+}
+
+/** What the view's builders need to know about the window, whichever kind it is. */
+interface WindowContext {
+  readonly key: WindowKey;
+  readonly dates: WindowDates | null;
+  /** "week to date", "December 2026, month to date" … for sentences. */
+  readonly name: string;
+  /** A store's figures for the window, or undefined when the files do not have them. */
+  readonly figures: (storeId: string) => WindowFigures | undefined;
+  readonly salesDays: ReadonlyMap<string, ConsolidatedDay>;
+  /** The day a day-by-day row compares with: the same weekday (364 days) for fiscal windows, the same date for a month. */
+  readonly lastYearOf: (date: string) => string;
+}
 
 function viewStore(store: ReportStore, district: string | null): ViewStore {
   return { id: store.id, number: store.number, name: store.name, district };
@@ -251,9 +350,12 @@ export function buildStorePerformanceView(
   allowedStoreIds: readonly string[] | null,
 ): StorePerformanceView {
   const summarySheet = sources.dailySummary?.payload ?? sources.consolidated?.payload.summary ?? null;
-  const windowsAvailable = ALL_WINDOWS.filter((key) => summarySheet?.windows[key]);
+  const asOf = summarySheet?.asOf ?? sources.consolidated?.payload.asOf ?? sources.laborReview?.payload.asOf ?? null;
+  const monthChoices = asOf ? monthsTo(asOf).map((key) => ({ key, label: fmtMonth(key) })) : [];
+  const windowsAvailable: WindowKey[] = [...ALL_WINDOWS.filter((key) => summarySheet?.windows[key]), ...(asOf ? (["month"] as const) : [])];
   const window: WindowKey =
     requested.window && windowsAvailable.includes(requested.window) ? requested.window : windowsAvailable.includes("ptd") ? "ptd" : (windowsAvailable[0] ?? "ptd");
+  const month = window === "month" && asOf ? (monthChoices.find((choice) => choice.key === requested.month)?.key ?? asOf.slice(0, 7)) : null;
   const tab: StorePerformanceTab = requested.tab ?? "sales";
 
   // District of each store: the sales file's, else the Labor Review's.
@@ -270,15 +372,28 @@ export function buildStorePerformanceView(
   const inDistrict = storeChoices.filter((store) => !district || store.district === district);
   const storeId = requested.storeId && inDistrict.some((store) => store.id === requested.storeId) ? requested.storeId : null;
   const stores = storeId ? inDistrict.filter((store) => store.id === storeId) : inDistrict;
-  const filters: StorePerformanceFilters = { tab, window, district, storeId };
+  const filters: StorePerformanceFilters = { tab, window, month, district, storeId };
 
-  const windowDates = summarySheet?.windows[window] ?? null;
-  const asOf = summarySheet?.asOf ?? sources.consolidated?.payload.asOf ?? sources.laborReview?.payload.asOf ?? null;
+  const windowDates = month && asOf ? monthDates(month, asOf) : window === "month" ? null : (summarySheet?.windows[window] ?? null);
+  const windowLabel = month && asOf ? monthLabel(month, asOf) : WINDOW_LABEL[window];
   const hasData = !!(summarySheet || sources.laborReview || sources.production || sources.productionWaste || sources.schedule.length > 0);
 
-  const sales = buildSales(sources, summarySheet, window, stores);
-  const labor = buildLabor(sources, summarySheet, window, windowDates, stores, asOf);
-  const production = buildProduction(sources, stores);
+  const salesDays = new Map<string, ConsolidatedDay>((sources.salesDays ?? sources.consolidated?.payload.days ?? []).map((day) => [`${day.storeId}|${day.date}`, day]));
+  const monthDays = windowDates?.start && windowDates.end && month ? datesFrom(windowDates.start, windowDates.end) : [];
+  const context: WindowContext = {
+    key: window,
+    dates: windowDates,
+    name: month ? windowLabel : WINDOW_LABEL[window].toLowerCase(),
+    figures: month
+      ? (id) => monthFigures(salesDays, id, monthDays)
+      : (id) => summarySheet?.stores.find((entry) => entry.storeId === id)?.windows[window],
+    salesDays,
+    lastYearOf: month ? sameDateLastYear : (date) => addDays(date, -364),
+  };
+
+  const sales = buildSales(sources, summarySheet, context, stores);
+  const labor = buildLabor(sources, summarySheet, context, stores, asOf);
+  const production = buildProduction(sources, context, stores);
 
   return {
     hasData,
@@ -288,12 +403,13 @@ export function buildStorePerformanceView(
     reportDates: sources.reportDates,
     windowDates,
     windowsAvailable,
-    windowLabel: WINDOW_LABEL[window],
+    windowLabel,
+    monthChoices,
     districts,
     storeChoices,
     stores,
     sources: sourceLines(sources),
-    summary: interpret({ tab, window, windowDates, stores, sales, labor, production }),
+    summary: interpret({ tab, window: context, stores, sales, labor, production }),
     sales,
     labor,
     production,
@@ -383,14 +499,14 @@ function totalSales(rows: readonly SalesRow[]): SalesRow | null {
 function buildSales(
   sources: StorePerformanceSources,
   sheet: DailySummaryPayload | null,
-  window: WindowKey,
+  context: WindowContext,
   stores: readonly ViewStore[],
 ): StorePerformanceView["sales"] {
+  const window = context.key;
+  const isMonth = window === "month";
   const ranks = sources.consolidated?.payload.kpiRanks ?? {};
-  const rows = stores.map((store) =>
-    salesRow(store, sheet?.stores.find((entry) => entry.storeId === store.id)?.windows[window], window === "ptd" ? (ranks[store.id]?.rank ?? null) : null),
-  );
-  const totals = sheet ? totalSales(rows) : null;
+  const rows = stores.map((store) => salesRow(store, context.figures(store.id), window === "ptd" ? (ranks[store.id]?.rank ?? null) : null));
+  const totals = sheet || isMonth ? totalSales(rows) : null;
 
   const movers = rows
     .filter((row): row is SalesRow & { vsLy: number; inStoreNet: number; lyNet: number } => row.vsLy !== null && row.inStoreNet !== null && row.lyNet !== null)
@@ -400,7 +516,8 @@ function buildSales(
   const strongest = movers.slice(0, take);
   const weakest = movers.slice(movers.length - take).reverse();
 
-  const windowName = WINDOW_LABEL[window].toLowerCase();
+  const windowName = context.name;
+  const lyReason = isMonth ? PENDING_REASON.month_ly : PENDING_REASON.ly;
   const cards: HeadlineCard[] = totals
     ? [
         {
@@ -410,13 +527,14 @@ function buildSales(
           change: totals.vsLy,
           changeLabel: totals.vsLy !== null ? `${fmtChange(totals.vsLy)} vs last year (${fmtMoney(totals.lyNet)})` : undefined,
           helper: `Revel in-store net, ${windowName}.`,
-          pendingReason: totals.lyNet === null ? PENDING_REASON.ly : undefined,
+          pendingReason: totals.inStoreNet === null && isMonth ? PENDING_REASON.month_sales : totals.lyNet === null ? lyReason : undefined,
         },
         {
           id: "total",
           label: "Total net sales",
           value: fmtMoney(totals.totalNet),
           helper: "In-store plus ship-from-store and BOPIS, where the file has them.",
+          ...(isMonth ? { pendingReason: PENDING_REASON.month_sfs } : {}),
         },
         {
           id: "transactions",
@@ -425,7 +543,7 @@ function buildSales(
           change: totals.transactionsVsLy,
           changeLabel: totals.transactionsVsLy !== null ? `${fmtChange(totals.transactionsVsLy)} vs last year` : undefined,
           helper: "In-store transactions.",
-          pendingReason: totals.transactionsLy === null ? PENDING_REASON.ly : undefined,
+          pendingReason: totals.transactions === null && isMonth ? PENDING_REASON.month_sales : totals.transactionsLy === null ? lyReason : undefined,
         },
         {
           id: "aov",
@@ -434,13 +552,14 @@ function buildSales(
           change: totals.avgTicketVsLy,
           changeLabel: totals.avgTicketVsLy !== null ? `${fmtChange(totals.avgTicketVsLy)} vs last year (${fmtMoney(totals.avgTicketLy, true)})` : undefined,
           helper: "In-store net ÷ in-store transactions.",
-          pendingReason: totals.avgTicketLy === null ? PENDING_REASON.ly : undefined,
+          pendingReason: totals.avgTicket === null && isMonth ? PENDING_REASON.month_sales : totals.avgTicketLy === null ? lyReason : undefined,
         },
         {
           id: "labor-pct",
           label: "Labor % of sales",
           value: fmtPct(totals.laborPct),
-          helper: `Labor cost ${fmtMoney(totals.laborCost) ?? "pending"} ÷ total net sales.`,
+          helper: `Labor cost ${fmtMoney(totals.laborCost) ?? (isMonth ? "no data" : "pending")} ÷ total net sales.`,
+          ...(isMonth ? { pendingReason: PENDING_REASON.month_sfs } : {}),
         },
       ]
     : [];
@@ -473,7 +592,7 @@ function scheduledOver(schedule: ReadonlyMap<string, ScheduleDay>, storeId: stri
 }
 
 function laborWindowFor(payload: LaborReviewPayload | undefined, window: WindowKey, dates: WindowDates | null): LaborReviewWindow | null {
-  if (!payload || window === "day") return null;
+  if (!payload || window === "day" || window === "month") return null;
   if (window === "ptd" || window === "ytd") {
     return payload.windows.find((entry) => entry.scope === window && (!dates?.end || entry.end === dates.end)) ?? null;
   }
@@ -484,34 +603,36 @@ function laborWindowFor(payload: LaborReviewPayload | undefined, window: WindowK
 function buildLabor(
   sources: StorePerformanceSources,
   sheet: DailySummaryPayload | null,
-  window: WindowKey,
-  dates: WindowDates | null,
+  context: WindowContext,
   stores: readonly ViewStore[],
   asOf: string | null,
 ): StorePerformanceView["labor"] {
+  const { key: window, dates } = context;
+  // Day and Month add up Woven's and Revel's days; the fiscal windows read the Labor Review's tabs.
+  const byDay = window === "day" || window === "month";
   const schedule = new Map<string, ScheduleDay>(sources.schedule.map((day) => [`${day.storeId}|${day.date}`, day]));
   const tyDates = dates?.start && dates.end ? datesFrom(dates.start, dates.end) : [];
   const lyDates = dates?.lyStart && dates.lyEnd ? datesFrom(dates.lyStart, dates.lyEnd) : [];
   const reviewWindow = laborWindowFor(sources.laborReview?.payload, window, dates);
   const scheduledSource =
-    window === "day"
+    byDay
       ? "Woven CSV (daily)"
       : reviewWindow
         ? `Labor Review — ${reviewWindow.label}`
         : "Labor Review (not imported for this window)";
 
   const rows: LaborRow[] = stores.map((store) => {
-    const figures = sheet?.stores.find((entry) => entry.storeId === store.id)?.windows[window];
+    const figures = context.figures(store.id);
     const review = reviewWindow?.stores.find((entry) => entry.storeId === store.id);
-    const scheduledHours = window === "day" ? scheduledOver(schedule, store.id, tyDates) : (review?.scheduledHours ?? null);
+    const scheduledHours = byDay ? scheduledOver(schedule, store.id, tyDates) : (review?.scheduledHours ?? null);
     const scheduledHoursLy = scheduledOver(schedule, store.id, lyDates);
     const inStoreNet = figures?.inStoreNet ?? null;
     const lyNet = figures?.lyNet ?? null;
     const perHour = ratio(inStoreNet, scheduledHours);
     const perHourLy = ratio(lyNet, scheduledHoursLy);
-    const consolidatedDays = (sources.consolidated?.payload.days ?? []).filter((day) => day.storeId === store.id && tyDates.includes(day.date));
+    const revelDays = tyDates.map((date) => context.salesDays.get(`${store.id}|${date}`));
     const revelHours =
-      review?.revelHours ?? (window === "day" && consolidatedDays.length === tyDates.length && tyDates.length > 0 ? sumAll(consolidatedDays.map((day) => day.clockedHours)) : null);
+      review?.revelHours ?? (byDay && tyDates.length > 0 && revelDays.every(Boolean) ? sumAll(revelDays.map((day) => day?.clockedHours ?? null)) : null);
     const wovenActual = tyDates.length > 0 ? sumAll(tyDates.map((date) => schedule.get(`${store.id}|${date}`)?.actualHours ?? null)) : null;
     return {
       store,
@@ -568,7 +689,8 @@ function buildLabor(
 
   // Weeks of the period, from the Labor Review, with last year's Woven hours for the same fiscal days.
   const ids = stores.map((store) => store.id);
-  const weeks: WeekRow[] = (sources.laborReview?.payload.windows ?? [])
+  // A calendar month does not line up with the Labor Review's fiscal weeks: no weeks table for it.
+  const weeks: WeekRow[] = (window === "month" ? [] : (sources.laborReview?.payload.windows ?? []))
     .filter((entry) => entry.scope === "week")
     .map((entry) => {
       const inScope = entry.stores.filter((row) => ids.includes(row.storeId));
@@ -585,8 +707,8 @@ function buildLabor(
     });
 
   const dayRow = (date: string): DayRow => {
-    const lyDate = addDays(date, -364);
-    const salesDays = (sources.consolidated?.payload.days ?? []).filter((day) => day.date === date && ids.includes(day.storeId));
+    const lyDate = context.lastYearOf(date);
+    const salesDays = ids.map((id) => context.salesDays.get(`${id}|${date}`)).filter((day): day is ConsolidatedDay => !!day);
     const unpublishedStores = ids.filter((id) => schedule.get(`${id}|${date}`)?.status !== "scheduled").length;
     return {
       date,
@@ -605,10 +727,11 @@ function buildLabor(
   const dayStart = window === "ytd" && ptdStart ? ptdStart : (dates?.start ?? null);
   const days = dayStart && dates?.end && daysBetween(dayStart, dates.end) <= 62 ? datesFrom(dayStart, dates.end).map(dayRow) : [];
 
-  const periodEnd = sources.consolidated?.payload.periodEnd ?? null;
+  // What is still ahead: the rest of the fiscal period, or of the calendar month for the Month window.
+  const periodEnd = window === "month" ? (context.dates?.start ? lastDayOf(context.dates.start.slice(0, 7)) : null) : (sources.consolidated?.payload.periodEnd ?? null);
   const upcoming = asOf && periodEnd && periodEnd > asOf && daysBetween(asOf, periodEnd) <= 62 ? datesFrom(addDays(asOf, 1), periodEnd).map(dayRow) : [];
 
-  const windowName = WINDOW_LABEL[window].toLowerCase();
+  const windowName = context.name;
   const cards: HeadlineCard[] = totals
     ? [
         {
@@ -618,7 +741,7 @@ function buildLabor(
           change: totals.scheduledVsLy,
           changeLabel: totals.scheduledVsLy !== null ? `${fmtChange(totals.scheduledVsLy)} vs last year (${fmtHours(totals.scheduledHoursLy)})` : undefined,
           helper: `${scheduledSource}, ${windowName}. Last year from the Woven CSV.`,
-          pendingReason: totals.scheduledHours === null ? (window === "day" ? PENDING_REASON.schedule_missing : PENDING_REASON.labor_review_missing) : totals.scheduledHoursLy === null ? PENDING_REASON.schedule_missing : undefined,
+          pendingReason: totals.scheduledHours === null ? (byDay ? PENDING_REASON.schedule_missing : PENDING_REASON.labor_review_missing) : totals.scheduledHoursLy === null ? PENDING_REASON.schedule_missing : undefined,
         },
         {
           id: "sales-per-hour",
@@ -627,7 +750,7 @@ function buildLabor(
           change: totals.salesPerHourVsLy,
           changeLabel: totals.salesPerHourVsLy !== null ? `${fmtChange(totals.salesPerHourVsLy)} vs last year (${fmtMoney(totals.salesPerScheduledHourLy, true)})` : undefined,
           helper: "In-store net sales ÷ scheduled hours.",
-          pendingReason: totals.salesPerScheduledHourLy === null ? PENDING_REASON.ly : undefined,
+          pendingReason: totals.salesPerScheduledHour === null && window === "month" ? PENDING_REASON.month_sales : totals.salesPerScheduledHourLy === null ? (window === "month" ? PENDING_REASON.month_ly : PENDING_REASON.ly) : undefined,
         },
         {
           id: "revel-hours",
@@ -650,11 +773,45 @@ function buildLabor(
 
 /* ------------------------------------------------------------- production --- */
 
-function buildProduction(sources: StorePerformanceSources, stores: readonly ViewStore[]): StorePerformanceView["production"] {
+/**
+ * The month's waste and production for a store, from the file's dated events;
+ * null when the file's period does not cover every day of the month. Inside
+ * the period a store with no event that day had none: a real zero, as the
+ * Waste PTD Summary itself shows.
+ */
+function monthWaste(waste: ProductionWastePayload | undefined, storeId: string, dates: WindowDates | null): ProductionWastePayload["stores"][number] | null {
+  if (!waste?.daily || !waste.periodStart || !dates?.start || !dates.end) return null;
+  if (waste.periodStart > dates.start || waste.asOf < dates.end) return null;
+  const days = waste.daily.filter((day) => day.storeId === storeId && day.date >= dates.start! && day.date <= dates.end!);
+  const total = (pick: (day: (typeof days)[number]) => number) => days.reduce((sum, day) => sum + pick(day), 0);
+  const produced = days.filter((day) => day.productionEvents > 0);
+  return {
+    storeId,
+    wasteTotal: total((day) => day.wasteTotal),
+    samples: null,
+    donation: null,
+    finishedGoodQty: total((day) => day.finishedGoodQty),
+    finishedGoodValue: total((day) => day.finishedGoodValue),
+    rawMaterial: total((day) => day.rawMaterial),
+    packaging: total((day) => day.packaging),
+    productionEvents: total((day) => day.productionEvents),
+    productionDays: produced.length,
+    unitsProduced: produced.length ? sumPresentOrNull(produced.map((day) => day.unitsProduced)) : 0,
+    productionValue: produced.length ? sumPresentOrNull(produced.map((day) => day.productionValue)) : 0,
+  };
+}
+
+function sumPresentOrNull(values: readonly (number | null)[]): number | null {
+  const present = values.filter((value): value is number => value !== null);
+  return present.length ? present.reduce((sum, value) => sum + value, 0) : null;
+}
+
+function buildProduction(sources: StorePerformanceSources, context: WindowContext, stores: readonly ViewStore[]): StorePerformanceView["production"] {
   const waste = sources.productionWaste?.payload;
   const plan = sources.production?.payload;
+  const isMonth = context.key === "month";
   const rows: ProductionRow[] = stores.map((store) => {
-    const w = waste?.stores.find((entry) => entry.storeId === store.id);
+    const w = isMonth ? monthWaste(waste, store.id, context.dates) : waste?.stores.find((entry) => entry.storeId === store.id);
     const p = plan?.stores.find((entry) => entry.storeId === store.id);
     return {
       store,
@@ -699,12 +856,14 @@ function buildProduction(sources: StorePerformanceSources, stores: readonly View
       }
     : null;
   const parPendingReason = rows.find((row) => row.parPendingReason)?.parPendingReason ?? null;
-  const through = waste ? fmtRange(waste.periodStart, waste.asOf) : null;
+  const through = isMonth ? fmtRange(context.dates?.start, context.dates?.end) : waste ? fmtRange(waste.periodStart, waste.asOf) : null;
+  // Only a missing figure carries the reason: a month's waste has no last year to compare with.
+  const monthReason = (value: number | null) => (isMonth && value === null ? { pendingReason: PENDING_REASON.month_waste } : {});
   const cards: HeadlineCard[] = totals
     ? [
-        { id: "waste", label: "Waste", value: fmtMoney(totals.wasteTotal, true), helper: `Total waste $, ${through ?? "period to date"}.` },
-        { id: "units", label: "Units produced", value: totals.unitsProduced === null ? null : totals.unitsProduced.toLocaleString("en-US"), helper: "From production events entered in MarketMan." },
-        { id: "value", label: "Production value", value: fmtMoney(totals.productionValue), helper: "Inventory value of what was produced." },
+        { id: "waste", label: "Waste", value: fmtMoney(totals.wasteTotal, true), helper: `Total waste $, ${through ?? "period to date"}.`, ...monthReason(totals.wasteTotal) },
+        { id: "units", label: "Units produced", value: totals.unitsProduced === null ? null : totals.unitsProduced.toLocaleString("en-US"), helper: "From production events entered in MarketMan.", ...monthReason(totals.unitsProduced) },
+        { id: "value", label: "Production value", value: fmtMoney(totals.productionValue), helper: "Inventory value of what was produced.", ...monthReason(totals.productionValue) },
         {
           id: "par",
           label: "Par value",
@@ -714,23 +873,26 @@ function buildProduction(sources: StorePerformanceSources, stores: readonly View
         },
       ]
     : [];
-  return { cards, rows, totals, parPendingReason, wasteThrough: waste?.asOf ?? null, parWeekStarting: plan?.asOf ?? null };
+  return { cards, rows, totals, parPendingReason, wasteThrough: isMonth ? (context.dates?.end ?? null) : (waste?.asOf ?? null), parWeekStarting: plan?.asOf ?? null };
 }
 
 /* --------------------------------------------------------- interpretation --- */
 
 function interpret(input: {
   tab: StorePerformanceTab;
-  window: WindowKey;
-  windowDates: WindowDates | null;
+  window: WindowContext;
   stores: readonly ViewStore[];
   sales: StorePerformanceView["sales"];
   labor: StorePerformanceView["labor"];
   production: StorePerformanceView["production"];
 }): { headline: string | null; points: string[] } {
-  const { sales, labor, production, windowDates, stores } = input;
+  const { sales, labor, production, stores } = input;
+  const windowDates = input.window.dates;
+  const isMonth = input.window.key === "month";
   const span = windowDates ? fmtRange(windowDates.start, windowDates.end) : null;
-  const what = `${WINDOW_LABEL[input.window].toLowerCase()}${span ? ` (${span})` : ""}`;
+  const what = `${input.window.name}${span ? ` (${span})` : ""}`;
+  // "for the week to date", but "for December 2026, month to date".
+  const forWhat = isMonth ? what : `the ${what}`;
   const scope = stores.length === 1 ? stores[0].name : `the ${stores.length} stores`;
   const points: string[] = [];
   let headline: string | null = null;
@@ -740,8 +902,10 @@ function interpret(input: {
     if (t?.inStoreNet !== null && t?.inStoreNet !== undefined) {
       headline =
         t.vsLy !== null
-          ? `In-store net sales for the ${what} were ${fmtMoney(t.inStoreNet)} across ${scope}, ${fmtChange(t.vsLy)} against ${fmtMoney(t.lyNet)} for the same days last year.`
-          : `In-store net sales for the ${what} were ${fmtMoney(t.inStoreNet)} across ${scope}. Last year's figure is pending.`;
+          ? `In-store net sales for ${forWhat} were ${fmtMoney(t.inStoreNet)} across ${scope}, ${fmtChange(t.vsLy)} against ${fmtMoney(t.lyNet)} for the same days last year.`
+          : `In-store net sales for ${forWhat} were ${fmtMoney(t.inStoreNet)} across ${scope}. ${isMonth ? "Last year's sales for these dates are not in the files." : "Last year's figure is pending."}`;
+    } else if (isMonth) {
+      points.push(`No sales data for ${what}: the imported files do not have Revel's day-by-day sales for every day of it${sales.rows.some((row) => row.inStoreNet !== null) ? " for some of the stores" : ""}. The figures show as No data, never filled in.`);
     }
   }
 
@@ -759,7 +923,9 @@ function interpret(input: {
       points.push(`Ship-from-store and BOPIS add ${fmtMoney(t.totalNet - t.inStoreNet)}, for ${fmtMoney(t.totalNet)} total net sales.`);
     }
     if (t.laborPct !== null) points.push(`Labor cost was ${fmtPct(t.laborPct)} of total net sales.`);
-    if (t.lyNet === null) points.push("Last year's figures for this window are not in the imported files, so they show as pending.");
+    if (t.lyNet === null && t.inStoreNet !== null) {
+      points.push(isMonth ? `Last year's day-by-day sales are not in the imported files, so last year shows as No data. ${PENDING_REASON.month_sfs}` : "Last year's figures for this window are not in the imported files, so they show as pending.");
+    }
   }
 
   if (input.tab === "labor") {
@@ -771,7 +937,7 @@ function interpret(input: {
           : `${fmtHours(l.scheduledHours)} were scheduled (${labor.scheduledSource}); last year's scheduled hours are pending.`,
       );
     } else {
-      points.push(`Scheduled hours for this window are pending: ${input.window === "day" ? PENDING_REASON.schedule_missing : PENDING_REASON.labor_review_missing}`);
+      points.push(`Scheduled hours for this window are ${isMonth ? "No data" : "pending"}: ${input.window.key === "day" || isMonth ? PENDING_REASON.schedule_missing : PENDING_REASON.labor_review_missing}`);
     }
     if (l?.salesPerScheduledHour !== null && l?.salesPerScheduledHour !== undefined) {
       points.push(
@@ -785,21 +951,23 @@ function interpret(input: {
     }
     const unpublished = labor.upcoming.filter((day) => day.unpublishedStores > 0);
     if (unpublished.length > 0) {
-      points.push(`The Woven schedule is not published yet from ${fmtDate(unpublished[0].date, false)} through ${fmtDate(unpublished.at(-1)!.date, false)} for at least one store; those days show as pending.`);
+      points.push(`The Woven schedule is not published yet from ${fmtDate(unpublished[0].date, false)} through ${fmtDate(unpublished.at(-1)!.date, false)} for at least one store; those days show as ${isMonth ? "No data" : "pending"}.`);
     }
-    points.push("Labor Plan and Actual % of Plan are not available yet, and Woven's actual hours are blank: all pending.");
+    points.push(`Labor Plan and Actual % of Plan are not available yet, and Woven's actual hours are blank: all ${isMonth ? "No data" : "pending"}.`);
   }
 
   if (input.tab === "production") {
     const p = production.totals;
     if (p?.wasteTotal !== null && p?.wasteTotal !== undefined) {
-      headline = `Waste for the period to date was ${fmtMoney(p.wasteTotal, true)} across ${scope}${p.finishedGoodQty !== null ? `, ${p.finishedGoodQty.toLocaleString("en-US")} finished goods` : ""}.`;
+      headline = `Waste for ${isMonth ? what : "the period to date"} was ${fmtMoney(p.wasteTotal, true)} across ${scope}${p.finishedGoodQty !== null ? `, ${p.finishedGoodQty.toLocaleString("en-US")} finished goods` : ""}.`;
     }
     const top = [...production.rows].filter((row) => row.wasteTotal !== null).sort((a, b) => (b.wasteTotal ?? 0) - (a.wasteTotal ?? 0))[0];
     if (top && stores.length > 1 && (top.wasteTotal ?? 0) > 0) points.push(`${top.store.name} had the most waste (${fmtMoney(top.wasteTotal, true)}).`);
     if (p?.unitsProduced !== null && p?.unitsProduced !== undefined) {
       points.push(`${p.unitsProduced.toLocaleString("en-US")} units were produced, worth ${fmtMoney(p.productionValue)} at inventory value.`);
     }
+    if (isMonth && (p?.wasteTotal === null || p?.wasteTotal === undefined)) points.push(`No waste or production data for ${what}: ${PENDING_REASON.month_waste}`);
+    if (isMonth) points.push("On hand and par are the BCS Production file's current week, whichever month is chosen.");
     if (p?.parValue === null) points.push(`Par values are pending: ${PENDING_REASON.par}`);
   }
 

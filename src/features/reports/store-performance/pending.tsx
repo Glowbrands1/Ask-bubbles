@@ -4,8 +4,9 @@ import { cn } from "@/lib/utils/cn";
  * PENDING, NEVER ZERO (Pau, 14 Dec 2026: "show those … as pending. Never make
  * up a number"). A figure the files do not carry yet renders as this pill, with
  * the reason on hover and for screen readers. Zero is only ever a real zero.
+ * In the calendar Month window (`m`) it reads "No data" (Pau, 14 Dec 2026).
  */
-export function Pending({ reason, className }: { reason?: string | null; className?: string }) {
+export function Pending({ reason, className, m = false }: { reason?: string | null; className?: string; m?: boolean }) {
   return (
     <span
       title={reason ?? "Not in the imported files yet."}
@@ -14,13 +15,13 @@ export function Pending({ reason, className }: { reason?: string | null; classNa
         className,
       )}
     >
-      Pending
+      {m ? "No data" : "Pending"}
       <span className="sr-only">: {reason ?? "not in the imported files yet."}</span>
     </span>
   );
 }
 
-/** A formatted figure, or Pending. */
-export function OrPending({ value, reason }: { value: string | null | undefined; reason?: string | null }) {
-  return value === null || value === undefined || value === "" ? <Pending reason={reason} /> : <>{value}</>;
+/** A formatted figure, or Pending ("No data" in the calendar Month window, `m`). */
+export function OrPending({ value, reason, m = false }: { value: string | null | undefined; reason?: string | null; m?: boolean }) {
+  return value === null || value === undefined || value === "" ? <Pending reason={reason} m={m} /> : <>{value}</>;
 }

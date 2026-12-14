@@ -101,4 +101,40 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
       }
     },
   },
+  {
+    id: "dec14-store-performance-month",
+    title: "\"how did we do in December so far, and in November?\" (Omaha Dodge's manager): the calendar month's figures reach the model, a month the files do not cover as no data",
+    report:
+      "Pau, 14 Dec 2026: \"add a \\\"Month\\\" option to the WINDOW filter… For the current month, show month to date… Last-year comparison = the same calendar dates last year… No estimates: if a month or store has no data, show it blank / \\\"No data\\\"\"",
+    status: "fixed",
+    async run(t) {
+      vi.setSystemTime(new Date("2026-12-14T16:00:00Z"));
+      t.directory([...LOOP_STAFF]);
+      t.as("location_manager", WEST_DODGE);
+      const requests = scriptedReport();
+      try {
+        const model = loopStandIn((view: LoopView) => {
+          const asked = view.results.filter((result) => result.tool === "read_store_performance").length;
+          if (asked === 0) return { tool: "read_store_performance", input: { window: "month", month: "2026-12" } };
+          if (asked === 1) return { tool: "read_store_performance", input: { window: "month", month: "2026-11" } };
+          return { text: "Here are December and November." };
+        });
+        t.loopModel!(model);
+        await t.thread().say("how did we do in December so far, and in November?");
+        expect(model.views[0]?.system, "the tool description names the Month window").toContain("month YYYY-MM");
+        expect(requests.map((request) => request.month)).toEqual(["2026-12", "2026-11"]);
+        const results = model.views.flatMap((view) => view.results.filter((result) => result.tool === "read_store_performance"));
+        const december = results[0]?.output as Record<string, unknown> & { by_store: Record<string, string>[] };
+        const november = results.at(-1)?.output as Record<string, unknown> & { by_store: Record<string, string>[] };
+        expect(december.month).toBe("2026-12");
+        expect(JSON.stringify(december.window), "the current month is month to date").toContain("Dec 1 – Dec 12, 2026");
+        expect(december.by_store[0].in_store_net_sales, "Revel's December days, added up").toBe("$12,000");
+        expect(december.by_store[0].last_year, "no day-by-day sales for last year: no data, never a number").toMatch(/^no data: /);
+        expect(november.by_store[0].in_store_net_sales, "November is not fully in the files: no data").toMatch(/^no data: /);
+        expect(JSON.stringify(december), "another store's figures reached a manager who cannot see it").not.toContain("Bellevue");
+      } finally {
+        __setDataToolDepsForTests(null);
+      }
+    },
+  },
 ];
