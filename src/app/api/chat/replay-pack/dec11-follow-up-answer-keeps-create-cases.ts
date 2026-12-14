@@ -103,7 +103,7 @@ export const DEC11_FOLLOW_UP_ANSWER_KEEPS_CREATE_CASES: ReplayCase[] = [
     id: "dec11-follow-up-answer-andrea-sequence",
     title: `Andrea's sequence: "${NEXT_SHIFT}" in answer to the follow-up question: the follow-up is Sun, Dec 13, the form date stays, the Create draft button stays, and Create saves follow-up 12/13`,
     report: REPORT,
-    status: { open: "Dec 13 is read as an incident date: the form date is cleared and the card has no Create button" },
+    status: "fixed", // FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED is on in production (14 Dec 2026).
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
@@ -125,7 +125,7 @@ export const DEC11_FOLLOW_UP_ANSWER_KEEPS_CREATE_CASES: ReplayCase[] = [
     id: "dec11-follow-up-answer-kept-on-next-card",
     title: `After "${NEXT_SHIFT}", "make it a verbal": the next card keeps follow-up Dec 13 and its Create button, and never asks for the follow-up again`,
     report: REPORT,
-    status: { open: "the follow-up she gave is not kept, and the card asks for it again" },
+    status: "fixed", // FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED is on in production (14 Dec 2026).
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
@@ -150,7 +150,7 @@ export const DEC11_FOLLOW_UP_ANSWER_KEEPS_CREATE_CASES: ReplayCase[] = [
     id: "dec11-follow-up-answer-model-reading",
     title: "\"write up Tamsin Vale for leaving early yesterday, her next shift is 12/13\" with the model's follow_up_date and the manager's words for it: follow-up 12/13, the card dated 12/9, Create offered",
     report: REPORT,
-    status: { open: "12/13 is read as an incident date and the card has no Create button" },
+    status: "fixed", // FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED is on in production (14 Dec 2026).
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
@@ -196,7 +196,7 @@ export const DEC11_FOLLOW_UP_ANSWER_KEEPS_CREATE_CASES: ReplayCase[] = [
     id: "dec11-follow-up-word-not-incident-date",
     title: "\"write up Tamsin Vale for being late to her shift yesterday, follow up date is 12/13/26\": 12/13 is the follow-up, never an incident date, so the card is dated and offers Create",
     report: REPORT,
-    status: { open: "a follow-up date the manager wrote is read as an incident date and the card has no Create button" },
+    status: "fixed", // FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED is on in production (14 Dec 2026).
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
@@ -218,7 +218,7 @@ export const DEC11_FOLLOW_UP_ANSWER_KEEPS_CREATE_CASES: ReplayCase[] = [
     id: "dec11-no-create-button-reply-never-says-press-create",
     title: `A card with no Create button (create_offered false): its reply, "${WHERE}" and, after a plain reply, "${NO_BUTTON}" never say to press Create; each says the detail the card waits for`,
     report: REPORT,
-    status: { open: "replies over a card with no Create button tell the manager to press Create" },
+    status: "fixed", // FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED is on in production (14 Dec 2026).
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
@@ -255,7 +255,7 @@ export const DEC11_FOLLOW_UP_ANSWER_KEEPS_CREATE_CASES: ReplayCase[] = [
     id: "dec11-create-form-button-after-plain-replies-rebuilds-card",
     title: `"${BUTTON}" after two plain replies: the chat's card is found (not only the last reply's) and comes back ready, with its Create draft button`,
     report: REPORT,
-    status: { open: "the button turn only looks at the last reply, which has no card" },
+    status: "fixed", // FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED is on in production (14 Dec 2026).
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
@@ -283,7 +283,7 @@ export const DEC11_FOLLOW_UP_ANSWER_KEEPS_CREATE_CASES: ReplayCase[] = [
     id: "dec11-create-form-button-after-plain-replies-asks-missing",
     title: `"${BUTTON}" after a plain reply, over a card still waiting for what happened: the reply asks for that, never "press Create draft"`,
     report: REPORT,
-    status: { open: "the button turn does not see the chat's card, and the reply sends the manager to a Create button that is not there" },
+    status: "fixed", // FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED is on in production (14 Dec 2026).
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
