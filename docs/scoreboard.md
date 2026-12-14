@@ -316,7 +316,7 @@ message, answer mode, or retrieval does not change that prefix.
 | --- | --- | --- | --- |
 | OLD, one string, no cache | 0 | 0 | 60 ms |
 | NEW, 1st call | 2505 | 0 | 60 ms |
-| NEW, later calls | 0 | 2505 | 14 ms |
+| NEW, later calls | 0 | 2505 | 15 ms |
 
 The static prefix was 1482 stand-in tokens until the retrieved-sources
 rule (conv_mvnljjl32xlit48: retrieved sources are never something the

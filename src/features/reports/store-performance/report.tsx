@@ -40,7 +40,7 @@ import { SalesByStoreChart } from "./sales-chart";
  * STORE PERFORMANCE — THE PAGE (Pau, 14 Dec 2026)
  * ============================================================================
  *
- * Laid out like Ask Sunny's Reports & Analytics > Salon Performance, in Bubbles
+ * Laid out like the sibling app's performance report, in Bubbles
  * teal: the band, view tabs, one row of filter chips, "What this period
  * shows", the headline cards, the chart, the strongest and weakest stores, and
  * the detail tables. Everything is rendered from `StorePerformanceView`

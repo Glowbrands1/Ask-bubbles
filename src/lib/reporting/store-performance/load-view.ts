@@ -1,6 +1,5 @@
 import "server-only";
 
-import { isDemoMode } from "@/lib/config/runtime";
 import type { ReportingScope } from "@/lib/reporting/scope/authorized-locations";
 
 import { loadStorePerformanceSources, StorePerformanceStoreError } from "./repository";
@@ -22,20 +21,10 @@ import {
  * stores; anyone else only the report stores in their own locations. Nobody
  * in scope → no figures at all.
  *
- * The demo build has no database: it shows the report empty ("no report files
- * are imported yet"), never sample figures.
+ * A read that fails for any other reason (no database, as on the demo build)
+ * is "failed": the page says the report could not be loaded and shows no
+ * figure. There is no demo branch and no sample data.
  */
-
-const NO_SOURCES: StorePerformanceSources = {
-  dailySummary: null,
-  consolidated: null,
-  laborReview: null,
-  production: null,
-  productionWaste: null,
-  schedule: [],
-  scheduleSource: null,
-  reportDates: [],
-};
 
 export interface StorePerformanceRequest {
   readonly tab?: string | null;
@@ -79,10 +68,11 @@ export async function loadStorePerformanceView(scope: ReportingScope, request: S
   const storeIds = storeIdsInScope(scope);
   const date = request.date && ISO.test(request.date) ? request.date : null;
   try {
-    const sources = isDemoMode() ? NO_SOURCES : await loadStorePerformanceSources({ reportDate: date, storeIds });
+    const sources = await loadStorePerformanceSources({ reportDate: date, storeIds });
     return { status: "ok", view: buildStorePerformanceView(sources, filtersFromRequest(request), storeIds) };
   } catch (error) {
     if (error instanceof StorePerformanceStoreError) return { status: error.code, message: error.message };
-    throw error;
+    console.error(JSON.stringify({ event: "store_performance.load_failed", reason: error instanceof Error ? error.message : String(error) }));
+    return { status: "failed", message: "The report's figures could not be read right now. Try again in a minute; if it keeps happening, tell an administrator." };
   }
 }
