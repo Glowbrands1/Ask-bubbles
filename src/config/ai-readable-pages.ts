@@ -108,7 +108,7 @@ const STORE_PERFORMANCE_READER: PageReader = {
     "hours worked (Revel), Labor Plan and Actual % of Plan (pending until supplied)",
     "waste, production entries, on hand and par value",
   ],
-  periods: ["a day", "week to date", "period to date", "year to date", "each fiscal period", "a calendar month (month to date for the current one)", "the rest of the period's schedule"],
+  periods: ["a day", "week to date", "period to date", "year to date", "each fiscal period", "the rest of the period's schedule"],
   replayCase: "dec14-store-performance-reaches-the-model",
 };
 

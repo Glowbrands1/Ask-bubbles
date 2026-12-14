@@ -26,7 +26,6 @@ import type {
   LaborReviewWindow,
   ProductionPayload,
   ProductionStore,
-  ProductionWasteDay,
   ProductionWastePayload,
   ProductionWasteStore,
 } from "./types";
@@ -391,69 +390,5 @@ export function parseProductionWaste(workbook: WorkbookView): ProductionWastePay
     }
   }
   if (stores.size === 0) throw new ReportParseError("authorized_company_absent", "The Production & Waste workbook has none of the seven report stores in it.");
-  return { kind: "production_waste", asOf, periodStart, stores: [...stores.values()], daily: dailyWasteAndProduction(workbook, periodStart, asOf), excluded: [...excluded].sort() };
-}
-
-/**
- * The Waste Events and Production Events tabs by store and day, for the
- * calendar-month window. Waste is split by the row's Product Category
- * (Finished Good, Raw Material, Packaging), as the Waste PTD Summary is.
- */
-function dailyWasteAndProduction(workbook: WorkbookView, periodStart: string | null, asOf: string): ProductionWasteDay[] {
-  type Tally = { -readonly [K in keyof ProductionWasteDay]: ProductionWasteDay[K] } & { qty: (number | null)[]; value: (number | null)[] };
-  const byDay = new Map<string, Tally>();
-  const entry = (storeId: string, day: string): Tally => {
-    const key = `${storeId}|${day}`;
-    let found = byDay.get(key);
-    if (!found) {
-      found = { storeId, date: day, wasteTotal: 0, finishedGoodQty: 0, finishedGoodValue: 0, rawMaterial: 0, packaging: 0, productionEvents: 0, unitsProduced: null, productionValue: null, qty: [], value: [] };
-      byDay.set(key, found);
-    }
-    return found;
-  };
-  const inPeriod = (day: string) => !(periodStart && day < periodStart) && day <= asOf;
-
-  const waste = sheetNamed(workbook, "Waste Events");
-  if (waste) {
-    const header = findRow(waste, (row) => rowHas(waste, row, ["Date", "Buyer", "Value"]), 1, 5);
-    if (header !== null) {
-      const col = (name: string) => findColumn(waste, header, [name]);
-      const [day, buyer, qty, value, category] = [col("Date"), col("Buyer"), col("Qty"), col("Value"), col("Product Category")];
-      for (let row = header + 1; row <= waste.rowCount; row += 1) {
-        const store = resolveReportStore(text(waste, row, buyer));
-        const when = date(waste, row, day);
-        if (!store || !when || !inPeriod(when)) continue;
-        const amount = num(waste, row, value) ?? 0;
-        const tally = entry(store.id, when);
-        tally.wasteTotal += amount;
-        const kind = normalizeHeader(text(waste, row, category) ?? "");
-        if (kind === normalizeHeader("Finished Good")) {
-          tally.finishedGoodValue += amount;
-          tally.finishedGoodQty += num(waste, row, qty) ?? 0;
-        } else if (kind === normalizeHeader("Raw Material")) tally.rawMaterial += amount;
-        else if (kind === normalizeHeader("Packaging")) tally.packaging += amount;
-      }
-    }
-  }
-
-  const events = sheetNamed(workbook, "Production Events");
-  if (events) {
-    const header = findRow(events, (row) => rowHas(events, row, ["Buyer", "Date"]), 1, 5);
-    if (header !== null) {
-      const [buyer, day, qty, value] = [findColumn(events, header, ["Buyer"]), findColumn(events, header, ["Date"]), findColumn(events, header, ["Qty Produced"]), findColumn(events, header, ["Total inventory value"])];
-      for (let row = header + 1; row <= events.rowCount; row += 1) {
-        const store = resolveReportStore(text(events, row, buyer));
-        const when = date(events, row, day);
-        if (!store || !when || !inPeriod(when)) continue;
-        const tally = entry(store.id, when);
-        tally.productionEvents += 1;
-        tally.qty.push(num(events, row, qty));
-        tally.value.push(num(events, row, value));
-      }
-    }
-  }
-
-  return [...byDay.values()]
-    .map(({ qty, value, ...day }) => ({ ...day, unitsProduced: sumPresent(qty), productionValue: sumPresent(value) }))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.storeId.localeCompare(b.storeId));
+  return { kind: "production_waste", asOf, periodStart, stores: [...stores.values()], excluded: [...excluded].sort() };
 }

@@ -31,20 +31,13 @@ export const IMPORT_KIND_LABEL: Readonly<Record<ImportKind, string>> = {
   woven_schedule: "Woven scheduled hours (CSV)",
 };
 
-/**
- * `month` is a calendar month (Pau, 14 Dec 2026: "add a Month option"), built
- * from the files' day-by-day rows: Revel sales from the Consolidated pack's
- * Daily Data, Woven's scheduled hours, MarketMan's dated waste and production
- * events. The other four are the Daily Summary's own fiscal windows.
- */
-export type WindowKey = "day" | "wtd" | "ptd" | "ytd" | "month";
+export type WindowKey = "day" | "wtd" | "ptd" | "ytd";
 
 export const WINDOW_LABEL: Readonly<Record<WindowKey, string>> = {
   day: "Day",
   wtd: "Week to date",
   ptd: "Period to date",
   ytd: "Year to date",
-  month: "Month",
 };
 
 /** The dates a window covers this year and the same fiscal days last year. ISO, inclusive. */
@@ -161,31 +154,11 @@ export interface ProductionWasteStore {
   readonly productionValue: number | null;
 }
 
-/**
- * One store-day of the Waste Events and Production Events tabs, for the
- * calendar-month window. Only days in the file's period (period start to
- * "PTD Through"); a day with no row there had no waste and no production.
- */
-export interface ProductionWasteDay {
-  readonly storeId: string;
-  readonly date: string;
-  readonly wasteTotal: number;
-  readonly finishedGoodQty: number;
-  readonly finishedGoodValue: number;
-  readonly rawMaterial: number;
-  readonly packaging: number;
-  readonly productionEvents: number;
-  readonly unitsProduced: number | null;
-  readonly productionValue: number | null;
-}
-
 export interface ProductionWastePayload {
   readonly kind: "production_waste";
   readonly asOf: string;
   readonly periodStart: string | null;
   readonly stores: readonly ProductionWasteStore[];
-  /** By store and day. Absent from imports made before the Month window: their months show No data. */
-  readonly daily?: readonly ProductionWasteDay[];
   readonly excluded: readonly string[];
 }
 

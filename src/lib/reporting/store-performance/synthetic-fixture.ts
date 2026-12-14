@@ -1,4 +1,4 @@
-import type { ConsolidatedDay, ConsolidatedPayload, DailySummaryPayload, LaborReviewPayload, ProductionWastePayload, ScheduleDay, WindowFigures } from "./types";
+import type { ConsolidatedPayload, DailySummaryPayload, LaborReviewPayload, ScheduleDay, WindowFigures } from "./types";
 import type { StorePerformanceSources } from "./view";
 
 /**
@@ -12,13 +12,6 @@ import type { StorePerformanceSources } from "./view";
  * 2025-11-24 → 2025-12-13; the year to date has no last-year sales ("No 2025
  * data"), so it must come back pending. Woven's schedule is published through
  * 2026-12-20 and blank after.
- *
- * For the calendar Month window: Revel day-by-day rows from 2026-11-23 to
- * 2026-12-12 for Omaha Dodge and Bellevue ($1,000, 20 transactions, 6 hours
- * and $100 labor a day); Kearney has them only through 2026-11-30, so its
- * December is No data, and November is No data for every store (the rows
- * start on the 23rd). Waste events: Omaha Dodge $5 on 2026-11-25 and $10 on
- * 2026-12-02, 2 production entries (40 units, $80) on 2026-12-03.
  */
 
 const figures = (inStore: number, ly: number | null, tx: number, labor: number): WindowFigures => ({
@@ -147,43 +140,6 @@ function schedule(): ScheduleDay[] {
 
 const IMPORTED = "2026-12-14T15:00:00Z";
 
-function salesDays(): ConsolidatedDay[] {
-  const days: ConsolidatedDay[] = [];
-  for (const storeId of Object.values(SYNTHETIC_STORES)) {
-    const last = storeId === SYNTHETIC_STORES.kearney ? "2026-11-30" : "2026-12-12";
-    for (let date = "2026-11-23"; date <= last; date = addDays(date, 1)) {
-      days.push({ date, storeId, netSales: 1_000, transactions: 20, clockedHours: 6, laborCost: 100 });
-    }
-  }
-  return days;
-}
-
-const productionWaste: ProductionWastePayload = {
-  kind: "production_waste",
-  asOf: "2026-12-12",
-  periodStart: "2026-11-23",
-  stores: Object.values(SYNTHETIC_STORES).map((storeId) => ({
-    storeId,
-    wasteTotal: storeId === SYNTHETIC_STORES.dodge ? 15 : 0,
-    samples: 0,
-    donation: 0,
-    finishedGoodQty: storeId === SYNTHETIC_STORES.dodge ? 3 : 0,
-    finishedGoodValue: storeId === SYNTHETIC_STORES.dodge ? 15 : 0,
-    rawMaterial: 0,
-    packaging: 0,
-    productionEvents: storeId === SYNTHETIC_STORES.dodge ? 2 : 0,
-    productionDays: storeId === SYNTHETIC_STORES.dodge ? 1 : 0,
-    unitsProduced: storeId === SYNTHETIC_STORES.dodge ? 40 : null,
-    productionValue: storeId === SYNTHETIC_STORES.dodge ? 80 : null,
-  })),
-  daily: [
-    { storeId: SYNTHETIC_STORES.dodge, date: "2026-11-25", wasteTotal: 5, finishedGoodQty: 1, finishedGoodValue: 5, rawMaterial: 0, packaging: 0, productionEvents: 0, unitsProduced: null, productionValue: null },
-    { storeId: SYNTHETIC_STORES.dodge, date: "2026-12-02", wasteTotal: 10, finishedGoodQty: 2, finishedGoodValue: 10, rawMaterial: 0, packaging: 0, productionEvents: 0, unitsProduced: null, productionValue: null },
-    { storeId: SYNTHETIC_STORES.dodge, date: "2026-12-03", wasteTotal: 0, finishedGoodQty: 0, finishedGoodValue: 0, rawMaterial: 0, packaging: 0, productionEvents: 2, unitsProduced: 40, productionValue: 80 },
-  ],
-  excluded: [],
-};
-
 /** Only the period's end (the rest of the period's schedule runs to it) and one earlier period's sales. */
 const consolidated: ConsolidatedPayload = {
   kind: "consolidated",
@@ -192,7 +148,7 @@ const consolidated: ConsolidatedPayload = {
   periodStart: "2026-11-23",
   periodEnd: "2027-01-03",
   summary: null,
-  days: salesDays(),
+  days: [],
   periodSales: [{ label: "P11", end: "2026-11-22", byStore: { [SYNTHETIC_STORES.dodge]: 40_000, [SYNTHETIC_STORES.bellevue]: 35_000, [SYNTHETIC_STORES.kearney]: 20_000 } }],
   kpiRanks: {},
   excluded: [],
@@ -204,7 +160,7 @@ export function syntheticSources(): StorePerformanceSources {
     consolidated: { payload: consolidated, fileName: "synthetic-consolidated.xlsx", importedAt: IMPORTED },
     laborReview: { payload: laborReview, fileName: "synthetic-labor-review.xlsx", importedAt: IMPORTED },
     production: null,
-    productionWaste: { payload: productionWaste, fileName: "synthetic-production-waste.xlsx", importedAt: IMPORTED },
+    productionWaste: null,
     schedule: schedule(),
     scheduleSource: { fileName: "synthetic-woven.csv", importedAt: IMPORTED, lastDate: "2027-01-03" },
     reportDates: ["2026-12-12"],

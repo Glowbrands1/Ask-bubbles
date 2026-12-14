@@ -1047,7 +1047,7 @@ export async function readWhatsNew(context: DataToolContext, input: { since?: un
 export const STORE_PERFORMANCE_SOURCE = "Reports > Store Performance";
 
 /**
- * read_store_performance({tab?, window?, month?, store?, district?, date?}) (Pau, 14 Dec 2026; CLAUDE.md §5): Reports > Store
+ * read_store_performance({tab?, window?, store?, district?, date?}) (Pau, 14 Dec 2026; CLAUDE.md §5): Reports > Store
  * Performance, as this manager's page shows it: the page's own permission (View reports), the page's own load
  * (`loadStorePerformanceView`) and so the page's own stores (a manager's own stores among the seven; a global admin all
  * seven). Every figure the files do not hold comes back as "pending: <why>", never a number.
@@ -1060,7 +1060,6 @@ export async function readStorePerformance(context: DataToolContext, input: Reco
   const request: StorePerformanceRequest = {
     tab: text(input.tab),
     window: text(input.window),
-    month: text(input.month),
     store: text(input.store),
     district: text(input.district),
     date: text(input.date),
@@ -1186,13 +1185,12 @@ export function dataToolSpecs(config: AppConfig) {
     {
       name: "read_store_performance",
       description:
-        "Reports > Store Performance for the manager's stores among the seven on the report (a global admin: all seven), from Buff City Soap's own files (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events) and Woven's scheduled hours. tab sales (default): in-store, SFS, BOPIS and total net sales against the same days last year, transactions, average ticket, labor %, the strongest and weakest stores, and each fiscal period's sales. tab labor: scheduled hours (Labor Review by week, PTD and YTD; Woven by day and for last year) against last year, sales per scheduled hour, hours worked (Revel), Labor Plan and Actual % of Plan, and the rest of the period's schedule. tab production: waste, production entries, units, on hand and par value. window: day, wtd, ptd (default), ytd, or month (a calendar month, with month YYYY-MM; the current one is month to date; last year is the same calendar dates). store: a store number or name. Use it for \"how are sales this period?\", \"which stores are behind last year?\", \"how many hours did Omaha Dodge schedule this week vs last year?\", \"what's our sales per labor hour?\", \"how much waste this period?\", \"how did sales do in December?\" (window month, month 2026-12). Any figure not in the files comes back as pending with why: say it is pending, never estimate it." + pagesToolLine(config.readablePages, "read_store_performance"),
+        "Reports > Store Performance for the manager's stores among the seven on the report (a global admin: all seven), from Buff City Soap's own files (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events) and Woven's scheduled hours. tab sales (default): in-store, SFS, BOPIS and total net sales against the same days last year, transactions, average ticket, labor %, the strongest and weakest stores, and each fiscal period's sales. tab labor: scheduled hours (Labor Review by week, PTD and YTD; Woven by day and for last year) against last year, sales per scheduled hour, hours worked (Revel), Labor Plan and Actual % of Plan, and the rest of the period's schedule. tab production: waste, production entries, units, on hand and par value. window: day, wtd, ptd (default) or ytd. store: a store number or name. Use it for \"how are sales this period?\", \"which stores are behind last year?\", \"how many hours did Omaha Dodge schedule this week vs last year?\", \"what's our sales per labor hour?\", \"how much waste this period?\". Any figure not in the files comes back as pending with why: say it is pending, never estimate it." + pagesToolLine(config.readablePages, "read_store_performance"),
       input_schema: {
         type: "object",
         properties: {
           tab: { type: "string", enum: ["sales", "labor", "production"], description: "sales (default), labor (hours, sales per hour, Labor Plan) or production (waste, production, par)." },
-          window: { type: "string", enum: ["day", "wtd", "ptd", "ytd", "month"], description: "The latest day, week to date, period to date (default), year to date, or month: a calendar month (\"this month\", \"in November\"), with month." },
-          month: { type: "string", description: "With window month: the calendar month, YYYY-MM (e.g. 2026-11); default the report date's month. A month the files have no day-by-day data for comes back as no data." },
+          window: { type: "string", enum: ["day", "wtd", "ptd", "ytd"], description: "The latest day, week to date, period to date (default) or year to date." },
           store: { type: "string", description: "One store the manager named (number or name), if any." },
           district: { type: "string", description: "One district, if the manager named one." },
           date: { type: "string", description: "An earlier report date (YYYY-MM-DD), only when asked; default the latest." },

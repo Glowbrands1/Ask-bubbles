@@ -6,7 +6,6 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import { addDays } from "./sheet-kit";
 import type {
-  ConsolidatedDay,
   ConsolidatedPayload,
   DailySummaryPayload,
   ImportKind,
@@ -30,11 +29,7 @@ import type { Sourced, StorePerformanceSources } from "./view";
  * READING: the latest import of each kind on or before the report date asked
  * for (newest when none is asked), and the Woven days the view needs: this
  * year's from the start of the year to date to the end of the period, and the
- * same fiscal days a year (364 days) earlier; for the Month window, also the
- * month asked for (the report date's month by default) and the same calendar
- * dates last year. Revel's day-by-day rows come from every Consolidated pack
- * up to the report date, the newest pack's day winning, so months before the
- * current pack's period stay readable once their packs were imported.
+ * same fiscal days a year (364 days) earlier.
  */
 
 export class StorePerformanceStoreError extends Error {
@@ -145,26 +140,6 @@ async function reportDates(): Promise<string[]> {
   return [...new Set((data as { as_of: string }[] | null ?? []).map((row) => row.as_of))];
 }
 
-/** Revel's day-by-day rows from every Consolidated pack on or before the report date; a newer pack's day replaces an older one's. */
-async function salesDaysTo(reportDate: string | null): Promise<ConsolidatedDay[]> {
-  const supabase = getSupabaseAdmin();
-  let query = supabase.from(IMPORTS).select("as_of, imported_at, days:payload->days").eq("kind", "consolidated");
-  if (reportDate) query = query.lte("as_of", reportDate);
-  const { data, error } = await query.order("as_of", { ascending: true }).order("imported_at", { ascending: true }).limit(200);
-  if (error) throw failure(error, "The Consolidated days could not be read");
-  const byKey = new Map<string, ConsolidatedDay>();
-  for (const row of (data ?? []) as { days: ConsolidatedDay[] | null }[]) {
-    for (const day of row.days ?? []) byKey.set(`${day.storeId}|${day.date}`, day);
-  }
-  return [...byKey.values()];
-}
-
-/** A month's first and last day, "2026-12" → ["2026-12-01", "2026-12-31"]. */
-function monthRange(month: string): [string, string] {
-  const [year, index] = month.split("-").map(Number);
-  return [`${month}-01`, `${month}-${String(new Date(Date.UTC(year, index, 0)).getUTCDate()).padStart(2, "0")}`];
-}
-
 async function scheduleBetween(storeIds: readonly string[], ranges: readonly [string, string][]): Promise<ScheduleDay[]> {
   const supabase = getSupabaseAdmin();
   const days: ScheduleDay[] = [];
@@ -211,19 +186,16 @@ async function latestScheduleSource(): Promise<StorePerformanceSources["schedule
 export async function loadStorePerformanceSources(input: {
   reportDate: string | null;
   storeIds: readonly string[];
-  /** The calendar month asked for ("2026-12"), if any. */
-  month?: string | null;
 }): Promise<StorePerformanceSources> {
   const dates = await reportDates();
   const reportDate = input.reportDate && dates.includes(input.reportDate) ? input.reportDate : (dates[0] ?? null);
-  const [dailySummary, consolidated, laborReview, production, productionWaste, scheduleSource, salesDays] = await Promise.all([
+  const [dailySummary, consolidated, laborReview, production, productionWaste, scheduleSource] = await Promise.all([
     latest<DailySummaryPayload>("daily_summary", reportDate),
     latest<ConsolidatedPayload>("consolidated", reportDate),
     latest<LaborReviewPayload>("labor_review", reportDate),
     latest<ProductionPayload>("production", reportDate),
     latest<ProductionWastePayload>("production_waste", reportDate),
     latestScheduleSource(),
-    salesDaysTo(reportDate),
   ]);
 
   // The Woven days the view reads: the year to date through the end of the period, and the same days last year.
@@ -232,16 +204,7 @@ export async function loadStorePerformanceSources(input: {
   const from = summary?.windows.ytd?.start ?? summary?.windows.ptd?.start ?? (asOf ? addDays(asOf, -62) : null);
   const to = consolidated?.payload.periodEnd ?? (asOf ? addDays(asOf, 42) : null);
   const ranges: [string, string][] = from && to ? [[from, to], [addDays(from, -364), addDays(asOf ?? to, -364)]] : [];
-  // The Month window: the month asked for (default the report date's) and the same calendar dates last year.
-  const month = input.month ?? asOf?.slice(0, 7) ?? null;
-  if (month) {
-    const [start, end] = monthRange(month);
-    const lastYear = monthRange(`${Number(month.slice(0, 4)) - 1}${month.slice(4)}`);
-    ranges.push([start, end], lastYear);
-  }
   const schedule = input.storeIds.length > 0 && ranges.length > 0 ? await scheduleBetween(input.storeIds, ranges) : [];
 
-  // Ranges can overlap: keep one row per store-day.
-  const unique = [...new Map(schedule.map((day) => [`${day.storeId}|${day.date}`, day])).values()];
-  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, salesDays };
+  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule, scheduleSource, reportDates: dates };
 }
