@@ -22,7 +22,7 @@ import type { LaborPlanWeek, ScheduleDay, WovenLaborPlanPayload, WovenSchedulePa
  *     schedule (Thanksgiving, all stores closed) is a real zero and stays one.
  */
 
-function splitCsvLine(line: string): string[] {
+export function splitCsvLine(line: string): string[] {
   const cells: string[] = [];
   let current = "";
   let quoted = false;

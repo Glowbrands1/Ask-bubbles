@@ -5,7 +5,9 @@ import type {
   ConsolidatedDay,
   ConsolidatedPayload,
   DailySummaryPayload,
+  DisplayParPayload,
   ImportKind,
+  ItemCostPayload,
   LaborPlanWeek,
   LaborReviewPayload,
   LaborReviewWindow,
@@ -90,6 +92,10 @@ export interface StorePerformanceSources {
   readonly laborPlan?: readonly LaborPlanWeek[];
   /** The latest Labor Plan import, for the source list. */
   readonly laborPlanSource?: { readonly fileName: string; readonly importedAt: string; readonly lastWeek: string } | null;
+  /** The latest BCS Product Display Quantity Form: par quantity per store and item. */
+  readonly displayPar?: Sourced<DisplayParPayload> | null;
+  /** The latest MarketMan item cost export. */
+  readonly itemCosts?: Sourced<ItemCostPayload> | null;
 }
 
 export interface StorePerformanceFilters {
@@ -204,8 +210,26 @@ export interface ProductionRow {
   readonly skuCount: number | null;
   readonly onHandUnits: number | null;
   readonly avgWeeklySalesUnits: number | null;
+  /** The display form's par quantities, summed: units. */
+  readonly parUnits: number | null;
+  /** Σ par quantity × item cost over the store's par items; null unless every one has a cost. */
   readonly parValue: number | null;
+  /** Why parValue (or parUnits) is missing, when it is. */
+  readonly parGap: PlanGap | null;
   readonly parPendingReason: string | null;
+}
+
+/** One item of one store on the par table: on hand (Production file) against par (display form) and its cost (MarketMan). */
+export interface ParItemRow {
+  readonly sku: string;
+  readonly item: string;
+  readonly category: string | null;
+  readonly onHandUnits: number | null;
+  readonly parQty: number | null;
+  readonly unitCost: number | null;
+  readonly parValue: number | null;
+  /** "No par" / "No cost", when the row is missing one. */
+  readonly gap: PlanGap | null;
 }
 
 export interface HeadlineCard {
@@ -278,6 +302,10 @@ export interface StorePerformanceView {
     readonly rows: readonly ProductionRow[];
     readonly totals: ProductionRow | null;
     readonly parPendingReason: string | null;
+    /** One store chosen: its items, on hand against par. Empty for several stores. */
+    readonly parItems: readonly ParItemRow[];
+    /** The display form's date, when one is imported. */
+    readonly parFormDate: string | null;
     readonly wasteThrough: string | null;
     readonly parWeekStarting: string | null;
   };
@@ -299,6 +327,12 @@ export const PENDING_REASON = {
   week_waste: "The Production & Waste file does not cover every day of this week.",
   week_sfs: "Ship-from-store and BOPIS are not in the day-by-day rows.",
   par: "The Production file's par values still need their sources (BCS Product Display Counts, MarketMan on-hand).",
+  par_form_missing: "The BCS Product Display Quantity Form is not imported.",
+  par_cost_missing: "MarketMan's item cost export is not imported yet, and the display form carries no cost.",
+  par_item_cost_missing: "At least one of the store's par items has no cost in MarketMan's export.",
+  no_par: "The display form has no par for this item.",
+  store_no_par: "The display form has no par for this store.",
+  item_no_cost: "MarketMan's cost export has no cost for this item.",
 } as const;
 
 const ALL_WINDOWS: readonly WindowKey[] = ["day", "wtd", "ptd", "ytd"];
@@ -453,6 +487,8 @@ function sourceLines(sources: StorePerformanceSources): SourceLine[] {
   add("labor_review", sources.laborReview);
   add("production", sources.production);
   add("production_waste", sources.productionWaste);
+  add("display_par", sources.displayPar ?? null);
+  add("item_cost", sources.itemCosts ?? null);
   if (sources.scheduleSource) {
     lines.push({
       kind: "woven_schedule",
@@ -654,6 +690,15 @@ function completeWeeksWithin(start: string | null | undefined, end: string | nul
   for (let monday = weekday === 0 ? start : addDays(start, 7 - weekday); addDays(monday, 6) <= end; monday = addDays(monday, 7)) weeks.push(monday);
   return weeks;
 }
+
+export const PAR_GAP = {
+  no_form: { label: "Not imported", reason: PENDING_REASON.par_form_missing },
+  no_cost_file: { label: "No cost", reason: PENDING_REASON.par_cost_missing },
+  missing_cost: { label: "No cost", reason: PENDING_REASON.par_item_cost_missing },
+  no_par: { label: "No par", reason: PENDING_REASON.no_par },
+  store_no_par: { label: "No par", reason: PENDING_REASON.store_no_par },
+  item_no_cost: { label: "No cost", reason: PENDING_REASON.item_no_cost },
+} as const satisfies Record<string, PlanGap>;
 
 /** The first gap among rows, "No plan in Woven" first: why a total over them is missing. */
 function firstGap(gaps: readonly (PlanGap | null)[]): PlanGap | null {
@@ -918,13 +963,69 @@ function sumPresentOrNull(values: readonly (number | null)[]): number | null {
   return present.length ? present.reduce((sum, value) => sum + value, 0) : null;
 }
 
+/**
+ * PAR (Pau, 14 Dec 2026): per store, the display form's par quantity per item
+ * × that item's MarketMan cost, summed. The store's par value is missing
+ * ("No cost") unless every par item has a cost: a sum over some items would
+ * read as the store's par. Costs are the store's own when the export names
+ * stores, else the export's one cost for the item.
+ */
+function parFor(sources: StorePerformanceSources, storeId: string) {
+  const form = sources.displayPar?.payload;
+  const costs = sources.itemCosts?.payload;
+  const items = form ? form.items.filter((item) => item.storeId === storeId) : [];
+  const costOf = (sku: string): number | null => {
+    if (!costs) return null;
+    const own = costs.costs.find((cost) => cost.sku === sku && cost.storeId === storeId);
+    return (own ?? costs.costs.find((cost) => cost.sku === sku && cost.storeId === null))?.unitCost ?? null;
+  };
+  const priced = items.map((item) => ({ ...item, unitCost: costOf(item.sku) }));
+  const parUnits = form ? (items.length ? items.reduce((sum, item) => sum + item.parQty, 0) : null) : null;
+  const parValue = priced.length && priced.every((item) => item.unitCost !== null) ? priced.reduce((sum, item) => sum + item.parQty * item.unitCost!, 0) : null;
+  const gap: PlanGap | null = !form ? PAR_GAP.no_form : items.length === 0 ? PAR_GAP.store_no_par : !costs ? PAR_GAP.no_cost_file : parValue === null ? PAR_GAP.missing_cost : null;
+  return { priced, parUnits, parValue, gap };
+}
+
+function parItemRows(sources: StorePerformanceSources, storeId: string): ParItemRow[] {
+  const { priced } = parFor(sources, storeId);
+  const onHand = (sources.production?.payload.items ?? []).filter((item) => item.storeId === storeId);
+  const rows = new Map<string, ParItemRow>();
+  // One row per SKU: on hand and cost are per SKU, so display items that share one are listed together, their par summed.
+  for (const item of priced) {
+    const row = rows.get(item.sku);
+    const parQty = (row?.parQty ?? 0) + item.parQty;
+    rows.set(item.sku, {
+      sku: item.sku,
+      item: row ? `${row.item} / ${item.item}` : item.item,
+      category: row?.category ?? item.category,
+      onHandUnits: null,
+      parQty,
+      unitCost: item.unitCost,
+      parValue: item.unitCost === null ? null : parQty * item.unitCost,
+      gap: item.unitCost === null ? (sources.itemCosts ? PAR_GAP.item_no_cost : PAR_GAP.no_cost_file) : null,
+    });
+  }
+  for (const item of onHand) {
+    const row = rows.get(item.sku);
+    rows.set(
+      item.sku,
+      row
+        ? { ...row, onHandUnits: item.onHandUnits }
+        : { sku: item.sku, item: item.item, category: item.category, onHandUnits: item.onHandUnits, parQty: null, unitCost: null, parValue: null, gap: PAR_GAP.no_par },
+    );
+  }
+  return [...rows.values()].sort((a, b) => ((a.category ?? "") === (b.category ?? "") ? a.item.localeCompare(b.item) : (a.category ?? "").localeCompare(b.category ?? "")));
+}
+
 function buildProduction(sources: StorePerformanceSources, context: WindowContext, stores: readonly ViewStore[]): StorePerformanceView["production"] {
   const waste = sources.productionWaste?.payload;
   const plan = sources.production?.payload;
+  const form = sources.displayPar?.payload ?? null;
   const isWeek = context.key === "week";
   const rows: ProductionRow[] = stores.map((store) => {
     const w = isWeek ? rangeWaste(waste, store.id, context.dates) : waste?.stores.find((entry) => entry.storeId === store.id);
     const p = plan?.stores.find((entry) => entry.storeId === store.id);
+    const par = parFor(sources, store.id);
     return {
       store,
       wasteTotal: w?.wasteTotal ?? null,
@@ -941,11 +1042,15 @@ function buildProduction(sources: StorePerformanceSources, context: WindowContex
       skuCount: p?.skuCount ?? null,
       onHandUnits: p?.onHandUnits ?? null,
       avgWeeklySalesUnits: p?.avgWeeklySalesUnits ?? null,
-      parValue: p?.parValue ?? null,
-      parPendingReason: p?.parPendingReason ?? null,
+      parUnits: par.parUnits,
+      parValue: par.parValue,
+      parGap: par.gap,
+      parPendingReason: par.gap?.reason ?? null,
     };
   });
   const sum = (pick: (row: ProductionRow) => number | null) => sumAll(rows.map(pick));
+  const totalParValue = sum((row) => row.parValue);
+  const totalParGap = totalParValue === null ? (rows.find((row) => row.parGap === PAR_GAP.missing_cost)?.parGap ?? rows.find((row) => row.parGap)?.parGap ?? null) : null;
   const totals: ProductionRow | null = rows.length
     ? {
         store: { id: "total", number: "", name: rows.length === 1 ? rows[0].store.name : `${rows.length} stores`, district: null },
@@ -963,14 +1068,18 @@ function buildProduction(sources: StorePerformanceSources, context: WindowContex
         skuCount: null,
         onHandUnits: sum((row) => row.onHandUnits),
         avgWeeklySalesUnits: sum((row) => row.avgWeeklySalesUnits),
-        parValue: sum((row) => row.parValue),
-        parPendingReason: null,
+        parUnits: sum((row) => row.parUnits),
+        parValue: totalParValue,
+        parGap: totalParGap,
+        parPendingReason: totalParGap?.reason ?? null,
       }
     : null;
-  const parPendingReason = rows.find((row) => row.parPendingReason)?.parPendingReason ?? null;
+  const parPendingReason = totals?.parGap?.reason ?? null;
   const through = isWeek ? fmtRange(context.dates?.start, context.dates?.end) : waste ? fmtRange(waste.periodStart, waste.asOf) : null;
   // Only a missing figure carries the reason: a week's waste has no last year to compare with.
   const weekReason = (value: number | null) => (isWeek && value === null ? { pendingReason: PENDING_REASON.week_waste } : {});
+  const parUnitsText = totals?.parUnits !== null && totals?.parUnits !== undefined ? `Par ${totals.parUnits.toLocaleString("en-US")} units` : null;
+  const onHandText = totals?.onHandUnits !== null && totals?.onHandUnits !== undefined ? `on hand ${totals.onHandUnits.toLocaleString("en-US")}` : null;
   const cards: HeadlineCard[] = totals
     ? [
         { id: "waste", label: "Waste", value: fmtMoney(totals.wasteTotal, true), helper: `Total waste $, ${through ?? "period to date"}.`, ...weekReason(totals.wasteTotal) },
@@ -980,12 +1089,27 @@ function buildProduction(sources: StorePerformanceSources, context: WindowContex
           id: "par",
           label: "Par value",
           value: fmtMoney(totals.parValue),
-          helper: plan ? `Par week starting ${fmtDate(plan.asOf)}.` : "From the BCS Production file.",
-          pendingReason: totals.parValue === null ? PENDING_REASON.par : undefined,
+          helper: [
+            [parUnitsText, onHandText].filter(Boolean).join(", "),
+            form ? `Display form of ${fmtDate(form.asOf)} × MarketMan cost.` : "Display form × MarketMan cost.",
+          ]
+            .filter(Boolean)
+            .join(". "),
+          ...(totals.parGap ? { pendingReason: totals.parGap.reason, pendingLabel: totals.parGap.label } : {}),
         },
       ]
     : [];
-  return { cards, rows, totals, parPendingReason, wasteThrough: isWeek ? (context.dates?.end ?? null) : (waste?.asOf ?? null), parWeekStarting: plan?.asOf ?? null };
+  const parItems = stores.length === 1 ? parItemRows(sources, stores[0].id) : [];
+  return {
+    cards,
+    rows,
+    totals,
+    parPendingReason,
+    wasteThrough: isWeek ? (context.dates?.end ?? null) : (waste?.asOf ?? null),
+    parWeekStarting: plan?.asOf ?? null,
+    parItems,
+    parFormDate: form?.asOf ?? null,
+  };
 }
 
 /* --------------------------------------------------------- interpretation --- */

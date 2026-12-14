@@ -173,4 +173,34 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
       }
     },
   },
+  {
+    id: "dec14-store-performance-par-value",
+    title: "\"what's our par value?\" (Omaha Dodge's manager): par units and par value (display form × MarketMan cost) reach the model next to on hand, an item with no par as \"No par\"",
+    report:
+      "Pau, 14 Dec 2026: \"On the Production & Waste tab, fill \\\"Par value\\\" from it: per store, par quantity per item × that item's cost, summed, and show it next to On hand. Items with no par in the form show \\\"No par\\\", not an estimate.\"",
+    status: "fixed",
+    async run(t) {
+      vi.setSystemTime(new Date("2026-12-14T16:00:00Z"));
+      t.directory([...LOOP_STAFF]);
+      t.as("location_manager", WEST_DODGE);
+      scriptedReport();
+      try {
+        const model = loopStandIn((view: LoopView) =>
+          lastResult(view, "read_store_performance") ? { text: "Here is your par." } : { tool: "read_store_performance", input: { tab: "production" } },
+        );
+        t.loopModel!(model);
+        await t.thread().say("what's our par value?");
+        expect(model.views[0]?.system, "the prompt names par").toMatch(/par/i);
+        const output = outputOf(model);
+        expect(output.view).toBe("Production & Waste");
+        expect(String(output.par_source)).toContain("May 12, 2026");
+        const store = (output.by_store as Record<string, string>[])[0];
+        expect(store, "10 × $2 + 4 × $3 + 2 × $5").toMatchObject({ on_hand_units: "15", par_units: "16", par_value: "$42" });
+        expect(JSON.stringify(output.par_by_item), "an item the form has no par for").toMatch(/"sku":"SKU-E"[^}]*"par_units":"No par: /);
+        expect(JSON.stringify(output), "another store's figures reached a manager who cannot see it").not.toContain("Bellevue");
+      } finally {
+        __setDataToolDepsForTests(null);
+      }
+    },
+  },
 ];
