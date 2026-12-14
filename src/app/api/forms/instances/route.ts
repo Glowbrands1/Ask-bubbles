@@ -61,7 +61,7 @@ import { applyLoopFollowUpDefault, followUpDefaultFailed } from "@/lib/forms/fol
 import { EXIT_DETAIL_FIELDS, EXIT_NOTICE_GROUP, EXIT_OPTION, EXIT_TEMPLATE_KEY, EXIT_TYPE_GROUP } from "@/lib/forms/exit-library";
 import { employmentChangeKind } from "@/lib/forms/employment-change";
 import { exitReasonOnly } from "@/lib/forms/exit-reason-only";
-import { terminationStatedTicksEnabled } from "@/lib/config/chat-quality-flags";
+import { followUpAnswerKeepsCreateEnabled, terminationStatedTicksEnabled } from "@/lib/config/chat-quality-flags";
 
 /** The resignation types a loop exit card may carry (never the involuntary box). */
 const LOOP_EXIT_HOW = new Set<string>([EXIT_OPTION.immediateVoluntary, EXIT_OPTION.noticeNotFulfilled, EXIT_OPTION.noCallNoShow]);
@@ -196,6 +196,8 @@ export async function POST(request: Request) {
       source?: "manual" | "assistant";
       formDate?: string;
       payrollDeduct?: unknown;
+      /** FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the loop card's follow-up date, the one the manager gave in chat. */
+      followUpDate?: unknown;
       warningLevel?: unknown;
       /** The agent loop's card (AGENT_LOOP_ENABLED): its payroll amount is the card's own (`card-payroll-amount.ts`). */
       payrollDeductAmount?: unknown;
@@ -867,6 +869,7 @@ export async function POST(request: Request) {
             ? parseHistory(body.conversation).filter((turn) => turn.role === "user").map((turn) => String(turn.content)).join("\n")
             : "",
           actorId: actor.id,
+          onCard: followUpAnswerKeepsCreateEnabled() && isIsoCalendarDate(body.followUpDate) ? body.followUpDate : null,
         }).catch((error: unknown) => followUpDefaultFailed("create", error))
       : null;
 

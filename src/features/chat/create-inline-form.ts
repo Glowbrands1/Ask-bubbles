@@ -252,6 +252,8 @@ export async function createInlineForm({
        */
       ...(proposal.fromAgentLoop && proposal.payrollDeductAmount ? { payrollDeductAmount: proposal.payrollDeductAmount } : {}),
       ...(proposal.fromAgentLoop ? { fromAgentLoop: true } : {}),
+      /* FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date the manager gave in chat; the route saves it only with the flag on. */
+      ...(proposal.fromAgentLoop && proposal.followUpDate ? { followUpDate: proposal.followUpDate } : {}),
       /* The loop's exit card: how the person left and the manager's words for it (port from the sibling app: a real manager's exit form, 20 Nov 2026). */
       ...(proposal.fromAgentLoop && proposal.exitHow && proposal.exitHowQuote ? { exitHow: proposal.exitHow, exitHowQuote: proposal.exitHowQuote } : {}),
       /* The loop's transfer card: the new store, in the manager's words with their quote (U54, 22 Nov 2026); checked again by the route. */
