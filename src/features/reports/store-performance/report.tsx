@@ -1,0 +1,664 @@
+import Link from "next/link";
+
+import { Notice } from "@/components/ui/feedback";
+import { ScrollTable } from "@/components/ui/layout";
+import { ChartFrame } from "@/features/reports/chart-kit";
+import { ReportFrame } from "@/features/reports/report-frame";
+import type { ReportRoute } from "@/features/reports/reports-routes";
+import {
+  change,
+  fmtChange,
+  fmtCount,
+  fmtDate,
+  fmtDay,
+  fmtHours,
+  fmtMoney,
+  fmtPct,
+  fmtRange,
+} from "@/lib/reporting/store-performance/format";
+import { WINDOW_LABEL, type WindowKey } from "@/lib/reporting/store-performance/types";
+import {
+  PENDING_REASON,
+  TAB_LABEL,
+  type DayRow,
+  type HeadlineCard,
+  type LaborRow,
+  type ProductionRow,
+  type SalesRow,
+  type StorePerformanceTab,
+  type StorePerformanceView,
+  type ViewStore,
+} from "@/lib/reporting/store-performance/view";
+import { cn } from "@/lib/utils/cn";
+
+import { StorePerformanceImportPanel } from "./import-panel";
+import { OrPending, Pending } from "./pending";
+import { SalesByStoreChart } from "./sales-chart";
+
+/**
+ * ============================================================================
+ * STORE PERFORMANCE — THE PAGE (Pau, 14 Dec 2026)
+ * ============================================================================
+ *
+ * Laid out like Ask Sunny's Reports & Analytics > Salon Performance, in Bubbles
+ * teal: the band, view tabs, one row of filter chips, "What this period
+ * shows", the headline cards, the chart, the strongest and weakest stores, and
+ * the detail tables. Everything is rendered from `StorePerformanceView`
+ * (`src/lib/reporting/store-performance/view.ts`), the same object the AI's
+ * reader returns, so the page and the chat say the same thing.
+ *
+ * FILTERS ARE LINKS. Tab, window, district, store and report date live in the
+ * URL: a pasted link reproduces the view, and Back undoes one change.
+ *
+ * A missing figure is a Pending pill with its reason, never a zero.
+ */
+
+type Params = Record<string, string | undefined>;
+
+export function StorePerformanceReport({
+  report,
+  view,
+  params,
+  basePath,
+  scopeNotice,
+  canImport,
+}: {
+  report: ReportRoute;
+  view: StorePerformanceView;
+  params: Params;
+  basePath: string;
+  scopeNotice: string | null;
+  canImport: boolean;
+}) {
+  const href = (change: Params) => {
+    const next = new URLSearchParams();
+    for (const [key, value] of Object.entries({ ...params, ...change })) if (value) next.set(key, value);
+    const query = next.toString();
+    return query ? `${basePath}?${query}` : basePath;
+  };
+  const { tab } = view.filters;
+
+  return (
+    <ReportFrame
+      report={report}
+      provenance={<Provenance view={view} />}
+      filters={
+        <div className="flex w-full min-w-0 flex-col gap-3">
+          <ViewTabs active={tab} href={href} />
+          {view.hasData && view.storeChoices.length > 0 ? <Filters view={view} href={href} /> : null}
+        </div>
+      }
+    >
+      {scopeNotice ? <Notice>{scopeNotice}</Notice> : null}
+
+      {view.hasData && view.storeChoices.length === 0 ? (
+        <Notice tone="attention" title="None of this report's stores are on your assignment">
+          Store Performance covers seven stores (0066 Kearney, 0067 Bellevue, 0219 Lee&apos;s Summit, 0225 Sioux Falls, 0236 Grand
+          Island, 0264 Omaha Dodge, 0309 Sioux Falls Dawley Farms). Figures are shown only for the stores you are assigned to.
+        </Notice>
+      ) : !view.hasData ? (
+        <Notice tone="attention" title="No report files are imported yet">
+          This report reads Buff City Soap&apos;s own files: the BCS Daily Summary, Consolidated, Labor Review, Production and
+          Production &amp; Waste Events workbooks, and the Woven scheduled-hours CSV.{" "}
+          {canImport ? "Import them below." : "An administrator imports them on this page."} Nothing on this page is sample data.
+        </Notice>
+      ) : (
+        <>
+          <Summary view={view} />
+          {tab === "sales" ? <SalesTab view={view} /> : null}
+          {tab === "labor" ? <LaborTab view={view} /> : null}
+          {tab === "production" ? <ProductionTab view={view} /> : null}
+          <Sources view={view} />
+        </>
+      )}
+
+      {canImport ? <StorePerformanceImportPanel /> : null}
+    </ReportFrame>
+  );
+}
+
+/* ------------------------------------------------------------- chrome --- */
+
+function Provenance({ view }: { view: StorePerformanceView }) {
+  if (!view.asOf) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 sm:self-end">
+      {view.periodLabel ? <BandChip>{view.periodLabel}</BandChip> : null}
+      <BandChip>Through {fmtDate(view.asOf)}</BandChip>
+      <BandChip>
+        {view.stores.length} of {view.storeChoices.length} stores
+      </BandChip>
+    </div>
+  );
+}
+
+function BandChip({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="rounded-full bg-surface/85 px-2.5 py-1 text-[11px] font-bold text-foreground tabular-nums">{children}</span>
+  );
+}
+
+function ViewTabs({ active, href }: { active: StorePerformanceTab; href: (change: Params) => string }) {
+  return (
+    <nav aria-label="Report views" className="-mx-5 -mt-3.5 flex items-center gap-1 overflow-x-auto border-b border-border px-4 sm:-mx-6 sm:px-5">
+      {(Object.keys(TAB_LABEL) as StorePerformanceTab[]).map((tab) => (
+        <Link
+          key={tab}
+          href={href({ tab: tab === "sales" ? undefined : tab })}
+          scroll={false}
+          aria-current={tab === active ? "page" : undefined}
+          className={cn(
+            "-mb-px shrink-0 border-b-[3px] px-3.5 py-3 text-[10.5px] font-black tracking-[0.1em] whitespace-nowrap uppercase transition-colors",
+            tab === active ? "border-brand-accent text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {TAB_LABEL[tab]}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function Chip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      aria-current={active ? "true" : undefined}
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-full border px-3 py-1.5 text-[12px] font-semibold whitespace-nowrap transition-colors",
+        active
+          ? "border-primary bg-primary-soft text-primary-soft-foreground"
+          : "border-border bg-surface text-muted-foreground hover:bg-hover-surface hover:text-foreground",
+      )}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function ChipGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <span className="eyebrow mr-0.5 shrink-0">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function Filters({ view, href }: { view: StorePerformanceView; href: (change: Params) => string }) {
+  const { filters } = view;
+  return (
+    <div className="flex min-w-0 flex-col gap-2.5">
+      {view.reportDates.length > 1 ? (
+        <ChipGroup label="Report date">
+          {view.reportDates.slice(0, 8).map((date, index) => (
+            <Chip key={date} href={href({ date: index === 0 ? undefined : date })} active={date === view.asOf}>
+              {fmtDate(date)}
+            </Chip>
+          ))}
+        </ChipGroup>
+      ) : null}
+      {filters.tab !== "production" && view.windowsAvailable.length > 0 ? (
+        <ChipGroup label="Window">
+          {view.windowsAvailable.map((key: WindowKey) => (
+            <Chip key={key} href={href({ window: key === "ptd" ? undefined : key })} active={key === filters.window}>
+              {WINDOW_LABEL[key]}
+            </Chip>
+          ))}
+        </ChipGroup>
+      ) : null}
+      {view.districts.length > 1 ? (
+        <ChipGroup label="District">
+          <Chip href={href({ district: undefined, store: undefined })} active={!filters.district}>
+            All districts
+          </Chip>
+          {view.districts.map((district) => (
+            <Chip key={district} href={href({ district, store: undefined })} active={filters.district === district}>
+              {district}
+            </Chip>
+          ))}
+        </ChipGroup>
+      ) : null}
+      {view.storeChoices.length > 1 ? (
+        <ChipGroup label="Store">
+          <Chip href={href({ store: undefined })} active={!filters.storeId}>
+            All stores
+          </Chip>
+          {view.storeChoices
+            .filter((store) => !filters.district || store.district === filters.district)
+            .map((store) => (
+              <Chip key={store.id} href={href({ store: store.number })} active={filters.storeId === store.id}>
+                {store.number} {store.name}
+              </Chip>
+            ))}
+        </ChipGroup>
+      ) : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ summary --- */
+
+function Summary({ view }: { view: StorePerformanceView }) {
+  const { headline, points } = view.summary;
+  if (!headline && points.length === 0) return null;
+  return (
+    <section className="rounded-[var(--radius-lg)] border border-primary/25 bg-primary-soft/60 p-5">
+      <h2 className="eyebrow text-primary-soft-foreground">What this period shows</h2>
+      {headline ? <p className="mt-2 text-[15px] leading-snug font-semibold text-foreground">{headline}</p> : null}
+      {points.length > 0 ? (
+        <ul className="mt-2.5 space-y-1.5">
+          {points.map((point) => (
+            <li key={point} className="flex gap-2 text-[13.5px] leading-snug text-muted-foreground">
+              <span aria-hidden className="select-none">
+                •
+              </span>
+              <span>{point}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+function Cards({ cards }: { cards: readonly HeadlineCard[] }) {
+  if (cards.length === 0) return null;
+  return (
+    <div className={cn("stat-grid grid-cols-1 sm:grid-cols-2", cards.length >= 5 ? "xl:grid-cols-5" : "xl:grid-cols-4")}>
+      {cards.map((card) => {
+        const behind = card.change !== undefined && card.change !== null && card.change < 0;
+        return (
+          <div key={card.id}>
+            <p className="eyebrow">{card.label}</p>
+            <p className="display-figure mt-2 text-[26px] text-foreground">
+              {card.value ?? <Pending reason={card.pendingReason} className="align-middle text-[11px]" />}
+            </p>
+            {card.changeLabel ? (
+              <p className={cn("mt-1.5 text-[11px] font-bold tabular-nums", behind ? "text-measure-flagged-foreground" : "text-primary")}>
+                {card.changeLabel}
+              </p>
+            ) : card.value !== null && card.pendingReason ? (
+              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                vs last year <Pending reason={card.pendingReason} />
+              </p>
+            ) : null}
+            <p className="mt-2 text-[11px] leading-snug text-muted-foreground">{card.helper}</p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------- tables --- */
+
+interface Column<T> {
+  readonly key: string;
+  readonly label: string;
+  readonly hint?: string;
+  readonly align?: "left" | "right";
+  render(row: T): React.ReactNode;
+}
+
+function Table<T>({
+  rows,
+  columns,
+  rowKey,
+  footer,
+  minWidth = 760,
+  caption,
+}: {
+  rows: readonly T[];
+  columns: readonly Column<T>[];
+  rowKey: (row: T) => string;
+  footer?: T | null;
+  minWidth?: number;
+  caption: string;
+}) {
+  const cell = (column: Column<T>) => cn("px-3 py-2", column.align === "right" ? "text-right tabular-nums" : "text-left");
+  return (
+    <ScrollTable>
+      <table className="w-full border-collapse text-sm" style={{ minWidth }}>
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-b border-border">
+            {columns.map((column) => (
+              <th key={column.key} scope="col" className={cn(cell(column), "align-bottom")}>
+                <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{column.label}</span>
+                {column.hint ? <span className="mt-0.5 block text-[10px] font-normal text-muted-foreground">{column.hint}</span> : null}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={rowKey(row)} className="border-b border-border last:border-0">
+              {columns.map((column) => (
+                <td key={column.key} className={cell(column)}>
+                  {column.render(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        {footer ? (
+          <tfoot>
+            <tr className="border-t border-border-strong bg-surface-muted font-semibold">
+              {columns.map((column) => (
+                <td key={column.key} className={cell(column)}>
+                  {column.render(footer)}
+                </td>
+              ))}
+            </tr>
+          </tfoot>
+        ) : null}
+      </table>
+    </ScrollTable>
+  );
+}
+
+function Panel({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-[var(--radius-lg)] border border-border bg-surface px-5 pt-4.5 pb-4 shadow-soft">
+      <h3 className="display text-[16px] tracking-[0.014em] text-foreground">{title}</h3>
+      {description ? <p className="mt-1 mb-3 text-[11.5px] leading-snug text-muted-foreground">{description}</p> : <div className="mb-3" />}
+      {children}
+    </section>
+  );
+}
+
+function storeLabel(store: ViewStore) {
+  return store.id === "total" ? (
+    <span className="whitespace-nowrap">Total · {store.name}</span>
+  ) : (
+    <span className="whitespace-nowrap">
+      <span className="font-semibold text-foreground">{store.name}</span>{" "}
+      <span className="text-[11px] text-muted-foreground tabular-nums">{store.number}</span>
+    </span>
+  );
+}
+
+function Delta({ value, reason }: { value: number | null; reason?: string }) {
+  if (value === null) return <Pending reason={reason} />;
+  return <span className={cn("font-semibold", value < 0 ? "text-measure-flagged-foreground" : "text-primary")}>{fmtChange(value)}</span>;
+}
+
+/* --------------------------------------------------------------- sales --- */
+
+function SalesTab({ view }: { view: StorePerformanceView }) {
+  const { sales } = view;
+  const ly = PENDING_REASON.ly;
+  const columns: Column<SalesRow>[] = [
+    { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
+    { key: "in-store", label: "In-store net", align: "right", render: (row) => <OrPending value={fmtMoney(row.inStoreNet)} /> },
+    { key: "ly", label: "Last year", hint: "Same fiscal days", align: "right", render: (row) => <OrPending value={fmtMoney(row.lyNet)} reason={ly} /> },
+    { key: "vs-ly", label: "vs LY", align: "right", render: (row) => <Delta value={row.vsLy} reason={ly} /> },
+    { key: "sfs", label: "SFS", align: "right", render: (row) => <OrPending value={fmtMoney(row.sfsNet)} reason="No ship-from-store feed for this window." /> },
+    { key: "bopis", label: "BOPIS", align: "right", render: (row) => <OrPending value={fmtMoney(row.bopisNet)} reason="No BOPIS feed for this window." /> },
+    { key: "total", label: "Total net", align: "right", render: (row) => <OrPending value={fmtMoney(row.totalNet)} /> },
+    { key: "tx", label: "Transactions", align: "right", render: (row) => <OrPending value={fmtCount(row.transactions)} /> },
+    { key: "tx-ly", label: "Tx vs LY", align: "right", render: (row) => <Delta value={row.transactionsVsLy} reason={ly} /> },
+    { key: "aov", label: "Avg ticket", align: "right", render: (row) => <OrPending value={fmtMoney(row.avgTicket, true)} /> },
+    { key: "aov-ly", label: "Ticket vs LY", align: "right", render: (row) => <Delta value={row.avgTicketVsLy} reason={ly} /> },
+    { key: "labor", label: "Labor %", align: "right", render: (row) => <OrPending value={fmtPct(row.laborPct)} /> },
+    ...(view.filters.window === "ptd"
+      ? [{ key: "rank", label: "KPI rank", align: "right" as const, render: (row: SalesRow) => (row.store.id === "total" ? null : <OrPending value={fmtCount(row.kpiRank)} />) }]
+      : []),
+  ];
+  const span = view.windowDates ? fmtRange(view.windowDates.start, view.windowDates.end) : null;
+  const showLastYear = sales.rows.some((row) => row.lyNet !== null);
+
+  return (
+    <>
+      <Cards cards={sales.cards} />
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <ChartFrame
+          title="Sales by store"
+          description={`In-store net sales, ${view.windowLabel.toLowerCase()}${span ? ` (${span})` : ""}, against the same fiscal days last year.`}
+          height={Math.max(220, sales.rows.length * 46 + 40)}
+        >
+          <SalesByStoreChart
+            showLastYear={showLastYear}
+            rows={sales.rows.map((row) => ({ name: `${row.store.name}`, thisYear: row.inStoreNet, lastYear: row.lyNet }))}
+          />
+        </ChartFrame>
+        <Movers view={view} />
+      </div>
+      <Panel title="Store detail" description={`${view.windowLabel}${span ? `, ${span}` : ""}. From the BCS Daily Summary.`}>
+        <Table caption="Sales by store" rows={sales.rows} columns={columns} rowKey={(row) => row.store.id} footer={sales.rows.length > 1 ? sales.totals : null} minWidth={1120} />
+      </Panel>
+      {sales.periods.length > 0 ? <PeriodTable view={view} /> : null}
+    </>
+  );
+}
+
+function Movers({ view }: { view: StorePerformanceView }) {
+  const { strongest, weakest } = view.sales;
+  const list = (title: string, movers: typeof strongest, tone: "up" | "down") => (
+    <div>
+      <p className="eyebrow">{title}</p>
+      <ol className="mt-2 space-y-2">
+        {movers.map((mover) => (
+          <li key={mover.store.id} className="flex items-baseline justify-between gap-3 border-b border-border-hairline pb-2 last:border-0">
+            <span className="min-w-0 text-[13.5px]">
+              <span className="font-semibold text-foreground">{mover.store.name}</span>{" "}
+              <span className="text-[11px] text-muted-foreground">{mover.store.number}</span>
+              <span className="block text-[11.5px] text-muted-foreground">
+                {fmtMoney(mover.inStoreNet)} vs {fmtMoney(mover.lyNet)}
+              </span>
+            </span>
+            <span className={cn("display-figure text-[18px]", tone === "down" && mover.vsLy < 0 ? "text-measure-flagged-foreground" : "text-primary")}>
+              {fmtChange(mover.vsLy)}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+  return (
+    <section className="rounded-[var(--radius-lg)] border border-border bg-surface px-5 pt-4.5 pb-5 shadow-raised">
+      <h3 className="display text-[16px] tracking-[0.014em] text-foreground">Strongest and weakest stores</h3>
+      <p className="mt-1 mb-4 text-[11.5px] leading-snug text-muted-foreground">In-store net sales against the same days last year.</p>
+      {strongest.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {view.stores.length < 2 ? "Choose more than one store to compare." : "Last year's figures for this window are pending, so stores are not ranked."}
+        </p>
+      ) : (
+        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1">
+          {list("Strongest", strongest, "up")}
+          {list("Weakest", weakest, "down")}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PeriodTable({ view }: { view: StorePerformanceView }) {
+  const { periods } = view.sales;
+  const rows = view.stores;
+  const columns: Column<ViewStore>[] = [
+    { key: "store", label: "Store", render: (store) => storeLabel(store) },
+    ...periods.map((period) => ({
+      key: period.label,
+      label: period.label,
+      hint: period.end ? `to ${fmtDate(period.end, false)}` : undefined,
+      align: "right" as const,
+      render: (store: ViewStore) =>
+        store.id === "total" ? (
+          <OrPending value={fmtMoney(sumOrNull(rows.map((row) => period.byStore[row.id] ?? null)))} />
+        ) : (
+          <OrPending value={fmtMoney(period.byStore[store.id] ?? null)} />
+        ),
+    })),
+  ];
+  return (
+    <Panel title="In-store net sales by period" description="This fiscal year, from the Consolidated pack's Rev By Day tab. The current period is to date.">
+      <Table
+        caption="In-store net sales by fiscal period"
+        rows={rows}
+        columns={columns}
+        rowKey={(store) => store.id}
+        footer={rows.length > 1 ? { id: "total", number: "", name: `${rows.length} stores`, district: null } : null}
+        minWidth={1100}
+      />
+    </Panel>
+  );
+}
+
+function sumOrNull(values: readonly (number | null)[]): number | null {
+  if (values.length === 0 || values.some((value) => value === null)) return null;
+  return values.reduce<number>((total, value) => total + (value ?? 0), 0);
+}
+
+/* --------------------------------------------------------------- labor --- */
+
+function LaborTab({ view }: { view: StorePerformanceView }) {
+  const { labor } = view;
+  const span = view.windowDates ? fmtRange(view.windowDates.start, view.windowDates.end) : null;
+  const lySpan = view.windowDates ? fmtRange(view.windowDates.lyStart, view.windowDates.lyEnd) : null;
+  const scheduleReason = view.filters.window === "day" ? PENDING_REASON.schedule_missing : PENDING_REASON.labor_review_missing;
+  const columns: Column<LaborRow>[] = [
+    { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
+    { key: "sales", label: "In-store net", align: "right", render: (row) => <OrPending value={fmtMoney(row.inStoreNet)} /> },
+    { key: "sched", label: "Scheduled", hint: labor.scheduledSource, align: "right", render: (row) => <OrPending value={fmtHours(row.scheduledHours)} reason={scheduleReason} /> },
+    { key: "sched-ly", label: "Scheduled LY", hint: "Woven CSV", align: "right", render: (row) => <OrPending value={fmtHours(row.scheduledHoursLy)} reason={PENDING_REASON.schedule_missing} /> },
+    { key: "sched-vs", label: "vs LY", align: "right", render: (row) => <Delta value={row.scheduledVsLy} /> },
+    { key: "sph", label: "Sales / sched. hr", align: "right", render: (row) => <OrPending value={fmtMoney(row.salesPerScheduledHour, true)} /> },
+    { key: "sph-ly", label: "LY", align: "right", render: (row) => <OrPending value={fmtMoney(row.salesPerScheduledHourLy, true)} reason={PENDING_REASON.ly} /> },
+    { key: "sph-vs", label: "vs LY", align: "right", render: (row) => <Delta value={row.salesPerHourVsLy} /> },
+    { key: "revel", label: "Worked (Revel)", align: "right", render: (row) => <OrPending value={fmtHours(row.revelHours)} /> },
+    { key: "actual", label: "Actual (Woven)", align: "right", render: (row) => <OrPending value={fmtHours(row.wovenActualHours)} reason={PENDING_REASON.woven_actual} /> },
+    { key: "plan", label: "Labor Plan", align: "right", render: (row) => <OrPending value={fmtHours(row.laborPlan)} reason={PENDING_REASON.labor_plan} /> },
+    { key: "pct-plan", label: "Actual % of Plan", align: "right", render: (row) => <OrPending value={fmtPct(row.actualPctOfPlan)} reason={PENDING_REASON.labor_plan} /> },
+    { key: "cost", label: "Labor $", align: "right", render: (row) => <OrPending value={fmtMoney(row.laborCost)} /> },
+    { key: "cost-ly", label: "Labor $ LY", align: "right", render: (row) => <OrPending value={fmtMoney(row.laborCostLy)} reason={PENDING_REASON.ly} /> },
+  ];
+
+  return (
+    <>
+      <Cards cards={labor.cards} />
+      <Panel
+        title="Sales and scheduled hours by store"
+        description={`${view.windowLabel}${span ? `, ${span}` : ""}; last year ${lySpan ?? "pending"}. Scheduled hours: ${labor.scheduledSource}; last year's from the Woven CSV. Sales per scheduled hour uses in-store net sales.`}
+      >
+        <Table caption="Labor by store" rows={labor.rows} columns={columns} rowKey={(row) => row.store.id} footer={labor.rows.length > 1 ? labor.totals : null} minWidth={1400} />
+      </Panel>
+      {labor.weeks.length > 0 ? (
+        <Panel title="Scheduled hours by week" description="This period's weeks from the Labor Review; last year from the Woven CSV for the same fiscal days (364 days earlier).">
+          <Table
+            caption="Scheduled hours by week"
+            rows={labor.weeks}
+            rowKey={(week) => week.label}
+            minWidth={640}
+            columns={[
+              { key: "week", label: "Week", render: (week) => <span className="font-semibold text-foreground">{week.label}</span> },
+              { key: "dates", label: "Dates", render: (week) => fmtRange(week.start, week.end) ?? <Pending /> },
+              { key: "sched", label: "Scheduled", align: "right", render: (week) => <OrPending value={fmtHours(week.scheduledHours)} reason={PENDING_REASON.labor_review_missing} /> },
+              { key: "ly", label: "Scheduled LY", align: "right", render: (week) => <OrPending value={fmtHours(week.scheduledHoursLy)} reason={PENDING_REASON.schedule_missing} /> },
+              { key: "vs", label: "vs LY", align: "right", render: (week) => <Delta value={change(week.scheduledHours, week.scheduledHoursLy)} /> },
+              { key: "revel", label: "Worked (Revel)", align: "right", render: (week) => <OrPending value={fmtHours(week.revelHours)} /> },
+            ]}
+          />
+        </Panel>
+      ) : null}
+      {labor.days.length > 0 ? (
+        <Panel title="Day by day" description="Woven scheduled hours for each day and the same weekday last year, with Revel in-store net sales and hours worked.">
+          <DayTable days={labor.days} />
+        </Panel>
+      ) : null}
+      {labor.upcoming.length > 0 ? (
+        <Panel
+          title="Rest of the period"
+          description={`Woven's schedule from ${fmtDate(labor.upcoming[0].date, false)} to the end of the period (${fmtDate(labor.periodEnd)}). Days not published yet show as pending.`}
+        >
+          <DayTable days={labor.upcoming} upcoming />
+        </Panel>
+      ) : null}
+    </>
+  );
+}
+
+function DayTable({ days, upcoming = false }: { days: readonly DayRow[]; upcoming?: boolean }) {
+  const columns: Column<DayRow>[] = [
+    { key: "date", label: "Date", render: (day) => <span className="font-medium text-foreground">{fmtDay(day.date)}</span> },
+    ...(upcoming ? [] : [{ key: "sales", label: "In-store net", align: "right" as const, render: (day: DayRow) => <OrPending value={fmtMoney(day.netSales)} /> }]),
+    {
+      key: "sched",
+      label: "Scheduled",
+      align: "right",
+      render: (day) =>
+        day.scheduledHours !== null ? (
+          fmtHours(day.scheduledHours)
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            <Pending reason={PENDING_REASON.not_published} />
+            {day.unpublishedStores > 0 ? <span className="text-[11px] text-muted-foreground">{day.unpublishedStores} not published</span> : null}
+          </span>
+        ),
+    },
+    { key: "ly", label: "Scheduled LY", hint: "Same weekday", align: "right", render: (day) => <OrPending value={fmtHours(day.scheduledHoursLy)} reason={PENDING_REASON.schedule_missing} /> },
+    { key: "vs", label: "vs LY", align: "right", render: (day) => <Delta value={change(day.scheduledHours, day.scheduledHoursLy)} /> },
+    ...(upcoming
+      ? []
+      : [
+          { key: "revel", label: "Worked (Revel)", align: "right" as const, render: (day: DayRow) => <OrPending value={fmtHours(day.revelHours)} /> },
+          { key: "actual", label: "Actual (Woven)", align: "right" as const, render: (day: DayRow) => <OrPending value={fmtHours(day.wovenActualHours)} reason={PENDING_REASON.woven_actual} /> },
+        ]),
+  ];
+  return <Table caption={upcoming ? "Upcoming schedule" : "Day by day"} rows={days} columns={columns} rowKey={(day) => day.date} minWidth={upcoming ? 560 : 820} />;
+}
+
+/* ---------------------------------------------------------- production --- */
+
+function ProductionTab({ view }: { view: StorePerformanceView }) {
+  const { production } = view;
+  const columns: Column<ProductionRow>[] = [
+    { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
+    { key: "waste", label: "Waste $", align: "right", render: (row) => <OrPending value={fmtMoney(row.wasteTotal, true)} /> },
+    { key: "fg-qty", label: "Finished goods", hint: "Qty wasted", align: "right", render: (row) => <OrPending value={fmtCount(row.finishedGoodQty)} /> },
+    { key: "fg", label: "Finished goods $", align: "right", render: (row) => <OrPending value={fmtMoney(row.finishedGoodValue, true)} /> },
+    { key: "raw", label: "Raw material $", align: "right", render: (row) => <OrPending value={fmtMoney(row.rawMaterial, true)} /> },
+    { key: "pack", label: "Packaging $", align: "right", render: (row) => <OrPending value={fmtMoney(row.packaging, true)} /> },
+    { key: "events", label: "Production entries", align: "right", render: (row) => <OrPending value={fmtCount(row.productionEvents)} /> },
+    { key: "days", label: "Days entered", align: "right", render: (row) => (row.store.id === "total" ? null : <OrPending value={fmtCount(row.productionDays)} />) },
+    { key: "units", label: "Units produced", align: "right", render: (row) => <OrPending value={fmtCount(row.unitsProduced)} /> },
+    { key: "value", label: "Production value", align: "right", render: (row) => <OrPending value={fmtMoney(row.productionValue)} /> },
+    { key: "onhand", label: "On hand", hint: "Units", align: "right", render: (row) => <OrPending value={fmtCount(row.onHandUnits)} /> },
+    { key: "par", label: "Par value", align: "right", render: (row) => <OrPending value={fmtMoney(row.parValue)} reason={row.parPendingReason ?? PENDING_REASON.par} /> },
+  ];
+  return (
+    <>
+      <Cards cards={production.cards} />
+      <Panel
+        title="Production and waste by store"
+        description={`Waste and production entries for the period to date${production.wasteThrough ? ` through ${fmtDate(production.wasteThrough)}` : ""} (BCS Production & Waste Events); on hand and par for the week starting ${fmtDate(production.parWeekStarting) ?? "pending"} (BCS Production).`}
+      >
+        <Table caption="Production and waste by store" rows={production.rows} columns={columns} rowKey={(row) => row.store.id} footer={production.rows.length > 1 ? production.totals : null} minWidth={1300} />
+      </Panel>
+      {production.parPendingReason ? (
+        <Notice title="Par values are pending">The Production file says: {production.parPendingReason}.</Notice>
+      ) : null}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------- sources --- */
+
+function Sources({ view }: { view: StorePerformanceView }) {
+  if (view.sources.length === 0) return null;
+  return (
+    <details className="rounded-[var(--radius-lg)] border border-border bg-surface px-5 py-3.5">
+      <summary className="cursor-pointer text-[12.5px] font-semibold text-foreground">Where these figures come from</summary>
+      <ul className="mt-2.5 space-y-1">
+        {view.sources.map((source) => (
+          <li key={source.kind} className="text-[12px] leading-snug text-muted-foreground">
+            <span className="font-semibold text-foreground">{source.label}</span>: {source.fileName}
+            {source.asOf ? `, through ${fmtDate(source.asOf)}` : ""}; imported {fmtDate(source.importedAt.slice(0, 10))}.
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}

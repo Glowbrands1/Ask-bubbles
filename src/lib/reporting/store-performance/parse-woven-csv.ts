@@ -1,0 +1,114 @@
+import { ReportParseError } from "../errors";
+import { asDateIso, asNumber } from "../cells";
+
+import { resolveReportStore } from "./stores";
+import type { ScheduleDay, WovenSchedulePayload } from "./types";
+
+/**
+ * ============================================================================
+ * THE WOVEN SCHEDULED-HOURS CSV
+ * ============================================================================
+ *
+ * `store,date,scheduled hours,actual hours` — one row per store-day, from the
+ * P12 export or the multi-year history export (same layout). Columns are found
+ * by header, so their order may change.
+ *
+ * WHAT A NUMBER MEANS HERE (Pau, 14 Dec 2026):
+ *   - actual hours are blank in these exports, so actual is null: pending;
+ *   - "zeros after about 12/20 mean the schedule isn't published yet": the
+ *     TRAILING run of zero days at the end of each store's schedule is
+ *     `not_published` — pending, not zero hours. A zero day inside the
+ *     schedule (Thanksgiving, all stores closed) is a real zero and stays one.
+ */
+
+function splitCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    if (quoted) {
+      if (character === '"' && line[index + 1] === '"') {
+        current += '"';
+        index += 1;
+      } else if (character === '"') {
+        quoted = false;
+      } else {
+        current += character;
+      }
+    } else if (character === '"') {
+      quoted = true;
+    } else if (character === ",") {
+      cells.push(current);
+      current = "";
+    } else {
+      current += character;
+    }
+  }
+  cells.push(current);
+  return cells.map((cell) => cell.trim());
+}
+
+const header = (value: string) => value.toLowerCase().replace(/[_\s]+/g, " ").trim();
+
+export function looksLikeWovenCsv(firstLine: string): boolean {
+  const cells = splitCsvLine(firstLine).map(header);
+  return cells.includes("store") && cells.includes("date") && cells.includes("scheduled hours");
+}
+
+export function parseWovenScheduleCsv(source: string): WovenSchedulePayload {
+  const lines = source.replace(/^﻿/, "").split(/\r?\n/).filter((line) => line.trim().length > 0);
+  if (lines.length === 0) throw new ReportParseError("no_data_rows", "The Woven CSV is empty.");
+  const cells = splitCsvLine(lines[0]).map(header);
+  const storeColumn = cells.indexOf("store");
+  const dateColumn = cells.indexOf("date");
+  const scheduledColumn = cells.indexOf("scheduled hours");
+  const actualColumn = cells.indexOf("actual hours");
+  if (storeColumn < 0 || dateColumn < 0 || scheduledColumn < 0) {
+    throw new ReportParseError("template_drift", 'The Woven CSV needs "store", "date" and "scheduled hours" columns.');
+  }
+
+  const excluded = new Set<string>();
+  const byStore = new Map<string, Map<string, { scheduled: number | null; actual: number | null }>>();
+  for (const line of lines.slice(1)) {
+    const row = splitCsvLine(line);
+    const raw = row[storeColumn] ?? "";
+    const store = resolveReportStore(raw);
+    if (!store) {
+      if (raw) excluded.add(raw);
+      continue;
+    }
+    const day = asDateIso({ kind: "text", text: row[dateColumn] ?? "", number: null, date: null });
+    if (!day) continue;
+    const toNumber = (value: string | undefined) =>
+      value === undefined || value.trim() === "" ? null : asNumber({ kind: "text", text: value, number: null, date: null });
+    const days = byStore.get(store.id) ?? new Map();
+    days.set(day, { scheduled: toNumber(row[scheduledColumn]), actual: actualColumn >= 0 ? toNumber(row[actualColumn]) : null });
+    byStore.set(store.id, days);
+  }
+  if (byStore.size === 0) throw new ReportParseError("authorized_company_absent", "The Woven CSV has none of the seven report stores in it.");
+
+  const days: ScheduleDay[] = [];
+  for (const [storeId, entries] of byStore) {
+    const ordered = [...entries.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
+    // The trailing run of zero (or blank) days: not published yet.
+    let firstUnpublished = ordered.length;
+    while (firstUnpublished > 0) {
+      const value = ordered[firstUnpublished - 1][1].scheduled;
+      if (value !== null && value !== 0) break;
+      firstUnpublished -= 1;
+    }
+    ordered.forEach(([date, value], index) => {
+      const unpublished = index >= firstUnpublished;
+      days.push({
+        storeId,
+        date,
+        scheduledHours: unpublished ? null : value.scheduled,
+        actualHours: value.actual,
+        status: unpublished ? "not_published" : "scheduled",
+      });
+    });
+  }
+  const dates = days.map((day) => day.date).sort();
+  return { kind: "woven_schedule", firstDate: dates[0], lastDate: dates.at(-1)!, days, excluded: [...excluded].sort() };
+}

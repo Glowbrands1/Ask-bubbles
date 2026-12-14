@@ -1,0 +1,172 @@
+import { fmtChange, fmtCount, fmtDate, fmtHours, fmtMoney, fmtPct, fmtRange } from "./format";
+import { WINDOW_LABEL } from "./types";
+import { PENDING_REASON, type StorePerformanceView, type ViewStore } from "./view";
+
+/**
+ * ============================================================================
+ * STORE PERFORMANCE, AS THE AI READS IT (CLAUDE.md §5, Pau 14 Dec 2026)
+ * ============================================================================
+ *
+ * The page's own view (`buildStorePerformanceView`) turned into what the chat's
+ * `read_store_performance` tool hands the model: the same figures, already
+ * formatted as the page shows them, and every missing figure as
+ * `"pending: <why>"`, so the model can say a figure is pending and why rather
+ * than invent one. Pure: no reads, so the tests and the replay pack can feed
+ * it synthetic views.
+ */
+
+type Figure = string;
+
+const pending = (reason: string): Figure => `pending: ${reason}`;
+const or = (value: string | null, reason: string = "not in the imported files"): Figure => value ?? pending(reason);
+const delta = (value: number | null, reason = "a figure it needs is pending"): Figure => (value === null ? pending(reason) : (fmtChange(value) ?? pending(reason)));
+const storeName = (store: ViewStore) => (store.id === "total" ? `All ${store.name}` : `${store.name} (${store.number})`);
+
+export function storePerformanceForModel(view: StorePerformanceView): Record<string, unknown> {
+  if (!view.hasData) {
+    return {
+      figures: "none",
+      note: "No Store Performance files are imported yet (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events, Woven scheduled hours). Say so plainly and that an administrator imports them on Reports > Store Performance. Never give a figure.",
+    };
+  }
+  if (view.storeChoices.length === 0) {
+    return {
+      figures: "none",
+      note: "None of the report's seven stores are in this person's assignment, so nothing is shown to them. Say so in one line; never give a figure.",
+    };
+  }
+
+  const { filters } = view;
+  const window = view.windowDates
+    ? {
+        name: view.windowLabel,
+        dates: fmtRange(view.windowDates.start, view.windowDates.end),
+        last_year_dates: fmtRange(view.windowDates.lyStart, view.windowDates.lyEnd),
+      }
+    : { name: view.windowLabel, dates: pending("the window's dates are not in the imported files") };
+
+  const base = {
+    report: "Reports > Store Performance",
+    period: view.periodLabel ?? pending("not in the imported files"),
+    through: fmtDate(view.asOf),
+    window,
+    windows_available: view.windowsAvailable.map((key) => `${key} (${WINDOW_LABEL[key]})`),
+    stores: view.stores.map(storeName),
+    ...(filters.district ? { district: filters.district } : {}),
+    what_this_period_shows: [view.summary.headline, ...view.summary.points].filter(Boolean),
+    sources: view.sources.map((source) => `${source.label}: ${source.fileName}${source.asOf ? `, through ${fmtDate(source.asOf)}` : ""}`),
+  };
+
+  const cards = (list: StorePerformanceView["sales"]["cards"]) =>
+    list.map((card) => ({
+      [card.label]: card.value ?? pending(card.pendingReason ?? "not in the imported files"),
+      ...(card.changeLabel ? { change: card.changeLabel } : {}),
+    }));
+
+  if (filters.tab === "labor") {
+    const { labor } = view;
+    const scheduledReason = filters.window === "day" ? PENDING_REASON.schedule_missing : PENDING_REASON.labor_review_missing;
+    const row = (r: NonNullable<typeof labor.totals>) => ({
+      store: storeName(r.store),
+      in_store_net_sales: or(fmtMoney(r.inStoreNet)),
+      scheduled_hours: or(fmtHours(r.scheduledHours), scheduledReason),
+      scheduled_hours_last_year: or(fmtHours(r.scheduledHoursLy), PENDING_REASON.schedule_missing),
+      scheduled_hours_vs_last_year: delta(r.scheduledVsLy),
+      sales_per_scheduled_hour: or(fmtMoney(r.salesPerScheduledHour, true)),
+      sales_per_scheduled_hour_last_year: or(fmtMoney(r.salesPerScheduledHourLy, true), PENDING_REASON.ly),
+      sales_per_hour_vs_last_year: delta(r.salesPerHourVsLy),
+      hours_worked_revel: or(fmtHours(r.revelHours)),
+      actual_hours_woven: or(fmtHours(r.wovenActualHours), PENDING_REASON.woven_actual),
+      labor_plan: or(fmtHours(r.laborPlan), PENDING_REASON.labor_plan),
+      actual_pct_of_plan: or(fmtPct(r.actualPctOfPlan), PENDING_REASON.labor_plan),
+      labor_cost: or(fmtMoney(r.laborCost)),
+      labor_cost_last_year: or(fmtMoney(r.laborCostLy), PENDING_REASON.ly),
+      labor_pct_of_sales: or(fmtPct(r.laborPct)),
+    });
+    return {
+      ...base,
+      view: "Labor",
+      scheduled_hours_from: labor.scheduledSource,
+      headline: cards(labor.cards),
+      by_store: labor.rows.map(row),
+      ...(labor.totals && labor.rows.length > 1 ? { total: row(labor.totals) } : {}),
+      weeks: labor.weeks.map((week) => ({
+        week: week.label,
+        dates: fmtRange(week.start, week.end),
+        scheduled_hours: or(fmtHours(week.scheduledHours), PENDING_REASON.labor_review_missing),
+        scheduled_hours_last_year: or(fmtHours(week.scheduledHoursLy), PENDING_REASON.schedule_missing),
+        hours_worked_revel: or(fmtHours(week.revelHours)),
+      })),
+      upcoming_schedule: labor.upcoming.map((day) => ({
+        date: fmtDate(day.date),
+        scheduled_hours: day.scheduledHours === null ? pending(PENDING_REASON.not_published) : fmtHours(day.scheduledHours),
+        ...(day.unpublishedStores > 0 && day.scheduledHours !== null ? { stores_not_published: day.unpublishedStores } : {}),
+        scheduled_hours_last_year: or(fmtHours(day.scheduledHoursLy), PENDING_REASON.schedule_missing),
+      })),
+      note: NOTE,
+    };
+  }
+
+  if (filters.tab === "production") {
+    const { production } = view;
+    const row = (r: NonNullable<typeof production.totals>) => ({
+      store: storeName(r.store),
+      waste_total: or(fmtMoney(r.wasteTotal, true)),
+      finished_goods_wasted_qty: or(fmtCount(r.finishedGoodQty)),
+      finished_goods_wasted_value: or(fmtMoney(r.finishedGoodValue, true)),
+      raw_material_waste: or(fmtMoney(r.rawMaterial, true)),
+      packaging_waste: or(fmtMoney(r.packaging, true)),
+      production_entries: or(fmtCount(r.productionEvents)),
+      units_produced: or(fmtCount(r.unitsProduced)),
+      production_value: or(fmtMoney(r.productionValue)),
+      on_hand_units: or(fmtCount(r.onHandUnits)),
+      par_value: or(fmtMoney(r.parValue), r.parPendingReason ?? PENDING_REASON.par),
+    });
+    return {
+      ...base,
+      view: "Production & Waste",
+      window: { name: "Period to date", through: fmtDate(production.wasteThrough) },
+      headline: cards(production.cards),
+      by_store: production.rows.map(row),
+      ...(production.totals && production.rows.length > 1 ? { total: row(production.totals) } : {}),
+      note: NOTE,
+    };
+  }
+
+  const { sales } = view;
+  const row = (r: NonNullable<typeof sales.totals>) => ({
+    store: storeName(r.store),
+    in_store_net_sales: or(fmtMoney(r.inStoreNet)),
+    last_year: or(fmtMoney(r.lyNet), PENDING_REASON.ly),
+    vs_last_year: delta(r.vsLy, PENDING_REASON.ly),
+    total_net_sales: or(fmtMoney(r.totalNet)),
+    transactions: or(fmtCount(r.transactions)),
+    transactions_vs_last_year: delta(r.transactionsVsLy, PENDING_REASON.ly),
+    average_ticket: or(fmtMoney(r.avgTicket, true)),
+    average_ticket_vs_last_year: delta(r.avgTicketVsLy, PENDING_REASON.ly),
+    labor_pct_of_sales: or(fmtPct(r.laborPct)),
+    ...(r.kpiRank !== null ? { kpi_rank: r.kpiRank } : {}),
+  });
+  const mover = (m: (typeof sales.strongest)[number]) => `${storeName(m.store)}: ${fmtMoney(m.inStoreNet)} vs ${fmtMoney(m.lyNet)} last year (${fmtChange(m.vsLy)})`;
+  return {
+    ...base,
+    view: "Sales",
+    headline: cards(sales.cards),
+    strongest_stores: sales.strongest.length > 0 ? sales.strongest.map(mover) : pending("last year's figures are not in the files, so stores are not ranked"),
+    weakest_stores: sales.weakest.length > 0 ? sales.weakest.map(mover) : pending("last year's figures are not in the files, so stores are not ranked"),
+    by_store: sales.rows.map(row),
+    ...(sales.totals && sales.rows.length > 1 ? { total: row(sales.totals) } : {}),
+    ...(sales.periods.length > 0
+      ? {
+          in_store_net_sales_by_period: sales.periods.map((period) => ({
+            period: period.label,
+            by_store: Object.fromEntries(view.stores.map((store) => [storeName(store), or(fmtMoney(period.byStore[store.id] ?? null))])),
+          })),
+        }
+      : {}),
+    note: NOTE,
+  };
+}
+
+const NOTE =
+  "These are the figures on Reports > Store Performance for this person's stores, as the page shows them. Quote them as written. A value starting \"pending:\" is not available yet: say it is pending and why, never estimate it or fill it in. Other views: tab sales, labor or production; windows day, wtd, ptd, ytd.";

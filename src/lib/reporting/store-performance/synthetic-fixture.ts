@@ -1,0 +1,168 @@
+import type { ConsolidatedPayload, DailySummaryPayload, LaborReviewPayload, ScheduleDay, WindowFigures } from "./types";
+import type { StorePerformanceSources } from "./view";
+
+/**
+ * MADE-UP FIGURES FOR TESTS. This repository is public, so no real store's
+ * sales, hours or labor cost is ever written here: these round numbers are
+ * invented, only shaped like the real files. Used by the unit tests and the
+ * replay pack's Store Performance case.
+ *
+ * Three stores report: loc-264 (0264 Omaha Dodge), loc-67 (0067 Bellevue),
+ * loc-66 (0066 Kearney). Period to date is 2026-11-23 → 2026-12-12 against
+ * 2025-11-24 → 2025-12-13; the year to date has no last-year sales ("No 2025
+ * data"), so it must come back pending. Woven's schedule is published through
+ * 2026-12-20 and blank after.
+ */
+
+const figures = (inStore: number, ly: number | null, tx: number, labor: number): WindowFigures => ({
+  inStoreNet: inStore,
+  sfsNet: 100,
+  bopisNet: 50,
+  totalNet: inStore + 150,
+  lyNet: ly,
+  laborCost: labor,
+  laborCostLy: ly === null ? null : labor - 100,
+  laborPct: labor / (inStore + 150),
+  transactionsInStore: tx,
+  transactionsTotal: tx + 5,
+  transactionsLy: ly === null ? null : tx - 10,
+  itemsSold: tx * 3,
+  addOnSales: 200,
+  laundrySales: 300,
+});
+
+export const SYNTHETIC_STORES = {
+  dodge: "loc-264",
+  bellevue: "loc-67",
+  kearney: "loc-66",
+} as const;
+
+const dailySummary: DailySummaryPayload = {
+  kind: "daily_summary",
+  periodLabel: "P12-26",
+  asOf: "2026-12-12",
+  windows: {
+    day: { start: "2026-12-12", end: "2026-12-12", lyStart: "2025-12-13", lyEnd: "2025-12-13" },
+    wtd: { start: "2026-12-07", end: "2026-12-12", lyStart: "2025-12-08", lyEnd: "2025-12-13" },
+    ptd: { start: "2026-11-23", end: "2026-12-12", lyStart: "2025-11-24", lyEnd: "2025-12-13" },
+    ytd: { start: "2025-12-29", end: "2026-12-12", lyStart: null, lyEnd: null },
+  },
+  stores: [
+    {
+      storeId: SYNTHETIC_STORES.dodge,
+      sourceName: "NE Omaha Dodge",
+      district: "District A",
+      windows: {
+        day: figures(1_000, 900, 40, 200),
+        wtd: figures(6_000, 5_000, 240, 1_200),
+        ptd: figures(30_000, 25_000, 1_200, 6_000),
+        ytd: figures(400_000, null, 16_000, 80_000),
+      },
+    },
+    {
+      storeId: SYNTHETIC_STORES.bellevue,
+      sourceName: "NE Bellevue",
+      district: "District A",
+      windows: {
+        day: figures(800, 1_000, 30, 180),
+        wtd: figures(5_000, 6_000, 200, 1_100),
+        ptd: figures(20_000, 25_000, 900, 5_000),
+        ytd: figures(300_000, null, 12_000, 70_000),
+      },
+    },
+    {
+      storeId: SYNTHETIC_STORES.kearney,
+      sourceName: "NE Kearney",
+      district: "District B",
+      windows: {
+        day: figures(500, 500, 20, 120),
+        wtd: figures(3_000, 3_000, 120, 700),
+        ptd: figures(15_000, 15_000, 600, 3_500),
+        ytd: figures(200_000, null, 8_000, 50_000),
+      },
+    },
+  ],
+  priorPeriods: [],
+  excluded: [],
+};
+
+const laborReview: LaborReviewPayload = {
+  kind: "labor_review",
+  asOf: "2026-12-12",
+  windows: [
+    { scope: "week", label: "Week 1", start: "2026-11-23", end: "2026-11-29", stores: [] },
+    {
+      scope: "week",
+      label: "Week 3",
+      start: "2026-12-07",
+      end: "2026-12-12",
+      stores: [
+        { storeId: SYNTHETIC_STORES.dodge, district: "District A", scheduledHours: 120, revelHours: 118, laborPlan: null, actualPctOfPlan: null },
+        { storeId: SYNTHETIC_STORES.bellevue, district: "District A", scheduledHours: 100, revelHours: 97, laborPlan: null, actualPctOfPlan: null },
+        { storeId: SYNTHETIC_STORES.kearney, district: "District B", scheduledHours: 80, revelHours: 80, laborPlan: null, actualPctOfPlan: null },
+      ],
+    },
+    {
+      scope: "ptd",
+      label: "PTD",
+      start: "2026-11-23",
+      end: "2026-12-12",
+      stores: [
+        { storeId: SYNTHETIC_STORES.dodge, district: "District A", scheduledHours: 600, revelHours: 590, laborPlan: null, actualPctOfPlan: null },
+        { storeId: SYNTHETIC_STORES.bellevue, district: "District A", scheduledHours: 500, revelHours: 480, laborPlan: null, actualPctOfPlan: null },
+        { storeId: SYNTHETIC_STORES.kearney, district: "District B", scheduledHours: 300, revelHours: 300, laborPlan: null, actualPctOfPlan: null },
+      ],
+    },
+  ],
+  excluded: [],
+};
+
+function addDays(iso: string, days: number): string {
+  const date = new Date(`${iso}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** 30 h a day this period (published through 12/20, then not published), 25 h a day last year. */
+function schedule(): ScheduleDay[] {
+  const days: ScheduleDay[] = [];
+  for (const storeId of Object.values(SYNTHETIC_STORES)) {
+    for (let date = "2026-11-23"; date <= "2027-01-03"; date = addDays(date, 1)) {
+      const published = date <= "2026-12-20";
+      days.push({ storeId, date, scheduledHours: published ? 30 : null, actualHours: null, status: published ? "scheduled" : "not_published" });
+    }
+    for (let date = "2025-11-24"; date <= "2025-12-13"; date = addDays(date, 1)) {
+      days.push({ storeId, date, scheduledHours: 25, actualHours: null, status: "scheduled" });
+    }
+  }
+  return days;
+}
+
+const IMPORTED = "2026-12-14T15:00:00Z";
+
+/** Only the period's end (the rest of the period's schedule runs to it) and one earlier period's sales. */
+const consolidated: ConsolidatedPayload = {
+  kind: "consolidated",
+  asOf: "2026-12-12",
+  periodLabel: "P12-26",
+  periodStart: "2026-11-23",
+  periodEnd: "2027-01-03",
+  summary: null,
+  days: [],
+  periodSales: [{ label: "P11", end: "2026-11-22", byStore: { [SYNTHETIC_STORES.dodge]: 40_000, [SYNTHETIC_STORES.bellevue]: 35_000, [SYNTHETIC_STORES.kearney]: 20_000 } }],
+  kpiRanks: {},
+  excluded: [],
+};
+
+export function syntheticSources(): StorePerformanceSources {
+  return {
+    dailySummary: { payload: dailySummary, fileName: "synthetic-daily-summary.xlsx", importedAt: IMPORTED },
+    consolidated: { payload: consolidated, fileName: "synthetic-consolidated.xlsx", importedAt: IMPORTED },
+    laborReview: { payload: laborReview, fileName: "synthetic-labor-review.xlsx", importedAt: IMPORTED },
+    production: null,
+    productionWaste: null,
+    schedule: schedule(),
+    scheduleSource: { fileName: "synthetic-woven.csv", importedAt: IMPORTED, lastDate: "2027-01-03" },
+    reportDates: ["2026-12-12"],
+  };
+}
