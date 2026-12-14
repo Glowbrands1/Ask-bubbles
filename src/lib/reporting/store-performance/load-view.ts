@@ -8,7 +8,6 @@ import type { WindowKey } from "./types";
 import {
   buildStorePerformanceView,
   type StorePerformanceFilters,
-  type StorePerformanceSources,
   type StorePerformanceTab,
   type StorePerformanceView,
 } from "./view";
