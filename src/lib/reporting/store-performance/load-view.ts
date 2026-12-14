@@ -28,6 +28,8 @@ import {
 export interface StorePerformanceRequest {
   readonly tab?: string | null;
   readonly window?: string | null;
+  /** A fiscal week's Monday, "2026-11-30", for the week window; the latest complete week when absent. */
+  readonly week?: string | null;
   readonly district?: string | null;
   /** A store number ("0264", "264") or name; resolved against the seven stores. */
   readonly store?: string | null;
@@ -40,7 +42,7 @@ export type StorePerformanceLoad =
   | { readonly status: "not_set_up" | "failed"; readonly message: string };
 
 const TABS: readonly StorePerformanceTab[] = ["sales", "labor", "production"];
-const WINDOWS: readonly WindowKey[] = ["day", "wtd", "ptd", "ytd"];
+const WINDOWS: readonly WindowKey[] = ["day", "wtd", "ptd", "ytd", "week"];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Store ids the viewer may see, or `[]` for none. */
@@ -55,9 +57,11 @@ export function filtersFromRequest(request: StorePerformanceRequest): Partial<St
   const tab = TABS.find((key) => key === request.tab?.trim().toLowerCase());
   const window = WINDOWS.find((key) => key === request.window?.trim().toLowerCase());
   const store = request.store ? resolveReportStore(request.store) : null;
+  const week = request.week?.trim();
   return {
     ...(tab ? { tab } : {}),
     ...(window ? { window } : {}),
+    ...(week && ISO.test(week) ? { week } : {}),
     ...(request.district?.trim() ? { district: request.district.trim() } : {}),
     ...(store ? { storeId: store.id } : {}),
   };
@@ -67,7 +71,8 @@ export async function loadStorePerformanceView(scope: ReportingScope, request: S
   const storeIds = storeIdsInScope(scope);
   const date = request.date && ISO.test(request.date) ? request.date : null;
   try {
-    const sources = await loadStorePerformanceSources({ reportDate: date, storeIds });
+    const week = request.week && ISO.test(request.week.trim()) ? request.week.trim() : null;
+    const sources = await loadStorePerformanceSources({ reportDate: date, storeIds, week });
     return { status: "ok", view: buildStorePerformanceView(sources, filtersFromRequest(request), storeIds) };
   } catch (error) {
     if (error instanceof StorePerformanceStoreError) return { status: error.code, message: error.message };

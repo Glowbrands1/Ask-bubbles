@@ -65,7 +65,7 @@ export function StorePerformanceImportPanel() {
           <h2 className="text-sm font-semibold text-foreground">Import newer files</h2>
           <p className="mt-1 max-w-[70ch] text-[12.5px] leading-relaxed text-muted-foreground">
             BCS Daily Summary, Consolidated, Labor Review, Production and Production &amp; Waste Events workbooks (.xlsx), and the
-            Woven scheduled-hours CSV. Each file is recognised by its own tabs and headers; only the seven report stores are read.
+            Woven scheduled-hours and Labor Plan CSVs. Each file is recognised by its own tabs and headers; only the seven report stores are read.
           </p>
         </div>
         <label

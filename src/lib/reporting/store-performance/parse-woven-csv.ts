@@ -2,7 +2,8 @@ import { ReportParseError } from "../errors";
 import { asDateIso, asNumber } from "../cells";
 
 import { resolveReportStore } from "./stores";
-import type { ScheduleDay, WovenSchedulePayload } from "./types";
+import { addDays } from "./sheet-kit";
+import type { LaborPlanWeek, ScheduleDay, WovenLaborPlanPayload, WovenSchedulePayload } from "./types";
 
 /**
  * ============================================================================
@@ -111,4 +112,61 @@ export function parseWovenScheduleCsv(source: string): WovenSchedulePayload {
   }
   const dates = days.map((day) => day.date).sort();
   return { kind: "woven_schedule", firstDate: dates[0], lastDate: dates.at(-1)!, days, excluded: [...excluded].sort() };
+}
+
+/**
+ * ============================================================================
+ * THE WOVEN LABOR PLAN CSV (Pau, 14 Dec 2026)
+ * ============================================================================
+ *
+ * `store,week_start,week_end,planned_hours` — one row per store-week, Monday
+ * to Sunday: Woven's Labor Plan (budget hours). Columns are found by header.
+ *
+ * A blank `planned_hours` is a week with no plan in Woven: null, shown as "No
+ * plan in Woven", never zero or an estimate. A week that is not Monday to
+ * Sunday is refused, since the page adds plans up by whole fiscal weeks.
+ */
+export function looksLikeWovenLaborPlanCsv(firstLine: string): boolean {
+  const cells = splitCsvLine(firstLine).map(header);
+  return cells.includes("store") && cells.includes("week start") && cells.includes("planned hours");
+}
+
+const isMonday = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay() === 1;
+
+export function parseWovenLaborPlanCsv(source: string): WovenLaborPlanPayload {
+  const lines = source.replace(/^\uFEFF/, "").split(/\r?\n/).filter((line) => line.trim().length > 0);
+  if (lines.length === 0) throw new ReportParseError("no_data_rows", "The Woven Labor Plan CSV is empty.");
+  const cells = splitCsvLine(lines[0]).map(header);
+  const storeColumn = cells.indexOf("store");
+  const startColumn = cells.indexOf("week start");
+  const endColumn = cells.indexOf("week end");
+  const plannedColumn = cells.indexOf("planned hours");
+  if (storeColumn < 0 || startColumn < 0 || plannedColumn < 0) {
+    throw new ReportParseError("template_drift", 'The Woven Labor Plan CSV needs "store", "week_start" and "planned_hours" columns.');
+  }
+  const text = (value: string | undefined) => ({ kind: "text" as const, text: value ?? "", number: null, date: null });
+
+  const excluded = new Set<string>();
+  const byKey = new Map<string, LaborPlanWeek>();
+  for (const line of lines.slice(1)) {
+    const row = splitCsvLine(line);
+    const raw = row[storeColumn] ?? "";
+    const store = resolveReportStore(raw);
+    if (!store) {
+      if (raw) excluded.add(raw);
+      continue;
+    }
+    const weekStart = asDateIso(text(row[startColumn]));
+    if (!weekStart) continue;
+    const weekEnd = endColumn >= 0 ? asDateIso(text(row[endColumn])) : null;
+    if (!isMonday(weekStart) || (weekEnd !== null && weekEnd !== addDays(weekStart, 6))) {
+      throw new ReportParseError("template_drift", `The Woven Labor Plan CSV has a week that is not Monday to Sunday (${weekStart}).`);
+    }
+    const planned = row[plannedColumn];
+    const plannedHours = planned === undefined || planned.trim() === "" ? null : asNumber(text(planned));
+    byKey.set(`${store.id}|${weekStart}`, { storeId: store.id, weekStart, plannedHours });
+  }
+  if (byKey.size === 0) throw new ReportParseError("authorized_company_absent", "The Woven Labor Plan CSV has none of the seven report stores in it.");
+  const weeks = [...byKey.values()].sort((a, b) => (a.weekStart === b.weekStart ? (a.storeId < b.storeId ? -1 : 1) : a.weekStart < b.weekStart ? -1 : 1));
+  return { kind: "woven_labor_plan", firstWeek: weeks[0].weekStart, lastWeek: weeks.at(-1)!.weekStart, weeks, excluded: [...excluded].sort() };
 }

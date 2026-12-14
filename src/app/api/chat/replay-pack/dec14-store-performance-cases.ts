@@ -72,7 +72,7 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
   },
   {
     id: "dec14-store-performance-labor-pending",
-    title: "\"how many hours did we schedule this period compared to last year?\": scheduled hours and last year's reach the model, Labor Plan as pending",
+    title: "\"how many hours did we schedule this period compared to last year?\": scheduled hours, last year's and the Labor Plan reach the model",
     report: REPORT,
     status: "fixed",
     async run(t) {
@@ -91,11 +91,83 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
         const store = (output.by_store as Record<string, string>[])[0];
         expect(store.scheduled_hours, "the Labor Review's PTD hours").toBe("600.0 h");
         expect(store.scheduled_hours_last_year, "Woven's hours for the same days last year (20 days × 25 h)").toBe("500.0 h");
-        expect(store.labor_plan, "Labor Plan is not in the files: pending, never a number").toMatch(/^pending: /);
-        expect(store.actual_pct_of_plan).toMatch(/^pending: /);
+        // Labor Plan was pending here until Woven's Labor Plan CSV (Pau, 14 Dec 2026): now the plan of the period's two
+        // complete weeks (2 × 200 h), against Revel's hours worked in those weeks (7 days × 6 h, then the Labor Review's 215 h).
+        expect(store.labor_plan, "Woven's plan for the complete weeks Nov 23 – Dec 6").toBe("400.0 h");
+        expect(store.actual_pct_of_plan).toBe("64.3%");
         expect(store.actual_hours_woven, "Woven's actual hours are blank: pending").toMatch(/^pending: /);
         const upcoming = output.upcoming_schedule as { date: string; scheduled_hours: string }[];
         expect(upcoming.find((day) => day.date?.startsWith("Dec 21"))?.scheduled_hours, "an unpublished day is pending, not 0").toMatch(/^pending: /);
+      } finally {
+        __setDataToolDepsForTests(null);
+      }
+    },
+  },
+  {
+    id: "dec14-store-performance-week",
+    title: "\"how did we do last week, and the week before?\" (Omaha Dodge's manager): a complete fiscal week's figures reach the model, last year's sales as no data",
+    report:
+      "Pau, 14 Dec 2026: \"Replace it with a \\\"Week\\\" window plus a dropdown of full fiscal weeks, Monday to Sunday… Last-year comparison = the same fiscal week last year, or \\\"No data\\\" if we don't have it. No estimates: anything missing shows \\\"No data\\\".\"",
+    status: "fixed",
+    async run(t) {
+      vi.setSystemTime(new Date("2026-12-14T16:00:00Z"));
+      t.directory([...LOOP_STAFF]);
+      t.as("location_manager", WEST_DODGE);
+      const requests = scriptedReport();
+      try {
+        const model = loopStandIn((view: LoopView) => {
+          const asked = view.results.filter((result) => result.tool === "read_store_performance").length;
+          if (asked === 0) return { tool: "read_store_performance", input: { window: "week" } };
+          if (asked === 1) return { tool: "read_store_performance", input: { window: "week", week: "2026-11-23" } };
+          return { text: "Here are your last two weeks." };
+        });
+        t.loopModel!(model);
+        await t.thread().say("how did we do last week, and the week before?");
+        expect(model.views[0]?.system, "the prompt names the Week window").toContain("window week");
+        expect(requests.map((request) => request.week ?? null)).toEqual([null, "2026-11-23"]);
+        const results = model.views.flatMap((view) => view.results.filter((result) => result.tool === "read_store_performance"));
+        const last = results[0]?.output as Record<string, unknown> & { by_store: Record<string, string>[] };
+        const before = results.at(-1)?.output as Record<string, unknown> & { by_store: Record<string, string>[] };
+        expect(last.week, "the latest complete week").toBe("2026-11-30");
+        expect(JSON.stringify(last.window)).toContain("Nov 30 – Dec 6, 2026");
+        expect(JSON.stringify(last.window), "last year: the same fiscal week").toContain("Dec 1 – Dec 7, 2025");
+        expect(last.by_store[0].in_store_net_sales, "Revel's days of the week, added up").toBe("$7,000");
+        expect(last.by_store[0].last_year, "no day-by-day sales for last year: no data, never a number").toMatch(/^no data: /);
+        expect(before.by_store[0].in_store_net_sales).toBe("$7,000");
+        expect(JSON.stringify(last), "another store's figures reached a manager who cannot see it").not.toContain("Bellevue");
+      } finally {
+        __setDataToolDepsForTests(null);
+      }
+    },
+  },
+  {
+    id: "dec14-store-performance-labor-plan",
+    title: "\"what was our labor plan last week and how did we do against it?\" (Omaha Dodge's manager): Woven's plan for the week and Actual % of plan reach the model",
+    report:
+      "Pau, 14 Dec 2026: \"On the Labor tab, fill \\\"Labor Plan\\\" from it for the selected window (sum complete Mon–Sun weeks), and set \\\"Actual % of plan\\\" = Revel worked hours ÷ Labor Plan. Weeks with no plan in the file show \\\"No plan in Woven\\\", not an estimate.\"",
+    status: "fixed",
+    async run(t) {
+      vi.setSystemTime(new Date("2026-12-14T16:00:00Z"));
+      t.directory([...LOOP_STAFF]);
+      t.as("location_manager", WEST_DODGE);
+      scriptedReport();
+      try {
+        const model = loopStandIn((view: LoopView) =>
+          lastResult(view, "read_store_performance")
+            ? { text: "Here is last week against plan." }
+            : { tool: "read_store_performance", input: { tab: "labor", window: "week" } },
+        );
+        t.loopModel!(model);
+        await t.thread().say("what was our labor plan last week and how did we do against it?");
+        expect(model.views[0]?.system, "the prompt names the Labor Plan").toContain("Labor Plan");
+        const output = outputOf(model);
+        expect(output.view).toBe("Labor");
+        expect(String(output.labor_plan_weeks)).toContain("Nov 30 – Dec 6, 2026");
+        const store = (output.by_store as Record<string, string>[])[0];
+        expect(store.labor_plan, "Woven's plan for the week of Nov 30").toBe("200.0 h");
+        expect(store.hours_worked_revel_same_weeks_as_plan, "the Labor Review's Week 2").toBe("215.0 h");
+        expect(store.actual_pct_of_plan, "215 ÷ 200").toBe("107.5%");
+        expect(JSON.stringify(output), "another store's figures reached a manager who cannot see it").not.toContain("Bellevue");
       } finally {
         __setDataToolDepsForTests(null);
       }

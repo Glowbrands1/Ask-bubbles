@@ -26,7 +26,7 @@ export async function generateMetadata({
   return { title: REPORTS.find((report) => report.key === reportId)?.label ?? "Report" };
 }
 
-const FILTER_KEYS = ["tab", "window", "district", "store", "date"] as const;
+const FILTER_KEYS = ["tab", "window", "week", "district", "store", "date"] as const;
 
 function firstValues(raw: Record<string, string | string[] | undefined>): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
