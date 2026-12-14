@@ -109,6 +109,93 @@ describe("the view", () => {
   });
 });
 
+describe("the Week window (Pau, 14 Dec 2026: \"a Week window plus a dropdown of full fiscal weeks, Monday to Sunday … No estimates: anything missing shows No data\")", () => {
+  const { dodge, bellevue, kearney } = SYNTHETIC_STORES;
+  const FIXTURE_STORES = Object.values(SYNTHETIC_STORES);
+
+  it("the URL or the AI may ask for a week by its Monday, YYYY-MM-DD, nothing else", () => {
+    expect(filtersFromRequest({ window: "week", week: "2026-11-30" })).toEqual({ window: "week", week: "2026-11-30" });
+    expect(filtersFromRequest({ window: "week", week: "last week" })).toEqual({ window: "week" });
+    expect(filtersFromRequest({ window: "month" })).toEqual({});
+  });
+
+  it("offers this fiscal year's complete Monday–Sunday weeks, newest first, and defaults to the latest complete one", () => {
+    const view = buildStorePerformanceView(syntheticSources(), { window: "week" }, FIXTURE_STORES);
+    expect(view.windowsAvailable).toEqual(["day", "wtd", "ptd", "ytd", "week"]);
+    expect(view.weekChoices[0]).toEqual({ key: "2026-11-30", label: "Nov 30 – Dec 6, 2026" });
+    expect(view.weekChoices.at(-1)?.key, "the fiscal year's first week").toBe("2025-12-29");
+    expect(view.weekChoices).toHaveLength(49);
+    expect(view.weekChoices.map((choice) => choice.key), "the week of Dec 7 is not complete on Dec 12").not.toContain("2026-12-07");
+    expect(view.filters.week).toBe("2026-11-30");
+    expect(view.windowDates, "last year: the same fiscal week, 364 days earlier").toEqual({ start: "2026-11-30", end: "2026-12-06", lyStart: "2025-12-01", lyEnd: "2025-12-07" });
+    expect(buildStorePerformanceView(syntheticSources(), { window: "week", week: "2026-12-07" }, FIXTURE_STORES).filters.week, "an incomplete week falls back to the latest complete one").toBe("2026-11-30");
+    expect(buildStorePerformanceView(syntheticSources(), { window: "week", week: "2026-12-01" }, FIXTURE_STORES).filters.week, "not a fiscal Monday").toBe("2026-11-30");
+  });
+
+  it("sales add up Revel's days; a store missing any day of the week is No data, and so is the total over it", () => {
+    const view = buildStorePerformanceView(syntheticSources(), { window: "week" }, FIXTURE_STORES);
+    const row = (id: string) => view.sales.rows.find((entry) => entry.store.id === id)!;
+    expect(row(dodge)).toMatchObject({ inStoreNet: 7_000, transactions: 140, avgTicket: 50, laborCost: 700 });
+    expect(row(kearney).inStoreNet, "Kearney's days after Nov 30 are not in the files").toBeNull();
+    expect(view.sales.totals?.inStoreNet, "a total over a store with no data is no total").toBeNull();
+    expect(row(dodge).lyNet, "no day-by-day sales for last year: No data, never estimated").toBeNull();
+    expect(row(dodge).sfsNet).toBeNull();
+    expect(row(dodge).kpiRank).toBeNull();
+    expect(view.sales.strongest).toEqual([]);
+    expect(buildStorePerformanceView(syntheticSources(), { window: "week" }, [dodge, bellevue]).sales.totals?.inStoreNet).toBe(14_000);
+    const first = buildStorePerformanceView(syntheticSources(), { window: "week", week: "2026-11-23" }, FIXTURE_STORES);
+    expect(first.sales.totals?.inStoreNet, "every store has Nov 23–29").toBe(21_000);
+  });
+
+  it("a week before the day-by-day rows start is No data for every store", () => {
+    const view = buildStorePerformanceView(syntheticSources(), { window: "week", week: "2026-11-16" }, FIXTURE_STORES);
+    expect(view.windowDates).toMatchObject({ start: "2026-11-16", end: "2026-11-22" });
+    expect(view.sales.rows.every((row) => row.inStoreNet === null && row.transactions === null)).toBe(true);
+    expect(view.summary.points.join(" ")).toContain("No sales data for the week of Nov 16 – Nov 22, 2026");
+    expect(view.production.rows.every((row) => row.wasteTotal === null), "the waste file starts Nov 23").toBe(true);
+  });
+
+  it("labor: the Labor Review's tab for the week when it has the store, else Woven's days; last year from Woven", () => {
+    const view = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "week" }, [dodge, bellevue]);
+    const row = (id: string) => view.labor.rows.find((entry) => entry.store.id === id)!;
+    expect(view.labor.scheduledSource).toBe("Labor Review — Week 2");
+    expect(row(dodge)).toMatchObject({ scheduledHours: 222, revelHours: 215 });
+    expect(row(bellevue).scheduledHours, "not on the tab: 7 Woven days × 30 h").toBe(210);
+    expect(row(bellevue).revelHours, "7 Revel days × 6 h").toBe(42);
+    expect(row(dodge).scheduledHoursLy, "Dec 1–7, 2025: 7 days × 25 h").toBe(175);
+    expect(row(dodge).salesPerScheduledHourLy).toBeNull();
+    expect(view.labor.weeks).toEqual([]);
+    expect(view.labor.upcoming, "a complete week has nothing still ahead").toEqual([]);
+    expect(view.labor.days.map((day) => day.date)).toEqual(["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"]);
+    expect(view.labor.days[0].lyDate).toBe("2025-12-01");
+  });
+
+  it("production and waste add up the dated events inside the file's period; a store without one had none", () => {
+    const view = buildStorePerformanceView(syntheticSources(), { tab: "production", window: "week" }, FIXTURE_STORES);
+    const row = (id: string) => view.production.rows.find((entry) => entry.store.id === id)!;
+    expect(row(dodge)).toMatchObject({ wasteTotal: 10, finishedGoodQty: 2, productionEvents: 2, productionDays: 1, unitsProduced: 40, productionValue: 80 });
+    expect(row(bellevue)).toMatchObject({ wasteTotal: 0, productionEvents: 0 });
+    expect(view.production.totals?.wasteTotal).toBe(10);
+    const older = { ...syntheticSources().productionWaste!, payload: { ...syntheticSources().productionWaste!.payload, daily: undefined } };
+    const before = buildStorePerformanceView({ ...syntheticSources(), productionWaste: older }, { tab: "production", window: "week" }, FIXTURE_STORES);
+    expect(before.production.totals?.wasteTotal, "an import from before the Week window has no days: No data").toBeNull();
+  });
+
+  it("the district and store filters still apply", () => {
+    const view = buildStorePerformanceView(syntheticSources(), { window: "week", district: "District A" }, FIXTURE_STORES);
+    expect(view.sales.rows.map((row) => row.store.id).sort()).toEqual([bellevue, dodge].sort());
+    expect(view.sales.totals?.inStoreNet).toBe(14_000);
+  });
+
+  it("the AI reads the week's figures and every missing one as no data", () => {
+    const out = storePerformanceForModel(buildStorePerformanceView(syntheticSources(), { window: "week" }, [dodge])) as Record<string, unknown> & { by_store: Record<string, string>[] };
+    expect(out.week).toBe("2026-11-30");
+    expect(out.by_store[0].in_store_net_sales).toBe("$7,000");
+    expect(out.by_store[0].last_year).toMatch(/^no data: /);
+    expect(JSON.stringify(out)).not.toMatch(/"last_year":"\$/);
+  });
+});
+
 describe("what the AI reads", () => {
   it("gives the page's figures and every missing one as pending with why", () => {
     const view = buildStorePerformanceView(syntheticSources(), { tab: "labor" }, null);
@@ -118,7 +205,8 @@ describe("what the AI reads", () => {
   });
 
   it("with nothing imported, or no store in scope, gives no figure", () => {
-    const empty = { ...syntheticSources(), dailySummary: null, consolidated: null, laborReview: null, schedule: [] };
+    // The fixture now carries a Production & Waste file (for the Month window), so "nothing imported" clears it too.
+    const empty = { ...syntheticSources(), dailySummary: null, consolidated: null, laborReview: null, productionWaste: null, schedule: [] };
     expect(storePerformanceForModel(buildStorePerformanceView(empty, {}, null))).toMatchObject({ figures: "none" });
     expect(storePerformanceForModel(buildStorePerformanceView(syntheticSources(), {}, []))).toMatchObject({ figures: "none" });
   });

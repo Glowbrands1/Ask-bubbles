@@ -18,8 +18,8 @@ import { PENDING_REASON, type StorePerformanceView, type ViewStore } from "./vie
 type Figure = string;
 
 const pending = (reason: string): Figure => `pending: ${reason}`;
-const or = (value: string | null, reason: string = "not in the imported files"): Figure => value ?? pending(reason);
-const delta = (value: number | null, reason = "a figure it needs is pending"): Figure => (value === null ? pending(reason) : (fmtChange(value) ?? pending(reason)));
+/** The Week window's "No data": the files do not hold that week's days (Pau, 14 Dec 2026). Never a figure. */
+const noData = (reason: string): Figure => `no data: ${reason}`;
 const storeName = (store: ViewStore) => (store.id === "total" ? `All ${store.name}` : `${store.name} (${store.number})`);
 
 export function storePerformanceForModel(view: StorePerformanceView): Record<string, unknown> {
@@ -37,6 +37,12 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
   }
 
   const { filters } = view;
+  const isWeek = filters.window === "week";
+  // In the Week window a missing figure is "no data" (the page's No data pill), not something still to come.
+  const missing = isWeek ? noData : pending;
+  const or = (value: string | null, reason: string = "not in the imported files"): Figure => value ?? missing(reason);
+  const delta = (value: number | null, reason = "a figure it needs is missing"): Figure => (value === null ? missing(reason) : (fmtChange(value) ?? missing(reason)));
+  const lyReason = isWeek ? PENDING_REASON.week_ly : PENDING_REASON.ly;
   const window = view.windowDates
     ? {
         name: view.windowLabel,
@@ -51,6 +57,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
     through: fmtDate(view.asOf),
     window,
     windows_available: view.windowsAvailable.map((key) => `${key} (${WINDOW_LABEL[key]})`),
+    ...(isWeek ? { week: filters.week, weeks_available: view.weekChoices.map((choice) => `${choice.key} (${choice.label})`) } : {}),
     stores: view.stores.map(storeName),
     ...(filters.district ? { district: filters.district } : {}),
     what_this_period_shows: [view.summary.headline, ...view.summary.points].filter(Boolean),
@@ -59,13 +66,13 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
 
   const cards = (list: StorePerformanceView["sales"]["cards"]) =>
     list.map((card) => ({
-      [card.label]: card.value ?? pending(card.pendingReason ?? "not in the imported files"),
+      [card.label]: card.value ?? missing(card.pendingReason ?? "not in the imported files"),
       ...(card.changeLabel ? { change: card.changeLabel } : {}),
     }));
 
   if (filters.tab === "labor") {
     const { labor } = view;
-    const scheduledReason = filters.window === "day" ? PENDING_REASON.schedule_missing : PENDING_REASON.labor_review_missing;
+    const scheduledReason = filters.window === "day" || isWeek ? PENDING_REASON.schedule_missing : PENDING_REASON.labor_review_missing;
     const row = (r: NonNullable<typeof labor.totals>) => ({
       store: storeName(r.store),
       in_store_net_sales: or(fmtMoney(r.inStoreNet)),
@@ -73,14 +80,14 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       scheduled_hours_last_year: or(fmtHours(r.scheduledHoursLy), PENDING_REASON.schedule_missing),
       scheduled_hours_vs_last_year: delta(r.scheduledVsLy),
       sales_per_scheduled_hour: or(fmtMoney(r.salesPerScheduledHour, true)),
-      sales_per_scheduled_hour_last_year: or(fmtMoney(r.salesPerScheduledHourLy, true), PENDING_REASON.ly),
+      sales_per_scheduled_hour_last_year: or(fmtMoney(r.salesPerScheduledHourLy, true), lyReason),
       sales_per_hour_vs_last_year: delta(r.salesPerHourVsLy),
       hours_worked_revel: or(fmtHours(r.revelHours)),
       actual_hours_woven: or(fmtHours(r.wovenActualHours), PENDING_REASON.woven_actual),
       labor_plan: or(fmtHours(r.laborPlan), PENDING_REASON.labor_plan),
       actual_pct_of_plan: or(fmtPct(r.actualPctOfPlan), PENDING_REASON.labor_plan),
       labor_cost: or(fmtMoney(r.laborCost)),
-      labor_cost_last_year: or(fmtMoney(r.laborCostLy), PENDING_REASON.ly),
+      labor_cost_last_year: or(fmtMoney(r.laborCostLy), lyReason),
       labor_pct_of_sales: or(fmtPct(r.laborPct)),
     });
     return {
@@ -99,7 +106,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       })),
       upcoming_schedule: labor.upcoming.map((day) => ({
         date: fmtDate(day.date),
-        scheduled_hours: day.scheduledHours === null ? pending(PENDING_REASON.not_published) : fmtHours(day.scheduledHours),
+        scheduled_hours: day.scheduledHours === null ? missing(PENDING_REASON.not_published) : fmtHours(day.scheduledHours),
         ...(day.unpublishedStores > 0 && day.scheduledHours !== null ? { stores_not_published: day.unpublishedStores } : {}),
         scheduled_hours_last_year: or(fmtHours(day.scheduledHoursLy), PENDING_REASON.schedule_missing),
       })),
@@ -125,7 +132,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
     return {
       ...base,
       view: "Production & Waste",
-      window: { name: "Period to date", through: fmtDate(production.wasteThrough) },
+      window: isWeek ? base.window : { name: "Period to date", through: fmtDate(production.wasteThrough) },
       headline: cards(production.cards),
       by_store: production.rows.map(row),
       ...(production.totals && production.rows.length > 1 ? { total: row(production.totals) } : {}),
@@ -137,13 +144,13 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
   const row = (r: NonNullable<typeof sales.totals>) => ({
     store: storeName(r.store),
     in_store_net_sales: or(fmtMoney(r.inStoreNet)),
-    last_year: or(fmtMoney(r.lyNet), PENDING_REASON.ly),
-    vs_last_year: delta(r.vsLy, PENDING_REASON.ly),
+    last_year: or(fmtMoney(r.lyNet), lyReason),
+    vs_last_year: delta(r.vsLy, lyReason),
     total_net_sales: or(fmtMoney(r.totalNet)),
     transactions: or(fmtCount(r.transactions)),
-    transactions_vs_last_year: delta(r.transactionsVsLy, PENDING_REASON.ly),
+    transactions_vs_last_year: delta(r.transactionsVsLy, lyReason),
     average_ticket: or(fmtMoney(r.avgTicket, true)),
-    average_ticket_vs_last_year: delta(r.avgTicketVsLy, PENDING_REASON.ly),
+    average_ticket_vs_last_year: delta(r.avgTicketVsLy, lyReason),
     labor_pct_of_sales: or(fmtPct(r.laborPct)),
     ...(r.kpiRank !== null ? { kpi_rank: r.kpiRank } : {}),
   });
@@ -152,8 +159,8 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
     ...base,
     view: "Sales",
     headline: cards(sales.cards),
-    strongest_stores: sales.strongest.length > 0 ? sales.strongest.map(mover) : pending("last year's figures are not in the files, so stores are not ranked"),
-    weakest_stores: sales.weakest.length > 0 ? sales.weakest.map(mover) : pending("last year's figures are not in the files, so stores are not ranked"),
+    strongest_stores: sales.strongest.length > 0 ? sales.strongest.map(mover) : missing("last year's figures are not in the files, so stores are not ranked"),
+    weakest_stores: sales.weakest.length > 0 ? sales.weakest.map(mover) : missing("last year's figures are not in the files, so stores are not ranked"),
     by_store: sales.rows.map(row),
     ...(sales.totals && sales.rows.length > 1 ? { total: row(sales.totals) } : {}),
     ...(sales.periods.length > 0
@@ -169,4 +176,4 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
 }
 
 const NOTE =
-  "These are the figures on Reports > Store Performance for this person's stores, as the page shows them. Quote them as written. A value starting \"pending:\" is not available yet: say it is pending and why, never estimate it or fill it in. Other views: tab sales, labor or production; windows day, wtd, ptd, ytd.";
+  "These are the figures on Reports > Store Performance for this person's stores, as the page shows them. Quote them as written. A value starting \"pending:\" is not available yet, and one starting \"no data:\" is not in the files for that week: say so and why, never estimate it or fill it in. Other views: tab sales, labor or production; windows day, wtd, ptd, ytd, or week with week YYYY-MM-DD (the Monday of a complete fiscal week, Monday to Sunday; last year is the same fiscal week).";

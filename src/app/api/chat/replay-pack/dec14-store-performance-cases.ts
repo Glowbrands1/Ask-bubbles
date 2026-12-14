@@ -101,4 +101,41 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
       }
     },
   },
+  {
+    id: "dec14-store-performance-week",
+    title: "\"how did we do last week, and the week before?\" (Omaha Dodge's manager): a complete fiscal week's figures reach the model, last year's sales as no data",
+    report:
+      "Pau, 14 Dec 2026: \"Replace it with a \\\"Week\\\" window plus a dropdown of full fiscal weeks, Monday to Sunday… Last-year comparison = the same fiscal week last year, or \\\"No data\\\" if we don't have it. No estimates: anything missing shows \\\"No data\\\".\"",
+    status: "fixed",
+    async run(t) {
+      vi.setSystemTime(new Date("2026-12-14T16:00:00Z"));
+      t.directory([...LOOP_STAFF]);
+      t.as("location_manager", WEST_DODGE);
+      const requests = scriptedReport();
+      try {
+        const model = loopStandIn((view: LoopView) => {
+          const asked = view.results.filter((result) => result.tool === "read_store_performance").length;
+          if (asked === 0) return { tool: "read_store_performance", input: { window: "week" } };
+          if (asked === 1) return { tool: "read_store_performance", input: { window: "week", week: "2026-11-23" } };
+          return { text: "Here are your last two weeks." };
+        });
+        t.loopModel!(model);
+        await t.thread().say("how did we do last week, and the week before?");
+        expect(model.views[0]?.system, "the prompt names the Week window").toContain("window week");
+        expect(requests.map((request) => request.week ?? null)).toEqual([null, "2026-11-23"]);
+        const results = model.views.flatMap((view) => view.results.filter((result) => result.tool === "read_store_performance"));
+        const last = results[0]?.output as Record<string, unknown> & { by_store: Record<string, string>[] };
+        const before = results.at(-1)?.output as Record<string, unknown> & { by_store: Record<string, string>[] };
+        expect(last.week, "the latest complete week").toBe("2026-11-30");
+        expect(JSON.stringify(last.window)).toContain("Nov 30 – Dec 6, 2026");
+        expect(JSON.stringify(last.window), "last year: the same fiscal week").toContain("Dec 1 – Dec 7, 2025");
+        expect(last.by_store[0].in_store_net_sales, "Revel's days of the week, added up").toBe("$7,000");
+        expect(last.by_store[0].last_year, "no day-by-day sales for last year: no data, never a number").toMatch(/^no data: /);
+        expect(before.by_store[0].in_store_net_sales).toBe("$7,000");
+        expect(JSON.stringify(last), "another store's figures reached a manager who cannot see it").not.toContain("Bellevue");
+      } finally {
+        __setDataToolDepsForTests(null);
+      }
+    },
+  },
 ];
