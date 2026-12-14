@@ -1,4 +1,13 @@
-import type { ConsolidatedDay, ConsolidatedPayload, DailySummaryPayload, LaborReviewPayload, ProductionWastePayload, ScheduleDay, WindowFigures } from "./types";
+import type {
+  ConsolidatedDay,
+  ConsolidatedPayload,
+  DailySummaryPayload,
+  LaborPlanWeek,
+  LaborReviewPayload,
+  ProductionWastePayload,
+  ScheduleDay,
+  WindowFigures,
+} from "./types";
 import type { StorePerformanceSources } from "./view";
 
 /**
@@ -21,6 +30,11 @@ import type { StorePerformanceSources } from "./view";
  * scheduled, 215 h worked, against Woven's 210 h; its Week 1 tab is empty.
  * Waste events: Omaha Dodge $5 on 2026-11-25 and $10 on 2026-12-02, 2
  * production entries (40 units, $80) on 2026-12-03.
+ *
+ * Woven's Labor Plan: Omaha Dodge 200 h the weeks of Nov 23 and Nov 30 and
+ * 220 h the week of Dec 7; Bellevue 40 h and 50 h; Kearney 80 h the week of
+ * Nov 23 and no plan (blank) the week of Nov 30. No store has a plan before
+ * Nov 23.
  */
 
 const figures = (inStore: number, ly: number | null, tx: number, labor: number): WindowFigures => ({
@@ -207,6 +221,16 @@ const consolidated: ConsolidatedPayload = {
   excluded: [],
 };
 
+const laborPlan: LaborPlanWeek[] = [
+  { storeId: SYNTHETIC_STORES.dodge, weekStart: "2026-11-23", plannedHours: 200 },
+  { storeId: SYNTHETIC_STORES.dodge, weekStart: "2026-11-30", plannedHours: 200 },
+  { storeId: SYNTHETIC_STORES.dodge, weekStart: "2026-12-07", plannedHours: 220 },
+  { storeId: SYNTHETIC_STORES.bellevue, weekStart: "2026-11-23", plannedHours: 40 },
+  { storeId: SYNTHETIC_STORES.bellevue, weekStart: "2026-11-30", plannedHours: 50 },
+  { storeId: SYNTHETIC_STORES.kearney, weekStart: "2026-11-23", plannedHours: 80 },
+  { storeId: SYNTHETIC_STORES.kearney, weekStart: "2026-11-30", plannedHours: null },
+];
+
 export function syntheticSources(): StorePerformanceSources {
   return {
     dailySummary: { payload: dailySummary, fileName: "synthetic-daily-summary.xlsx", importedAt: IMPORTED },
@@ -217,5 +241,7 @@ export function syntheticSources(): StorePerformanceSources {
     schedule: schedule(),
     scheduleSource: { fileName: "synthetic-woven.csv", importedAt: IMPORTED, lastDate: "2027-01-03" },
     reportDates: ["2026-12-12"],
+    laborPlan,
+    laborPlanSource: { fileName: "synthetic-labor-plan.csv", importedAt: IMPORTED, lastWeek: "2026-12-07" },
   };
 }

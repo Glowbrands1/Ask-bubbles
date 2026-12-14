@@ -5,10 +5,11 @@ import { relativizePartTargets } from "@/lib/reporting/workbook";
 
 import { storePerformanceForModel } from "./for-model";
 import { filtersFromRequest, storeIdsInScope } from "./load-view";
-import { parseWovenScheduleCsv } from "./parse-woven-csv";
+import { parseImportFile } from "./parse-file";
+import { parseWovenLaborPlanCsv, parseWovenScheduleCsv } from "./parse-woven-csv";
 import { REPORT_STORES, resolveReportStore } from "./stores";
 import { SYNTHETIC_STORES, syntheticSources } from "./synthetic-fixture";
-import { buildStorePerformanceView } from "./view";
+import { PLAN_GAP, buildStorePerformanceView } from "./view";
 
 /*
  * Store Performance (Pau, 14 Dec 2026). Every figure here is made up (`synthetic-fixture.ts`): this repository is
@@ -89,14 +90,15 @@ describe("the view", () => {
     expect(view.sales.strongest).toEqual([]);
   });
 
-  it("labor: the Labor Review's hours, Woven's for last year, Labor Plan pending", () => {
+  it("labor: the Labor Review's hours, Woven's for last year, and Woven's Labor Plan for the period's complete weeks", () => {
     const view = buildStorePerformanceView(syntheticSources(), { tab: "labor", storeId: SYNTHETIC_STORES.dodge }, null);
     const row = view.labor.rows[0];
     expect(row.scheduledHours).toBe(600);
     expect(row.scheduledHoursLy).toBe(500);
     expect(row.salesPerScheduledHour).toBe(50);
-    expect(row.laborPlan).toBeNull();
-    expect(row.actualPctOfPlan).toBeNull();
+    // Was null ("pending") until Woven's Labor Plan CSV (Pau, 14 Dec 2026): now the plan of the period's two complete weeks.
+    expect(row.laborPlan).toBe(400);
+    expect(row.actualPctOfPlan).toBeCloseTo(257 / 400, 6);
     const unpublished = view.labor.upcoming.filter((day) => day.date >= "2026-12-21");
     expect(unpublished.length).toBeGreaterThan(0);
     expect(unpublished.every((day) => day.scheduledHours === null)).toBe(true);
@@ -196,16 +198,95 @@ describe("the Week window (Pau, 14 Dec 2026: \"a Week window plus a dropdown of 
   });
 });
 
+describe("Woven's Labor Plan (Pau, 14 Dec 2026: \"fill 'Labor Plan' from it for the selected window (sum complete Mon–Sun weeks) … Weeks with no plan in the file show 'No plan in Woven', not an estimate\")", () => {
+  const { dodge, bellevue, kearney } = SYNTHETIC_STORES;
+  const CSV = [
+    "store,week_start,week_end,planned_hours",
+    "0264 NE Omaha Dodge,2026-11-23,2026-11-29,100.00",
+    "0264 NE Omaha Dodge,2026-11-30,2026-12-06,",
+    "0067 NE Bellevue,2026-11-30,2026-12-06,90.50",
+    "9999 XX Elsewhere,2026-11-30,2026-12-06,50.00",
+  ].join("\n");
+
+  it("reads the CSV by its headers: a blank week has no plan (null, never zero); other stores are left out and named", async () => {
+    const payload = parseWovenLaborPlanCsv(CSV);
+    expect(payload.weeks).toEqual([
+      { storeId: dodge, weekStart: "2026-11-23", plannedHours: 100 },
+      { storeId: dodge, weekStart: "2026-11-30", plannedHours: null },
+      { storeId: bellevue, weekStart: "2026-11-30", plannedHours: 90.5 },
+    ]);
+    expect(payload.excluded).toEqual(["9999 XX Elsewhere"]);
+    expect(await parseImportFile("woven_labor_plan.csv", new TextEncoder().encode(CSV)), "recognised by its headers").toMatchObject({ kind: "woven_labor_plan" });
+    expect(() => parseWovenLaborPlanCsv("store,week_start,week_end,planned_hours\n0264 NE Omaha Dodge,2026-12-01,2026-12-07,10"), "a week from Tuesday").toThrow(/Monday to Sunday/);
+  });
+
+  it("the Week window: the week's plan, and Revel's hours worked that week ÷ the plan", () => {
+    const view = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "week" }, [dodge, bellevue]);
+    const row = (id: string) => view.labor.rows.find((entry) => entry.store.id === id)!;
+    expect(view.labor.planWeeks).toEqual(["2026-11-30"]);
+    expect(row(dodge)).toMatchObject({ laborPlan: 200, planWorkedHours: 215, actualPctOfPlan: 1.075, laborPlanGap: null });
+    expect(row(bellevue)).toMatchObject({ laborPlan: 50, planWorkedHours: 42, actualPctOfPlan: 0.84 });
+    expect(view.labor.totals).toMatchObject({ laborPlan: 250, planWorkedHours: 257 });
+    expect(view.labor.totals?.actualPctOfPlan).toBeCloseTo(1.028, 6);
+    const card = (id: string) => view.labor.cards.find((entry) => entry.id === id)!;
+    expect(card("labor-plan").value).toBe("250.0 h");
+    expect(card("pct-of-plan").value).toBe("102.8%");
+  });
+
+  it("a week with no plan in the file is \"No plan in Woven\" for the store and for any total over it, never an estimate", () => {
+    const view = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "week" }, [dodge, kearney]);
+    const k = view.labor.rows.find((entry) => entry.store.id === kearney)!;
+    expect(k).toMatchObject({ laborPlan: null, actualPctOfPlan: null, laborPlanGap: PLAN_GAP.no_plan, actualPctGap: PLAN_GAP.no_plan });
+    expect(PLAN_GAP.no_plan.label).toBe("No plan in Woven");
+    expect(view.labor.totals).toMatchObject({ laborPlan: null, actualPctOfPlan: null, laborPlanGap: PLAN_GAP.no_plan });
+    expect(view.labor.cards.find((entry) => entry.id === "labor-plan")).toMatchObject({ value: null, pendingLabel: "No plan in Woven" });
+    expect(view.summary.points.join(" ")).toMatch(/No plan in Woven for Kearney/);
+  });
+
+  it("period to date adds up only its complete weeks, and compares Revel's hours for those same weeks", () => {
+    const view = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "ptd" }, [dodge, bellevue]);
+    expect(view.labor.planWeeks, "Dec 7–12 is not a complete week").toEqual(["2026-11-23", "2026-11-30"]);
+    const d = view.labor.rows.find((entry) => entry.store.id === dodge)!;
+    expect(d, "Week 1 from Revel's days (7 × 6 h), Week 2 from the Labor Review (215 h)").toMatchObject({ laborPlan: 400, planWorkedHours: 257 });
+    const week = (label: string) => view.labor.weeks.find((entry) => entry.label === label)!;
+    expect(week("Week 2").laborPlan).toBe(250);
+    expect(week("Week 3")).toMatchObject({ laborPlan: null, laborPlanGap: PLAN_GAP.week_incomplete });
+    expect(view.summary.points.join(" ")).toMatch(/Labor Plan for the 2 complete weeks Nov 23 – Dec 6, 2026 was 490\.0 h/);
+  });
+
+  it("a window with no complete week, a year before the plan starts, and no plan imported: each says why", () => {
+    const day = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "day" }, [dodge]);
+    expect(day.labor.totals).toMatchObject({ laborPlan: null, laborPlanGap: PLAN_GAP.no_complete_week });
+    const ytd = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "ytd" }, [dodge]);
+    expect(ytd.labor.totals, "no plan before Nov 23").toMatchObject({ laborPlan: null, laborPlanGap: PLAN_GAP.no_plan });
+    const none = buildStorePerformanceView({ ...syntheticSources(), laborPlan: [], laborPlanSource: null }, { tab: "labor", window: "week" }, [dodge]);
+    expect(none.labor.totals).toMatchObject({ laborPlan: null, laborPlanGap: PLAN_GAP.not_imported });
+  });
+
+  it("the AI reads the plan, the weeks it covers, and \"No plan in Woven\" with why", () => {
+    const out = storePerformanceForModel(buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "week" }, [dodge, kearney])) as Record<string, unknown> & {
+      by_store: Record<string, string>[];
+    };
+    const row = (name: RegExp) => out.by_store.find((entry) => name.test(entry.store))!;
+    expect(row(/Omaha Dodge/)).toMatchObject({ labor_plan: "200.0 h", actual_pct_of_plan: "107.5%" });
+    expect(row(/Kearney/).labor_plan).toMatch(/^No plan in Woven: /);
+    expect(out.labor_plan_weeks).toMatch(/Nov 30 – Dec 6, 2026/);
+  });
+});
+
 describe("what the AI reads", () => {
   it("gives the page's figures and every missing one as pending with why", () => {
     const view = buildStorePerformanceView(syntheticSources(), { tab: "labor" }, null);
     const out = storePerformanceForModel(view) as { by_store: Record<string, string>[] };
-    expect(out.by_store[0].labor_plan).toMatch(/^pending: Labor Plan/);
+    // Was "pending: Labor Plan…" until Woven's Labor Plan CSV (Pau, 14 Dec 2026). The first store, Kearney, has no plan
+    // for the week of Nov 30, so the AI reads why, in the page's words, never a number.
+    expect(out.by_store[0].store).toMatch(/Kearney/);
+    expect(out.by_store[0].labor_plan).toMatch(/^No plan in Woven: /);
     expect(JSON.stringify(out)).not.toMatch(/"labor_plan":"0/);
   });
 
   it("with nothing imported, or no store in scope, gives no figure", () => {
-    // The fixture now carries a Production & Waste file (for the Month window), so "nothing imported" clears it too.
+    // The fixture now carries a Production & Waste file (for the Week window), so "nothing imported" clears it too.
     const empty = { ...syntheticSources(), dailySummary: null, consolidated: null, laborReview: null, productionWaste: null, schedule: [] };
     expect(storePerformanceForModel(buildStorePerformanceView(empty, {}, null))).toMatchObject({ figures: "none" });
     expect(storePerformanceForModel(buildStorePerformanceView(syntheticSources(), {}, []))).toMatchObject({ figures: "none" });

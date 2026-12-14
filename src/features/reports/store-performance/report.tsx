@@ -101,7 +101,7 @@ export function StorePerformanceReport({
       ) : !view.hasData ? (
         <Notice tone="attention" title="No report files are imported yet">
           This report reads Buff City Soap&apos;s own files: the BCS Daily Summary, Consolidated, Labor Review, Production and
-          Production &amp; Waste Events workbooks, and the Woven scheduled-hours CSV.{" "}
+          Production &amp; Waste Events workbooks, and the Woven scheduled-hours and Labor Plan CSVs.{" "}
           {canImport ? "Import them below." : "An administrator imports them on this page."} Nothing on this page is sample data.
         </Notice>
       ) : (
@@ -284,13 +284,13 @@ function Cards({ cards, m }: { cards: readonly HeadlineCard[]; m: boolean }) {
           <div key={card.id}>
             <p className="eyebrow">{card.label}</p>
             <p className="mt-2 text-[26px] leading-none font-bold tracking-tight text-foreground tabular-nums">
-              {card.value ?? <Pending m={m} reason={card.pendingReason} className="align-middle text-[11px]" />}
+              {card.value ?? <Pending m={m} reason={card.pendingReason} label={card.pendingLabel} className="align-middle text-[11px]" />}
             </p>
             {card.changeLabel ? (
               <p className={cn("mt-1.5 text-[11px] font-bold tabular-nums", behind ? "text-measure-flagged-foreground" : "text-primary")}>
                 {card.changeLabel}
               </p>
-            ) : card.value !== null && card.pendingReason ? (
+            ) : card.value !== null && card.pendingReason && !card.pendingLabel ? (
               <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                 vs last year <Pending m={m} reason={card.pendingReason} />
               </p>
@@ -559,6 +559,8 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
   const span = view.windowDates ? fmtRange(view.windowDates.start, view.windowDates.end) : null;
   const lySpan = view.windowDates ? fmtRange(view.windowDates.lyStart, view.windowDates.lyEnd) : null;
   const scheduleReason = view.filters.window === "day" || m ? PENDING_REASON.schedule_missing : PENDING_REASON.labor_review_missing;
+  const planWeeks = labor.planWeeks;
+  const planHint = planWeeks.length === 0 ? "Woven, full weeks" : planWeeks.length === 1 ? "Woven, the week" : `Woven, ${planWeeks.length} full weeks`;
   const columns: Column<LaborRow>[] = [
     { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
     { key: "sales", label: "In-store net", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.inStoreNet)} /> },
@@ -570,8 +572,8 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
     { key: "sph-vs", label: "vs LY", align: "right", render: (row) => <Delta m={m} value={row.salesPerHourVsLy} /> },
     { key: "revel", label: "Worked (Revel)", align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.revelHours)} /> },
     { key: "actual", label: "Actual (Woven)", align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.wovenActualHours)} reason={PENDING_REASON.woven_actual} /> },
-    { key: "plan", label: "Labor Plan", align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.laborPlan)} reason={PENDING_REASON.labor_plan} /> },
-    { key: "pct-plan", label: "Actual % of Plan", align: "right", render: (row) => <OrPending m={m} value={fmtPct(row.actualPctOfPlan)} reason={PENDING_REASON.labor_plan} /> },
+    { key: "plan", label: "Labor Plan", hint: planHint, align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.laborPlan)} reason={row.laborPlanGap?.reason} label={row.laborPlanGap?.label} /> },
+    { key: "pct-plan", label: "Actual % of Plan", hint: "Revel ÷ plan", align: "right", render: (row) => <OrPending m={m} value={fmtPct(row.actualPctOfPlan)} reason={row.actualPctGap?.reason} label={row.actualPctGap?.label} /> },
     { key: "cost", label: "Labor $", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCost)} /> },
     { key: "cost-ly", label: "Labor $ LY", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCostLy)} reason={m ? PENDING_REASON.week_ly : PENDING_REASON.ly} /> },
   ];
@@ -586,7 +588,7 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
         <Table caption="Labor by store" rows={labor.rows} columns={columns} rowKey={(row) => row.store.id} footer={labor.rows.length > 1 ? labor.totals : null} minWidth={1400} />
       </Panel>
       {labor.weeks.length > 0 ? (
-        <Panel title="Scheduled hours by week" description="This period's weeks from the Labor Review; last year from the Woven CSV for the same fiscal days (364 days earlier).">
+        <Panel title="Scheduled hours by week" description="This period's weeks from the Labor Review; last year from the Woven CSV for the same fiscal days (364 days earlier). Labor Plan from Woven's Labor Plan CSV, for complete weeks.">
           <Table
             caption="Scheduled hours by week"
             rows={labor.weeks}
@@ -599,6 +601,8 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
               { key: "ly", label: "Scheduled LY", align: "right", render: (week) => <OrPending m={m} value={fmtHours(week.scheduledHoursLy)} reason={PENDING_REASON.schedule_missing} /> },
               { key: "vs", label: "vs LY", align: "right", render: (week) => <Delta m={m} value={change(week.scheduledHours, week.scheduledHoursLy)} /> },
               { key: "revel", label: "Worked (Revel)", align: "right", render: (week) => <OrPending m={m} value={fmtHours(week.revelHours)} /> },
+              { key: "plan", label: "Labor Plan", hint: "Woven", align: "right", render: (week) => <OrPending m={m} value={fmtHours(week.laborPlan)} reason={week.laborPlanGap?.reason} label={week.laborPlanGap?.label} /> },
+              { key: "pct-plan", label: "Actual % of Plan", align: "right", render: (week) => <OrPending m={m} value={fmtPct(week.actualPctOfPlan)} reason={week.laborPlanGap?.reason ?? PENDING_REASON.plan_worked_missing} label={week.laborPlanGap?.label} /> },
             ]}
           />
         </Panel>

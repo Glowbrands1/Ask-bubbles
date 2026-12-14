@@ -3,11 +3,12 @@
  * STORE PERFORMANCE — WHAT EACH IMPORTED FILE BECOMES
  * ============================================================================
  *
- * Six source files feed the Store Performance report, each read by its own
+ * Seven source files feed the Store Performance report, each read by its own
  * parser into one of the payloads below and stored as one import row
- * (`store_performance_imports`), except the Woven schedule, which becomes one
- * row per store-day (`store_schedule_days`) so a newer export replaces only
- * the days it covers.
+ * (`store_performance_imports`), except the two Woven CSVs: the schedule
+ * becomes one row per store-day (`store_schedule_days`) and the Labor Plan
+ * one row per store-week (`store_labor_plan_weeks`), so a newer export
+ * replaces only the days or weeks it covers.
  *
  * EVERY FIGURE IS `number | null`. Null is "the file did not report it" —
  * "No 2025 data", "Needs Woven", an empty cell — and the page shows it as
@@ -20,7 +21,8 @@ export type ImportKind =
   | "production"
   | "production_waste"
   | "labor_review"
-  | "woven_schedule";
+  | "woven_schedule"
+  | "woven_labor_plan";
 
 export const IMPORT_KIND_LABEL: Readonly<Record<ImportKind, string>> = {
   daily_summary: "BCS Daily Summary",
@@ -29,6 +31,7 @@ export const IMPORT_KIND_LABEL: Readonly<Record<ImportKind, string>> = {
   production_waste: "BCS Production & Waste Events",
   labor_review: "BCS Labor Review",
   woven_schedule: "Woven scheduled hours (CSV)",
+  woven_labor_plan: "Woven Labor Plan (CSV)",
 };
 
 /**
@@ -198,9 +201,9 @@ export interface LaborReviewStore {
   readonly scheduledHours: number | null;
   /** Hours clocked in Revel ("Actual Revel Hours Used"). */
   readonly revelHours: number | null;
-  /** Labor Plan (budget hours): "Needs Woven" in the files so far, so null. */
+  /** The Labor Review's own Labor Plan column: "Needs Woven" in the files so far, so null. The page reads the plan from Woven's Labor Plan CSV instead. */
   readonly laborPlan: number | null;
-  /** Actual % of Labor Plan, a fraction; null while the plan is missing. */
+  /** The Labor Review's Actual % of Labor Plan column, a fraction; null while its plan is missing. */
   readonly actualPctOfPlan: number | null;
 }
 
@@ -248,13 +251,34 @@ export interface WovenSchedulePayload {
   readonly excluded: readonly string[];
 }
 
+/**
+ * One store-week of Woven's Labor Plan (budget hours), Monday to Sunday
+ * (Pau, 14 Dec 2026). `plannedHours` null: the export has the week with no
+ * plan in it — "No plan in Woven", never zero or an estimate.
+ */
+export interface LaborPlanWeek {
+  readonly storeId: string;
+  /** The week's Monday. */
+  readonly weekStart: string;
+  readonly plannedHours: number | null;
+}
+
+export interface WovenLaborPlanPayload {
+  readonly kind: "woven_labor_plan";
+  readonly firstWeek: string;
+  readonly lastWeek: string;
+  readonly weeks: readonly LaborPlanWeek[];
+  readonly excluded: readonly string[];
+}
+
 export type ImportPayload =
   | DailySummaryPayload
   | ConsolidatedPayload
   | ProductionPayload
   | ProductionWastePayload
   | LaborReviewPayload
-  | WovenSchedulePayload;
+  | WovenSchedulePayload
+  | WovenLaborPlanPayload;
 
 /** What an import reports back to the person who uploaded it. Counts and names, never figures. */
 export interface ImportSummary {

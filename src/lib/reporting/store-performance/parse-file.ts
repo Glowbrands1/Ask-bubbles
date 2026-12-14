@@ -2,7 +2,7 @@ import { ReportParseError } from "../errors";
 import { readWorkbook } from "../workbook";
 
 import { parseDailySummary } from "./parse-daily-summary";
-import { looksLikeWovenCsv, parseWovenScheduleCsv } from "./parse-woven-csv";
+import { looksLikeWovenCsv, looksLikeWovenLaborPlanCsv, parseWovenLaborPlanCsv, parseWovenScheduleCsv } from "./parse-woven-csv";
 import {
   detectWorkbookKind,
   parseConsolidated,
@@ -10,6 +10,7 @@ import {
   parseProduction,
   parseProductionWaste,
 } from "./parse-workbooks";
+import { addDays } from "./sheet-kit";
 import { IMPORT_KIND_LABEL, type ImportPayload, type ImportSummary } from "./types";
 
 /** The upload limit for one file. The largest BCS workbook so far is under 1 MB. */
@@ -30,9 +31,10 @@ export async function parseImportFile(fileName: string, bytes: Uint8Array): Prom
     const source = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
     const firstLine = source.replace(/^﻿/, "").split(/\r?\n/, 1)[0] ?? "";
     if (looksLikeWovenCsv(firstLine)) return parseWovenScheduleCsv(source);
+    if (looksLikeWovenLaborPlanCsv(firstLine)) return parseWovenLaborPlanCsv(source);
     throw new ReportParseError(
       "unsupported_workbook",
-      `"${safeName(fileName)}" is not an Excel workbook or a Woven scheduled-hours CSV (store, date, scheduled hours, actual hours).`,
+      `"${safeName(fileName)}" is not an Excel workbook, a Woven scheduled-hours CSV (store, date, scheduled hours, actual hours) or a Woven Labor Plan CSV (store, week_start, week_end, planned_hours).`,
     );
   }
 
@@ -92,6 +94,14 @@ export function summarizeImport(payload: ImportPayload): ImportSummary {
         periodLabel: null,
         storesMatched: new Set(payload.days.map((day) => day.storeId)).size,
         rows: payload.days.length,
+      };
+    case "woven_labor_plan":
+      return {
+        ...base,
+        asOf: addDays(payload.lastWeek, 6),
+        periodLabel: null,
+        storesMatched: new Set(payload.weeks.map((week) => week.storeId)).size,
+        rows: payload.weeks.length,
       };
   }
 }
