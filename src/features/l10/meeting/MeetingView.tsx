@@ -507,7 +507,7 @@ export function MeetingView({
             </p>
           )}
           {/*
-           * Ported from Ask Sunny. A DM L10 attendee, 14 Dec 2026: "it was stuck in an auto-end meeting message, the only options
+           * Ported from the sibling app. A DM L10 attendee, 14 Dec 2026: "it was stuck in an auto-end meeting message, the only options
            * are to re-open and start new meeting, which i dont want to do either of." Pau, 15 Dec 2026: "should be can pause
            * resume, or close or end and save". So an auto-saved meeting can be resumed (same session, clock from where it
            * stopped, Pause/Resume as before), ended and saved now (a person's recap replaces the auto-saved one: same
