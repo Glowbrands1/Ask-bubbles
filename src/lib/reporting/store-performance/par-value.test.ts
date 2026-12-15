@@ -177,6 +177,8 @@ describe("Par value on Production & Waste", () => {
     expect(card).toMatchObject({ value: null, pendingLabel: "No cost" });
     expect(card.helper).toMatch(/Par 16 units, on hand 15/);
     expect(card.helper).toMatch(/May 12, 2026/);
+    expect(view.summary.points.join(" "), "the summary says why, not the Production file's old par note").toMatch(/Par is 16 units against 15 on hand; par value: No cost\./);
+    expect(view.summary.points.join(" ")).not.toMatch(/Par values are pending/);
   });
 
   it("without the form, par is Not imported", () => {

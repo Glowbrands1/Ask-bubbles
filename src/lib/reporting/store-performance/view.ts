@@ -1218,8 +1218,12 @@ function interpret(input: {
       points.push(`${p.unitsProduced.toLocaleString("en-US")} units were produced, worth ${fmtMoney(p.productionValue)} at inventory value.`);
     }
     if (isWeek && (p?.wasteTotal === null || p?.wasteTotal === undefined)) points.push(`No waste or production data for ${forWhat}: ${PENDING_REASON.week_waste}`);
-    if (isWeek) points.push("On hand and par are the BCS Production file's current week, whichever week is chosen.");
-    if (p?.parValue === null) points.push(`Par values are pending: ${PENDING_REASON.par}`);
+    if (isWeek) points.push("On hand is the BCS Production file's current week, and par is the display form's, whichever week is chosen.");
+    if (p) {
+      const units = p.parUnits !== null ? `Par is ${p.parUnits.toLocaleString("en-US")} units${p.onHandUnits !== null ? ` against ${p.onHandUnits.toLocaleString("en-US")} on hand` : ""}` : null;
+      if (p.parValue !== null) points.push(`${units ?? "Par"}; par value ${fmtMoney(p.parValue)}.`);
+      else if (p.parGap) points.push(`${units ? `${units}; par value` : "Par"}: ${p.parGap.label}. ${p.parGap.reason}`);
+    }
   }
 
   return { headline, points };

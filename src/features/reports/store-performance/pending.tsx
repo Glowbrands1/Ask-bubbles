@@ -12,7 +12,7 @@ export function Pending({ reason, className, m = false, label }: { reason?: stri
     <span
       title={reason ?? "Not in the imported files yet."}
       className={cn(
-        "inline-flex items-center rounded-full border border-dashed border-border-strong bg-surface-muted px-2 py-0.5 text-[10.5px] font-semibold tracking-wide text-muted-foreground uppercase",
+        "inline-flex items-center whitespace-nowrap rounded-full border border-dashed border-border-strong bg-surface-muted px-2 py-0.5 text-[10.5px] font-semibold tracking-wide text-muted-foreground uppercase",
         className,
       )}
     >
