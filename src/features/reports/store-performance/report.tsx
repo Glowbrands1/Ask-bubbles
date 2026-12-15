@@ -574,7 +574,6 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
     { key: "sph-ly", label: "LY", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.salesPerScheduledHourLy, true)} reason={m ? PENDING_REASON.week_ly : PENDING_REASON.ly} /> },
     { key: "sph-vs", label: "vs LY", align: "right", render: (row) => <Delta m={m} value={row.salesPerHourVsLy} /> },
     { key: "revel", label: "Worked (Revel)", align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.revelHours)} /> },
-    { key: "actual", label: "Actual (Woven)", align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.wovenActualHours)} reason={PENDING_REASON.woven_actual} /> },
     { key: "plan", label: "Labor Plan", hint: planHint, align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.laborPlan)} reason={row.laborPlanGap?.reason} label={row.laborPlanGap?.label} /> },
     { key: "pct-plan", label: "Actual % of Plan", hint: "Revel ÷ plan", align: "right", render: (row) => <OrPending m={m} value={fmtPct(row.actualPctOfPlan)} reason={row.actualPctGap?.reason} label={row.actualPctGap?.label} /> },
     { key: "cost", label: "Labor $", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCost)} /> },
@@ -654,7 +653,6 @@ function DayTable({ days, upcoming = false, m }: { days: readonly DayRow[]; upco
       ? []
       : [
           { key: "revel", label: "Worked (Revel)", align: "right" as const, render: (day: DayRow) => <OrPending m={m} value={fmtHours(day.revelHours)} /> },
-          { key: "actual", label: "Actual (Woven)", align: "right" as const, render: (day: DayRow) => <OrPending m={m} value={fmtHours(day.wovenActualHours)} reason={PENDING_REASON.woven_actual} /> },
         ]),
   ];
   return <Table caption={upcoming ? "Upcoming schedule" : "Day by day"} rows={days} columns={columns} rowKey={(day) => day.date} minWidth={upcoming ? 560 : 820} />;
