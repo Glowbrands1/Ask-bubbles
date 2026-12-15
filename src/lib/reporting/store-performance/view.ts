@@ -91,6 +91,8 @@ export interface StorePerformanceSources {
   readonly scheduleSource: { readonly fileName: string; readonly importedAt: string; readonly lastDate: string } | null;
   /** Report dates with a sales import, newest first, for the date chip. */
   readonly reportDates: readonly string[];
+  /** The report date the sources were loaded for (the one asked for, or the newest); the chip that shows as chosen. */
+  readonly reportDate?: string | null;
   /**
    * Revel's day-by-day rows from every Consolidated pack up to the report date
    * (a newer pack's day replaces an older one's), for the Week window. When
@@ -282,6 +284,12 @@ export interface StorePerformanceView {
   readonly periodLabel: string | null;
   readonly asOf: string | null;
   readonly reportDates: readonly string[];
+  /**
+   * The report date chosen (the highlighted chip). Usually equal to `asOf`; when the files for it hold
+   * nothing newer than an earlier day, `asOf` is that earlier day and `reportDateNote` says so.
+   */
+  readonly reportDate: string | null;
+  readonly reportDateNote: string | null;
   readonly windowDates: WindowDates | null;
   readonly windowsAvailable: readonly WindowKey[];
   readonly windowLabel: string;
@@ -429,12 +437,33 @@ function viewStore(store: ReportStore, district: string | null): ViewStore {
 
 /* ------------------------------------------------------------------ build --- */
 
+/**
+ * The summary sheet for the report date: the Daily Summary workbook, unless the Consolidated pack's own
+ * summary is newer. The Daily Summary is looked up as the latest on or before the report date, so on a day
+ * with only a Consolidated pack (Dec 14, 2026) it was the day before's, and the Dec 14 chip opened Dec 13.
+ */
+export function currentSummary(
+  dailySummary: Sourced<DailySummaryPayload> | null,
+  consolidated: Sourced<ConsolidatedPayload> | null,
+): DailySummaryPayload | null {
+  const daily = dailySummary?.payload ?? null;
+  const packed = consolidated?.payload.summary ?? null;
+  if (daily && packed) return packed.asOf && (!daily.asOf || packed.asOf > daily.asOf) ? packed : daily;
+  return daily ?? packed;
+}
+
+/** Said when the report date chosen has no figures newer than an earlier day, so the page never silently shows another day. */
+export function reportDateGap(reportDate: string | null, asOf: string | null): string | null {
+  if (!reportDate || !asOf || asOf >= reportDate) return null;
+  return `The files imported for ${fmtDate(reportDate)} have no sales summary newer than ${fmtDate(asOf)}, so these figures are through ${fmtDate(asOf)}.`;
+}
+
 export function buildStorePerformanceView(
   sources: StorePerformanceSources,
   requested: Partial<StorePerformanceFilters>,
   allowedStoreIds: readonly string[] | null,
 ): StorePerformanceView {
-  const summarySheet = sources.dailySummary?.payload ?? sources.consolidated?.payload.summary ?? null;
+  const summarySheet = currentSummary(sources.dailySummary, sources.consolidated);
   const asOf = summarySheet?.asOf ?? sources.consolidated?.payload.asOf ?? sources.laborReview?.payload.asOf ?? null;
   const yearStart = summarySheet?.windows.ytd?.start ?? sources.laborReview?.payload.windows.find((entry) => entry.scope === "ytd")?.start ?? null;
   const weekChoices = asOf ? completeWeeks(yearStart, asOf).map((key) => ({ key, label: fmtRange(key, addDays(key, 6)) ?? key })) : [];
@@ -482,12 +511,18 @@ export function buildStorePerformanceView(
   const labor = buildLabor(sources, summarySheet, context, stores, asOf);
   const production = buildProduction(sources, context, stores);
 
+  const reportDate = sources.reportDate ?? asOf;
+  const reportDateNote = reportDateGap(reportDate, asOf);
+  const summary = interpret({ tab, window: context, stores, sales, labor, production });
+
   return {
     hasData,
     filters,
     periodLabel: summarySheet?.periodLabel ?? sources.consolidated?.payload.periodLabel ?? null,
     asOf,
     reportDates: sources.reportDates,
+    reportDate,
+    reportDateNote,
     windowDates,
     windowsAvailable,
     windowLabel,
@@ -496,7 +531,7 @@ export function buildStorePerformanceView(
     storeChoices,
     stores,
     sources: sourceLines(sources),
-    summary: interpret({ tab, window: context, stores, sales, labor, production }),
+    summary: reportDateNote ? { ...summary, points: [reportDateNote, ...summary.points] } : summary,
     sales,
     labor,
     production,

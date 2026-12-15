@@ -20,7 +20,7 @@ import type {
   ProductionWastePayload,
   ScheduleDay,
 } from "./types";
-import type { Sourced, StorePerformanceSources } from "./view";
+import { currentSummary, type Sourced, type StorePerformanceSources } from "./view";
 
 /**
  * ============================================================================
@@ -332,7 +332,7 @@ export async function loadStorePerformanceSources(input: {
   ]);
 
   // The Woven days the view reads: the year to date through the end of the period, and the same days last year.
-  const summary = dailySummary?.payload ?? consolidated?.payload.summary ?? null;
+  const summary = currentSummary(dailySummary, consolidated);
   const asOf = summary?.asOf ?? consolidated?.payload.asOf ?? laborReview?.payload.asOf ?? reportDate;
   const from = summary?.windows.ytd?.start ?? summary?.windows.ptd?.start ?? (asOf ? addDays(asOf, -62) : null);
   const to = consolidated?.payload.periodEnd ?? (asOf ? addDays(asOf, 42) : null);
@@ -343,5 +343,5 @@ export async function loadStorePerformanceSources(input: {
 
   // Ranges can overlap: keep one row per store-day.
   const unique = [...new Map(schedule.map((day) => [`${day.storeId}|${day.date}`, day])).values()];
-  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, salesDays, laborPlan: laborPlan.weeks, laborPlanSource: laborPlan.source, displayPar, itemCosts, laborPlanDays: planDays.days, laborPlanDaysSource: planDays.source };
+  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, reportDate, salesDays, laborPlan: laborPlan.weeks, laborPlanSource: laborPlan.source, displayPar, itemCosts, laborPlanDays: planDays.days, laborPlanDaysSource: planDays.source };
 }
