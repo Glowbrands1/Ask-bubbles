@@ -95,7 +95,10 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
         // complete weeks (2 × 200 h), against Revel's hours worked in those weeks (7 days × 6 h, then the Labor Review's 215 h).
         expect(store.labor_plan, "Woven's plan for the complete weeks Nov 23 – Dec 6").toBe("400.0 h");
         expect(store.actual_pct_of_plan).toBe("64.3%");
-        expect(store.actual_hours_woven, "Woven's actual hours are blank: pending").toMatch(/^pending: /);
+        // Was "pending" until Pau, 15 Dec 2026: Buff City Soap has Woven timesheets off, so Woven never has actual hours.
+        // The column is gone; Revel's hours worked are the actual hours.
+        expect(store, "no Woven actual hours column").not.toHaveProperty("actual_hours_woven");
+        expect(store.hours_worked_revel, "Revel is the actual hours source").not.toMatch(/^pending: /);
         const upcoming = output.upcoming_schedule as { date: string; scheduled_hours: string }[];
         expect(upcoming.find((day) => day.date?.startsWith("Dec 21"))?.scheduled_hours, "an unpublished day is pending, not 0").toMatch(/^pending: /);
       } finally {
