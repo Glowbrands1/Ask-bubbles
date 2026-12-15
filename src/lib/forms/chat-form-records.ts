@@ -18,6 +18,7 @@ import { instanceListFilterFor, visibleInstances } from "./instance-scope";
 import { listInstances, type InstanceRow } from "./instances";
 import { authorizedLocationIds } from "./location-scope";
 import { privateAwareLimit } from "./private-creators";
+import { yearForMonthDay } from "./yearless-year";
 import { HR_STATE_LABEL, awaitingHr } from "./hr-approval-rules";
 import { resolveHrApprover } from "./hr-approval-approvers";
 
@@ -345,7 +346,7 @@ function parseDay(text: string, today: string): string | null {
   const month = Number(us[1]);
   const day = Number(us[2]);
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  const year = us[3] ? (us[3].length === 2 ? 2000 + Number(us[3]) : Number(us[3])) : Number(today.slice(0, 4));
+  const year = us[3] ? (us[3].length === 2 ? 2000 + Number(us[3]) : Number(us[3])) : yearForMonthDay(month, day, today);
   return `${year}-${pad(month)}-${pad(day)}`;
 }
 

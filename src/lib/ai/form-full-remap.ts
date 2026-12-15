@@ -72,6 +72,7 @@ import {
   type RemapManual,
 } from "./remap-incident";
 import type { AskResponse } from "./types";
+import { yearForMonthDay } from "@/lib/forms/yearless-year";
 
 /**
  * One structured read of the whole conversation, mapped onto the form.
@@ -1130,7 +1131,7 @@ function dashedMonthDays(text: string, today: string): { iso: string; index: num
     if (dateIsPrior(text, index)) continue;
     const month = Number(match[1]);
     const day = Number(match[2]);
-    const iso = monthDayIso(year, month, day);
+    const iso = monthDayIso(yearForMonthDay(month, day, today), month, day);
     if (iso) found.push({ iso, index, month, day });
   }
   return found;
@@ -1148,7 +1149,7 @@ function dashedMonthDay(text: string, today: string): string | null {
     const before = text.slice(Math.max(0, index - 16), index);
     if (/\btime\s*[:=]?\s*$/i.test(before)) continue;
     if (dateIsPrior(text, index)) continue;
-    const iso = monthDayIso(year, Number(match[1]), Number(match[2]));
+    const iso = monthDayIso(yearForMonthDay(Number(match[1]), Number(match[2]), today), Number(match[1]), Number(match[2]));
     if (iso) found = iso;
   }
   return found;
