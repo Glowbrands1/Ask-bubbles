@@ -11,12 +11,13 @@ import { createMigratedTestDatabase, type KnowledgeTestDatabase } from "@/test/p
 const BASE = ["20260829000100_extensions", "20260829000200_knowledge_schema"] as const;
 const UP = "20261214001000_store_performance";
 const PLAN_UP = "20261214002000_store_labor_plan";
+const PAR_UP = "20261214003000_store_performance_par";
 const read = (path: string) => readFileSync(new URL(`../../../../supabase/${path}`, import.meta.url), "utf8");
 const SHA = "a".repeat(64);
 
 let t: KnowledgeTestDatabase;
 beforeEach(async () => {
-  t = await createMigratedTestDatabase([...BASE, UP, PLAN_UP]);
+  t = await createMigratedTestDatabase([...BASE, UP, PLAN_UP, PAR_UP]);
 });
 afterEach(async () => {
   await t.close();
@@ -31,6 +32,13 @@ describe("store performance tables", () => {
     await expect(q(insert, ["daily_summary", SHA])).rejects.toThrow();
     await expect(q(insert, ["woven_schedule", "b".repeat(64)])).rejects.toThrow();
     await expect(q(insert, ["consolidated", "not-a-hash"])).rejects.toThrow();
+  });
+
+  it("take the display form and MarketMan's cost export as two more kinds (Par value, Pau, 14 Dec 2026)", async () => {
+    const insert = `insert into public.store_performance_imports (kind, as_of, file_name, sha256, payload) values ($1, '2026-05-12', 'f.xlsb', $2, '{}'::jsonb)`;
+    await q(insert, ["display_par", SHA]);
+    await q(insert, ["item_cost", "c".repeat(64)]);
+    await expect(q(insert, ["par", "d".repeat(64)])).rejects.toThrow();
   });
 
   it("a Woven day not published holds no hours: pending, never zero", async () => {
@@ -56,6 +64,13 @@ describe("store performance tables", () => {
   });
 
   it("roll back cleanly, twice", async () => {
+    await q(`insert into public.store_performance_imports (kind, as_of, file_name, sha256, payload) values ('display_par', '2026-05-12', 'f.xlsb', $1, '{}'::jsonb)`, [SHA]);
+    await t.db.exec(read("rollbacks/20261214003000_store_performance_par_down.sql"));
+    await t.db.exec(read("rollbacks/20261214003000_store_performance_par_down.sql"));
+    expect(await q(`select count(*)::int as n from public.store_performance_imports`)).toEqual([{ n: 0 }]);
+    await expect(
+      q(`insert into public.store_performance_imports (kind, as_of, file_name, sha256, payload) values ('item_cost', '2026-12-14', 'c.csv', $1, '{}'::jsonb)`, [SHA]),
+    ).rejects.toThrow();
     await t.db.exec(read("rollbacks/20261214002000_store_labor_plan_down.sql"));
     await t.db.exec(read("rollbacks/20261214002000_store_labor_plan_down.sql"));
     expect(await q(`select to_regclass('public.store_labor_plan_weeks') as t`)).toEqual([{ t: null }]);
