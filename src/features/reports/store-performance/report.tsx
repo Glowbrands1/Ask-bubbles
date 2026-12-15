@@ -323,6 +323,8 @@ interface Column<T> {
   readonly key: string;
   readonly label: string;
   readonly hint?: string;
+  /** Hover text on the column header (the th's `title`). */
+  readonly tooltip?: string;
   readonly align?: "left" | "right";
   render(row: T): React.ReactNode;
 }
@@ -350,7 +352,7 @@ function Table<T>({
         <thead>
           <tr className="border-b border-border">
             {columns.map((column) => (
-              <th key={column.key} scope="col" className={cn(cell(column), "align-bottom")}>
+              <th key={column.key} scope="col" title={column.tooltip} className={cn(cell(column), "align-bottom")}>
                 <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{column.label}</span>
                 {column.hint ? <span className="mt-0.5 block text-[10px] font-normal text-muted-foreground">{column.hint}</span> : null}
               </th>
@@ -428,7 +430,7 @@ function SalesTab({ view }: { view: StorePerformanceView }) {
     { key: "tx-ly", label: "Tx vs LY", align: "right", render: (row) => <Delta m={m} value={row.transactionsVsLy} reason={ly} /> },
     { key: "aov", label: "Avg ticket", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.avgTicket, true)} /> },
     { key: "aov-ly", label: "Ticket vs LY", align: "right", render: (row) => <Delta m={m} value={row.avgTicketVsLy} reason={ly} /> },
-    { key: "labor", label: "Labor %", align: "right", render: (row) => <OrPending m={m} value={fmtPct(row.laborPct)} /> },
+    { key: "labor", label: "Labor %", tooltip: LABOR_COST_NOTE, align: "right", render: (row) => <OrPending m={m} value={fmtPct(row.laborPct)} /> },
     ...(view.filters.window === "ptd"
       ? [{ key: "rank", label: "KPI rank", align: "right" as const, render: (row: SalesRow) => (row.store.id === "total" ? null : <OrPending m={m} value={fmtCount(row.kpiRank)} />) }]
       : []),
@@ -567,6 +569,10 @@ function sumOrNull(values: readonly (number | null)[]): number | null {
 
 /* --------------------------------------------------------------- labor --- */
 
+/** Where Labor $ comes from, shown under the Labor table and on the Labor $ / Labor % headers. Text only. */
+const LABOR_COST_NOTE =
+  "Labor $ comes from Revel wages and is refreshed nightly for the last 14 days, so recent days may change as managers edit timecards.";
+
 function LaborTab({ view }: { view: StorePerformanceView }) {
   const m = view.filters.window === "week";
   const { labor } = view;
@@ -602,8 +608,8 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
     { key: "revel", label: "Worked (Revel)", align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.revelHours)} /> },
     { key: "plan", label: "Labor Plan", hint: planHint, align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.laborPlan)} reason={planPendingReason(row)} label={row.laborPlanGap?.label} /> },
     { key: "pct-plan", label: "Actual % of Plan", hint: "Revel ÷ plan", align: "right", render: (row) => <OrPending m={m} value={fmtPct(row.actualPctOfPlan)} reason={row.actualPctGap === row.laborPlanGap ? planPendingReason(row) : row.actualPctGap?.reason} label={row.actualPctGap?.label} /> },
-    { key: "cost", label: "Labor $", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCost)} /> },
-    { key: "cost-ly", label: "Labor $ LY", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCostLy)} reason={m ? PENDING_REASON.week_ly : PENDING_REASON.ly} /> },
+    { key: "cost", label: "Labor $", tooltip: LABOR_COST_NOTE, align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCost)} /> },
+    { key: "cost-ly", label: "Labor $ LY", tooltip: LABOR_COST_NOTE, align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCostLy)} reason={m ? PENDING_REASON.week_ly : PENDING_REASON.ly} /> },
   ];
 
   return (
@@ -614,6 +620,7 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
         description={`${view.windowLabel}${span ? `, ${span}` : ""}; last year ${lySpan ?? "pending"}. Scheduled hours: ${labor.scheduledSource}; last year's from the Woven CSV. Sales per scheduled hour uses in-store net sales.`}
       >
         <Table caption="Labor by store" rows={labor.rows} columns={columns} rowKey={(row) => row.store.id} footer={labor.rows.length > 1 ? labor.totals : null} minWidth={1400} />
+        <p className="mt-3 text-[11.5px] leading-snug text-muted-foreground">{LABOR_COST_NOTE}</p>
       </Panel>
       {labor.weeks.length > 0 ? (
         <Panel title="Scheduled hours by week" description={`This period's weeks from the Labor Review; last year from the Woven CSV for the same fiscal days (364 days earlier). ${dailyPlan ? "Labor Plan from Woven's daily Labor Plan CSV, for each week's days." : "Labor Plan from Woven's Labor Plan CSV, for complete weeks."}`}>
