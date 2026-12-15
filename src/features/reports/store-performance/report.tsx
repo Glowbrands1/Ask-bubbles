@@ -31,6 +31,7 @@ import {
 } from "@/lib/reporting/store-performance/view";
 import { cn } from "@/lib/utils/cn";
 
+import { DataStatusPanel } from "./data-status-panel";
 import { StorePerformanceImportPanel } from "./import-panel";
 import { WeekPicker } from "./week-picker";
 import { OrPending, Pending } from "./pending";
@@ -115,6 +116,7 @@ export function StorePerformanceReport({
         </>
       )}
 
+      {canImport ? <DataStatusPanel /> : null}
       {canImport ? <StorePerformanceImportPanel /> : null}
     </ReportFrame>
   );

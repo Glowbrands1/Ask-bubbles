@@ -47,7 +47,7 @@ Legacy alternative: `SUPABASE_SERVICE_ROLE_KEY` is read only when
 | `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT` | Override defaults in `src/lib/config/models.ts` | server |
 | `NEXT_PUBLIC_DEMO_MODE` | `true` = labelled demo build. Ignored on Production | public |
 | `NEXT_PUBLIC_ALLOW_DEMO_IN_PRODUCTION` | Deliberate override to allow demo on Production | public |
-| `REPORTING_INGEST_SECRET`, `REPORTING_MANUAL_INGEST_SECRET` | Report ingestion; no report families exist yet | secret |
+| `REPORTING_INGEST_SECRET`, `REPORTING_MANUAL_INGEST_SECRET` | Report intake: the BCS server's nightly status and files (`/api/reports/store-performance/intake`, Bearer) | secret |
 | `FORMS_TEMPLATE_SYNC_ENABLED` | Local-only forms registry sync | server |
 | `ASK_BUBBLES_EXCLUDED_EMPLOYEE_NAMES` | Hide test records from the employee picker | server |
 | `WOVEN_*` (see `docs/woven.md`) | Woven integrations — **leave unset** until Buff supplies credentials and company identifiers | secret / server |
