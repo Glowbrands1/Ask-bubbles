@@ -25,7 +25,7 @@ import { saveImport, sha256Of } from "@/lib/reporting/store-performance/reposito
 /**
  * POST /api/reporting/inbound-email — RESEND INBOUND EMAIL INTO THE STORE PERFORMANCE IMPORT.
  *
- * Ported from Ask Sunny's route of the same path. The transport is the same;
+ * Ported from the sibling app's route of the same path. The transport is the same;
  * what happens to the file is Bubbles' own:
  *
  *   a BCS report or Woven export is emailed (or forwarded) to the Resend inbound address

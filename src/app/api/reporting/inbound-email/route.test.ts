@@ -20,7 +20,7 @@ vi.mock("@/lib/reporting/store-performance/repository", async (importActual) => 
 const { GET, POST } = await import("./route");
 
 /**
- * THE RESEND INBOUND ROUTE (ported from Ask Sunny's route of the same path).
+ * THE RESEND INBOUND ROUTE (ported from the sibling app's route of the same path).
  *
  * Every secret, address and id below is invented. The route is exercised as a
  * real, genuinely signed request, because what is being tested is ORDERING.

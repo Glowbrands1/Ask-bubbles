@@ -3,8 +3,8 @@ import "server-only";
 /**
  * WHOSE INBOUND EMAIL MAY BECOME STORE PERFORMANCE DATA.
  *
- * Ported from Ask Sunny (`src/lib/reporting/inbound/delivery-gate.ts`). The
- * mechanism is the same; Sunny's subject filter is not ported, because every
+ * Ported from the sibling app (`src/lib/reporting/inbound/delivery-gate.ts`). The
+ * mechanism is the same; the sibling's subject filter is not ported, because every
  * file this app imports is recognised by its own tabs and headers
  * (`parseImportFile`), never by a subject line or a file name.
  *
@@ -19,7 +19,7 @@ import "server-only";
  * reason returned never names the list.
  */
 
-/** Server-side, comma-separated. Never NEXT_PUBLIC_. Same name as in Ask Sunny. */
+/** Server-side, comma-separated. Never NEXT_PUBLIC_. Same name as in the sibling app. */
 export const APPROVED_SENDERS_ENV = "REPORTING_APPROVED_SENDERS";
 
 /**

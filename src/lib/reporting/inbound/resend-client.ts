@@ -3,7 +3,7 @@ import "server-only";
 /**
  * THE RESEND RECEIVING API, AND CHOOSING THE REPORT FILES OUT OF AN EMAIL.
  *
- * Ported from Ask Sunny (`src/lib/reporting/inbound/resend-client.ts`). The
+ * Ported from the sibling app (`src/lib/reporting/inbound/resend-client.ts`). The
  * `email.received` webhook carries attachment METADATA only; the bytes come
  * from listing the attachments and fetching the signed `download_url` each one
  * carries.
@@ -19,7 +19,7 @@ import "server-only";
  *   so a mislabelled attachment is refused with the reason rather than read as
  *   something it is not.
  *
- * Bubbles differs from Sunny in what a candidate is: the Store Performance
+ * Bubbles differs from the sibling app in what a candidate is: the Store Performance
  * import reads BCS `.xlsx` workbooks AND Woven `.csv` exports, so both are
  * candidates here.
  */
