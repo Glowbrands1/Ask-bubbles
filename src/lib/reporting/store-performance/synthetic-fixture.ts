@@ -5,7 +5,6 @@ import type {
   LaborPlanDay,
   DisplayParPayload,
   ItemCostPayload,
-  LaborPlanWeek,
   LaborReviewPayload,
   ProductionPayload,
   ProductionWastePayload,
@@ -34,11 +33,6 @@ import type { StorePerformanceSources } from "./view";
  * scheduled, 215 h worked, against Woven's 210 h; its Week 1 tab is empty.
  * Waste events: Omaha Dodge $5 on 2026-11-25 and $10 on 2026-12-02, 2
  * production entries (40 units, $80) on 2026-12-03.
- *
- * Woven's Labor Plan: Omaha Dodge 200 h the weeks of Nov 23 and Nov 30 and
- * 220 h the week of Dec 7; Bellevue 40 h and 50 h; Kearney 80 h the week of
- * Nov 23 and no plan (blank) the week of Nov 30. No store has a plan before
- * Nov 23.
  *
  * Par (display form of 2026-05-12 × MarketMan cost): Omaha Dodge has SKU-A
  * par 10 at $2, SKU-B par 4 at $3 and SKU-C par 2 at its own $5 (the export's
@@ -232,15 +226,6 @@ const consolidated: ConsolidatedPayload = {
   excluded: [],
 };
 
-const laborPlan: LaborPlanWeek[] = [
-  { storeId: SYNTHETIC_STORES.dodge, weekStart: "2026-11-23", plannedHours: 200 },
-  { storeId: SYNTHETIC_STORES.dodge, weekStart: "2026-11-30", plannedHours: 200 },
-  { storeId: SYNTHETIC_STORES.dodge, weekStart: "2026-12-07", plannedHours: 220 },
-  { storeId: SYNTHETIC_STORES.bellevue, weekStart: "2026-11-23", plannedHours: 40 },
-  { storeId: SYNTHETIC_STORES.bellevue, weekStart: "2026-11-30", plannedHours: 50 },
-  { storeId: SYNTHETIC_STORES.kearney, weekStart: "2026-11-23", plannedHours: 80 },
-  { storeId: SYNTHETIC_STORES.kearney, weekStart: "2026-11-30", plannedHours: null },
-];
 
 const production: ProductionPayload = {
   kind: "production",
@@ -292,8 +277,6 @@ export function syntheticSources(): StorePerformanceSources {
     schedule: schedule(),
     scheduleSource: { fileName: "synthetic-woven.csv", importedAt: IMPORTED, lastDate: "2027-01-03" },
     reportDates: ["2026-12-12"],
-    laborPlan,
-    laborPlanSource: { fileName: "synthetic-labor-plan.csv", importedAt: IMPORTED, lastWeek: "2026-12-07" },
     displayPar: { payload: displayPar, fileName: "synthetic-display-form.xlsb", importedAt: IMPORTED },
     itemCosts: { payload: itemCosts, fileName: "synthetic-marketman-costs.csv", importedAt: IMPORTED },
   };
@@ -321,5 +304,27 @@ export function syntheticSourcesWithDailyPlan(): StorePerformanceSources {
     ...syntheticSources(),
     laborPlanDays: syntheticDailyLaborPlan(),
     laborPlanDaysSource: { fileName: "synthetic-daily-labor-plan.csv", importedAt: IMPORTED, lastDate: "2026-12-20" },
+  };
+}
+
+/**
+ * A Sunday-to-Saturday week to date (Buff's fiscal weeks, Marissa via Pau, 15 Dec 2026): `syntheticSources()` with
+ * the week to date Sun Dec 6 – Sat Dec 12, 2026, and a made-up daily plan for Omaha Dodge only: 99 h on Sat Dec 5
+ * and Sun Dec 13 (outside the week), and 10 h, 11 h … 16 h Sun Dec 6 – Sat Dec 12 (91 h for the week). `skip`
+ * leaves one day out of the plan, as an export that has not reached that day yet.
+ */
+export function syntheticSourcesSundayWeek(skip: string | null = null): StorePerformanceSources {
+  const sources = syntheticSourcesWithDailyPlan();
+  const summary = sources.dailySummary!;
+  const days = ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"];
+  return {
+    ...sources,
+    dailySummary: {
+      ...summary,
+      payload: { ...summary.payload, windows: { ...summary.payload.windows, wtd: { start: "2026-12-06", end: "2026-12-12", lyStart: "2025-12-07", lyEnd: "2025-12-13" } } },
+    },
+    laborPlanDays: days
+      .map((date, index) => ({ storeId: SYNTHETIC_STORES.dodge, date, plannedHours: index === 0 || index === days.length - 1 ? 99 : 9 + index }))
+      .filter((day) => day.date !== skip),
   };
 }

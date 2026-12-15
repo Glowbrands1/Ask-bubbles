@@ -315,7 +315,8 @@ export interface WovenSchedulePayload {
 /**
  * One store-week of Woven's Labor Plan (budget hours), Monday to Sunday
  * (Pau, 14 Dec 2026). `plannedHours` null: the export has the week with no
- * plan in it — "No plan in Woven", never zero or an estimate.
+ * plan in it. Still accepted on import and saved, but no figure reads it since
+ * 15 Dec 2026: every Labor Plan is Woven's daily plan (`LaborPlanDay`).
  */
 export interface LaborPlanWeek {
   readonly storeId: string;

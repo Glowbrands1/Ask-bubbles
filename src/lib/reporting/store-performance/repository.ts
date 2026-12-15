@@ -14,7 +14,6 @@ import type {
   ItemCostPayload,
   ImportPayload,
   LaborPlanDay,
-  LaborPlanWeek,
   LaborReviewPayload,
   ProductionPayload,
   ProductionWastePayload,
@@ -44,9 +43,10 @@ import { currentSummary, type Sourced, type StorePerformanceSources } from "./vi
  * week asked for and the same fiscal week last year. Revel's day-by-day rows
  * come from every Consolidated pack up to the report date, the newest pack's
  * day winning, so weeks before the current pack's period stay readable once
- * their packs were imported. Woven's Labor Plan: every week of the stores
- * asked for (a few hundred rows at most), and every day of the daily plan
- * (a few thousand at most), so the page knows whether daily rows exist at all.
+ * their packs were imported. Woven's daily Labor Plan: every day of the stores
+ * asked for (a few thousand rows at most). The weekly Labor Plan CSV is still
+ * saved when sent, so an older export does not fail, but nothing reads it:
+ * every Labor Plan figure is the daily plan (Pau, 15 Dec 2026).
  */
 
 export class StorePerformanceStoreError extends Error {
@@ -250,35 +250,6 @@ async function latestScheduleSource(): Promise<StorePerformanceSources["schedule
   return { fileName: row.file_name, importedAt: row.imported_at, lastDate: (last.data as { day: string }[] | null)?.[0]?.day ?? "" };
 }
 
-/** Woven's Labor Plan weeks for the stores; none (not an error) while the table is not set up, so the rest of the report still loads. */
-async function laborPlanWeeks(storeIds: readonly string[]): Promise<{ weeks: LaborPlanWeek[]; source: StorePerformanceSources["laborPlanSource"] }> {
-  if (storeIds.length === 0) return { weeks: [], source: null };
-  const supabase = getSupabaseAdmin();
-  const weeks: LaborPlanWeek[] = [];
-  const latest = { fileName: "", importedAt: "", lastWeek: "" };
-  for (let offset = 0; ; offset += PAGE) {
-    const { data, error } = await supabase
-      .from(PLAN)
-      .select("location_id, week_start, planned_hours, file_name, imported_at")
-      .in("location_id", [...storeIds])
-      .order("location_id")
-      .order("week_start")
-      .range(offset, offset + PAGE - 1);
-    if (error) {
-      if (failure(error, "").code === "not_set_up") return { weeks: [], source: null };
-      throw failure(error, "The Woven Labor Plan could not be read");
-    }
-    const rows = (data ?? []) as { location_id: string; week_start: string; planned_hours: number | string | null; file_name: string; imported_at: string }[];
-    for (const row of rows) {
-      weeks.push({ storeId: row.location_id, weekStart: row.week_start, plannedHours: row.planned_hours === null ? null : Number(row.planned_hours) });
-      if (row.imported_at > latest.importedAt) Object.assign(latest, { fileName: row.file_name, importedAt: row.imported_at });
-      if (row.week_start > latest.lastWeek) latest.lastWeek = row.week_start;
-    }
-    if (rows.length < PAGE) break;
-  }
-  return { weeks, source: weeks.length ? latest : null };
-}
-
 /** Woven's daily Labor Plan for the stores; none (not an error) while the table is not set up, so the rest of the report still loads. */
 async function laborPlanDays(storeIds: readonly string[]): Promise<{ days: LaborPlanDay[]; source: StorePerformanceSources["laborPlanDaysSource"] }> {
   if (storeIds.length === 0) return { days: [], source: null };
@@ -317,7 +288,7 @@ export async function loadStorePerformanceSources(input: {
 }): Promise<StorePerformanceSources> {
   const dates = await reportDates();
   const reportDate = input.reportDate && dates.includes(input.reportDate) ? input.reportDate : (dates[0] ?? null);
-  const [dailySummary, consolidated, laborReview, production, productionWaste, scheduleSource, salesDays, laborPlan, planDays, displayPar, itemCosts] = await Promise.all([
+  const [dailySummary, consolidated, laborReview, production, productionWaste, scheduleSource, salesDays, planDays, displayPar, itemCosts] = await Promise.all([
     latest<DailySummaryPayload>("daily_summary", reportDate),
     latest<ConsolidatedPayload>("consolidated", reportDate),
     latest<LaborReviewPayload>("labor_review", reportDate),
@@ -325,7 +296,6 @@ export async function loadStorePerformanceSources(input: {
     latest<ProductionWastePayload>("production_waste", reportDate),
     latestScheduleSource(),
     salesDaysTo(reportDate),
-    laborPlanWeeks(input.storeIds),
     laborPlanDays(input.storeIds),
     latest<DisplayParPayload>("display_par", null),
     latest<ItemCostPayload>("item_cost", null),
@@ -343,5 +313,5 @@ export async function loadStorePerformanceSources(input: {
 
   // Ranges can overlap: keep one row per store-day.
   const unique = [...new Map(schedule.map((day) => [`${day.storeId}|${day.date}`, day])).values()];
-  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, reportDate, salesDays, laborPlan: laborPlan.weeks, laborPlanSource: laborPlan.source, displayPar, itemCosts, laborPlanDays: planDays.days, laborPlanDaysSource: planDays.source };
+  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, reportDate, salesDays, displayPar, itemCosts, laborPlanDays: planDays.days, laborPlanDaysSource: planDays.source };
 }

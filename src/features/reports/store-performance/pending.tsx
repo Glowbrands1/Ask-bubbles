@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils/cn";
  * up a number"). A figure the files do not carry yet renders as this pill, with
  * the reason on hover and for screen readers. Zero is only ever a real zero.
  * In the Week window (`m`) it reads "No data" (Pau, 14 Dec 2026); `label`
- * names a specific gap instead ("No plan in Woven").
+ * names a specific gap instead ("No par").
  */
 export function Pending({ reason, className, m = false, label }: { reason?: string | null; className?: string; m?: boolean; label?: string | null }) {
   return (
