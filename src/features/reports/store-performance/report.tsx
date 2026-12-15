@@ -81,6 +81,9 @@ export function StorePerformanceReport({
     return query ? `${basePath}?${query}` : basePath;
   };
   const { tab } = view.filters;
+  // Data status is its own tab, for administrators only (Pau, 15 Dec 2026: "should be a separate tab"). Anyone else
+  // asking for it gets the report's default view.
+  const dataStatusTab = canImport && params.tab === DATA_STATUS_TAB;
 
   return (
     <ReportFrame
@@ -88,14 +91,16 @@ export function StorePerformanceReport({
       provenance={<Provenance view={view} />}
       filters={
         <div className="flex w-full min-w-0 flex-col gap-3">
-          <ViewTabs active={tab} href={href} />
-          {view.hasData && view.storeChoices.length > 0 ? <Filters view={view} href={href} /> : null}
+          <ViewTabs active={dataStatusTab ? DATA_STATUS_TAB : tab} href={href} withDataStatus={canImport} />
+          {!dataStatusTab && view.hasData && view.storeChoices.length > 0 ? <Filters view={view} href={href} /> : null}
         </div>
       }
     >
-      {scopeNotice ? <Notice>{scopeNotice}</Notice> : null}
+      {dataStatusTab ? <DataStatusPanel /> : null}
 
-      {view.hasData && view.storeChoices.length === 0 ? (
+      {!dataStatusTab && scopeNotice ? <Notice>{scopeNotice}</Notice> : null}
+
+      {dataStatusTab ? null : view.hasData && view.storeChoices.length === 0 ? (
         <Notice tone="attention" title="None of this report's stores are on your assignment">
           Store Performance covers seven stores (0066 Kearney, 0067 Bellevue, 0219 Lee&apos;s Summit, 0225 Sioux Falls, 0236 Grand
           Island, 0264 Omaha Dodge, 0309 Sioux Falls Dawley Farms). Figures are shown only for the stores you are assigned to.
@@ -116,8 +121,7 @@ export function StorePerformanceReport({
         </>
       )}
 
-      {canImport ? <DataStatusPanel /> : null}
-      {canImport ? <StorePerformanceImportPanel /> : null}
+      {canImport && !dataStatusTab ? <StorePerformanceImportPanel /> : null}
     </ReportFrame>
   );
 }
@@ -143,10 +147,16 @@ function BandChip({ children }: { children: React.ReactNode }) {
   );
 }
 
-function ViewTabs({ active, href }: { active: StorePerformanceTab; href: (change: Params) => string }) {
+/** The administrators' Data status tab (`?tab=data-status`): the BCS nightly run. Not one of the report's views. */
+export const DATA_STATUS_TAB = "data-status" as const;
+type ViewTab = StorePerformanceTab | typeof DATA_STATUS_TAB;
+const DATA_STATUS_LABEL = "Data status";
+
+function ViewTabs({ active, href, withDataStatus }: { active: ViewTab; href: (change: Params) => string; withDataStatus: boolean }) {
+  const tabs: ViewTab[] = [...(Object.keys(TAB_LABEL) as StorePerformanceTab[]), ...(withDataStatus ? [DATA_STATUS_TAB as ViewTab] : [])];
   return (
     <nav aria-label="Report views" className="-mx-5 -mt-3.5 flex items-center gap-1 overflow-x-auto border-b border-border px-4 sm:-mx-6 sm:px-5">
-      {(Object.keys(TAB_LABEL) as StorePerformanceTab[]).map((tab) => (
+      {tabs.map((tab) => (
         <Link
           key={tab}
           href={href({ tab: tab === "sales" ? undefined : tab })}
@@ -157,7 +167,7 @@ function ViewTabs({ active, href }: { active: StorePerformanceTab; href: (change
             tab === active ? "border-brand-accent text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
           )}
         >
-          {TAB_LABEL[tab]}
+          {tab === DATA_STATUS_TAB ? DATA_STATUS_LABEL : TAB_LABEL[tab]}
         </Link>
       ))}
     </nav>
