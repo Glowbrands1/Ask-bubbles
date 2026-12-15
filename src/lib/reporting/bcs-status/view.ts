@@ -27,6 +27,10 @@ const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 export interface DataStatusStep extends BcsStep {
   readonly label: string;
+  /** What the step does, in a line ("Downloads the stores' sales export from Domo."); null for a step this app does not know. */
+  readonly does: string | null;
+  /** What its result means, in plain words, with the server's note explained where it is a known one. */
+  readonly meaning: string;
 }
 
 export interface DataStatusRun {
@@ -39,6 +43,10 @@ export interface DataStatusRun {
   readonly receivedAt: string;
   readonly currentStep: string | null;
   readonly warnings: string | null;
+  /** The warning codes one by one, readable ("domo_all_zeros" → "Domo all zeros"). */
+  readonly warningList: readonly string[];
+  /** One plain sentence or two on what happened, for the top of the tab ("The report for Dec 14, 2026 was built. …"). */
+  readonly summary: string;
   readonly steps: readonly DataStatusStep[];
 }
 
@@ -59,6 +67,80 @@ export type StoredRun = BcsRunRecord & { readonly received_at: string };
 
 const labelOf = (name: string) => BCS_STEPS.find((step) => step.name === name)?.label ?? name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
+const doesOf = (name: string): string | null => BCS_STEPS.find((step) => step.name === name)?.does ?? null;
+
+/** The server's note on a step, explained where it is a known one. */
+function noteMeaning(step: BcsStep): string {
+  const detail = step.detail?.trim();
+  if (!detail || /^enabled=[01]$/i.test(detail)) return "";
+  if (/all[ _]?zeros?/i.test(detail)) return ` The server's note: "${detail}": the export held only zeros, so its figures may be missing (0) in the report.`;
+  if (/^\d+$/.test(detail)) return ` The server's note: ${detail}${step.result === "FAIL" || step.result === "WARN" ? " (its error code)" : ""}.`;
+  return ` The server's note: "${detail}".`;
+}
+
+/** A step's result in plain words. */
+export function stepMeaning(step: BcsStep): string {
+  const note = noteMeaning(step);
+  switch (step.result) {
+    case "OK":
+      return `Worked.${note}`;
+    case "WARN":
+      return `Finished with a warning; the run carried on.${note}`;
+    case "FAIL":
+      return `Failed.${note}${step.log_tail ? " Its log lines are below." : " The server sent no log lines for it."}`;
+    case "DISABLED":
+      return step.name === "send"
+        ? "Switched off on the BCS server, so nothing was uploaded to Ask Bubbles."
+        : `Switched off on the BCS server, so this step was skipped.${note}`;
+    case "RUNNING":
+      return "Running now.";
+    case "WAITING":
+      return "Hasn't started yet.";
+  }
+}
+
+const withMeaning = (step: BcsStep, label: string): DataStatusStep => ({ ...step, label, does: doesOf(step.name), meaning: stepMeaning(step) });
+
+/** "domo_all_zeros revel_late" → ["Domo all zeros", "Revel late"]; a masked code is left out. */
+export function warningList(warnings: string | null): string[] {
+  if (!warnings) return [];
+  return warnings
+    .split(/[\s,;]+/)
+    // A code masked before it was saved can't be shown; listing a placeholder for it only confused (Pau, 15 Dec 2026).
+    .filter((code) => code && !code.includes("[masked]"))
+    .map((code) => code.replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase()));
+}
+
+const fmtDay = (date: string | null) =>
+  date ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)) : null;
+
+/** What happened, in a sentence or two. */
+export function runSummary(run: { status: RunStatus; asOf: string | null; reason: string | null; steps: readonly DataStatusStep[] }): string {
+  const day = fmtDay(run.asOf);
+  const report = day ? `the report for ${day}` : "the report";
+  const label = (step: DataStatusStep) => `${step.label}${step.detail && !/^enabled=/i.test(step.detail) ? ` (${step.detail})` : ""}`;
+  const warned = run.steps.filter((step) => step.result === "WARN");
+  const failed = run.steps.filter((step) => step.result === "FAIL");
+  const send = run.steps.find((step) => step.name === "send");
+  if (run.status === "RUNNING") {
+    const current = run.steps.find((step) => step.result === "RUNNING");
+    const done = run.steps.filter((step) => step.result !== "WAITING" && step.result !== "RUNNING").length;
+    return `Building ${report} now${current ? `: ${current.label}` : ""} (${done} of ${run.steps.length} steps done).`;
+  }
+  const parts: string[] = [];
+  if (run.status === "PASS") {
+    parts.push(`${report.replace(/^t/, "T")} was built.`);
+    if (send?.result === "DISABLED") parts.push("It was not sent to Ask Bubbles: the upload is switched off on the BCS server.");
+    else if (send?.result === "OK") parts.push("It was sent to Ask Bubbles.");
+  } else {
+    parts.push(`The run failed${failed[0] ? ` at ${label(failed[0])}` : ""}${run.reason ? `: ${run.reason}` : ""}.`);
+    parts.push(`${report.replace(/^t/, "T")} may be missing or incomplete.`);
+    if (failed.length > 1) parts.push(`Also failed: ${failed.slice(1).map(label).join(", ")}.`);
+  }
+  if (warned.length > 0) parts.push(`${warned.length === 1 ? "1 warning" : `${warned.length} warnings`}: ${warned.map(label).join(", ")}.`);
+  return parts.join(" ");
+}
+
 function stepsForView(run: StoredRun): DataStatusStep[] {
   const reported = new Map(run.steps.map((step) => [step.name, step]));
   const out: DataStatusStep[] = [];
@@ -68,36 +150,38 @@ function stepsForView(run: StoredRun): DataStatusStep[] {
     reported.delete(known.name);
     if (step) {
       const isCurrent = running && run.current_step === known.name && step.result === "WAITING";
-      out.push({ ...step, result: isCurrent ? "RUNNING" : step.result, label: known.label });
+      out.push(withMeaning({ ...step, result: isCurrent ? "RUNNING" : step.result }, known.label));
     } else if (running) {
-      out.push({
-        name: known.name,
-        label: known.label,
-        result: run.current_step === known.name ? "RUNNING" : "WAITING",
-        detail: null,
-        started_at: null,
-        finished_at: null,
-        log_tail: null,
-      });
+      out.push(
+        withMeaning(
+          { name: known.name, result: run.current_step === known.name ? "RUNNING" : "WAITING", detail: null, started_at: null, finished_at: null, log_tail: null },
+          known.label,
+        ),
+      );
     }
   }
   // Steps the server added that this app does not know yet: shown after the known ones, never dropped.
-  for (const step of reported.values()) out.push({ ...step, label: labelOf(step.name) });
+  for (const step of reported.values()) out.push(withMeaning(step, labelOf(step.name)));
   return out;
 }
 
-const toRun = (run: StoredRun): DataStatusRun => ({
-  runId: run.run_id,
-  status: run.status,
-  reason: run.reason,
-  asOf: run.asof_date,
-  startedAt: run.started_at,
-  finishedAt: run.finished_at,
-  receivedAt: run.received_at,
-  currentStep: run.current_step,
-  warnings: run.warnings,
-  steps: stepsForView(run),
-});
+function toRun(run: StoredRun): DataStatusRun {
+  const steps = stepsForView(run);
+  return {
+    runId: run.run_id,
+    status: run.status,
+    reason: run.reason,
+    asOf: run.asof_date,
+    startedAt: run.started_at,
+    finishedAt: run.finished_at,
+    receivedAt: run.received_at,
+    currentStep: run.current_step,
+    warnings: run.warnings,
+    warningList: warningList(run.warnings),
+    summary: runSummary({ status: run.status, asOf: run.asof_date, reason: run.reason, steps }),
+    steps,
+  };
+}
 
 /** The Manila calendar date and minute of the day of an instant. */
 function manila(instant: Date): { date: string; minutes: number } {
@@ -182,6 +266,7 @@ export function dataStatusForModel(view: DataStatusView, now: Date): Record<stri
   return {
     panel: "Reports > Store Performance > Data status (administrators only)",
     latest_run: {
+      summary: run.summary,
       run_id: run.runId,
       result: run.status === "RUNNING" ? (view.running?.stalled ? `RUNNING, stalled? no update since ${fmtManila(view.running.lastUpdateAt)}` : "RUNNING now") : run.status,
       ...(run.reason ? { reason: run.reason } : {}),
@@ -190,7 +275,7 @@ export function dataStatusForModel(view: DataStatusView, now: Date): Record<stri
       ...(run.finishedAt ? { finished: fmtManila(run.finishedAt) } : {}),
       ...(view.running ? { running_for: fmtElapsed(view.running.elapsedMs), current_step: run.steps.find((step) => step.result === "RUNNING")?.label ?? "not reported" } : {}),
       status_last_received: fmtManila(run.receivedAt),
-      steps: run.steps.map((step) => `${step.label}: ${step.result}${step.detail ? ` (${step.detail})` : ""}`),
+      steps: run.steps.map((step) => `${step.label}: ${step.result}${step.detail ? ` (${step.detail})` : ""}: ${step.meaning}`),
       ...(run.warnings ? { warnings: run.warnings } : {}),
     },
     ...(view.notReported ? { not_reported: `${view.notReported.night === "tonight" ? "Tonight's" : "Last night's"} run (${view.notReported.date}) hasn't reported yet.` } : {}),

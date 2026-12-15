@@ -29,13 +29,13 @@ export const BCS_STATUS_TYPE = "bcs_status";
 
 /** The run's steps, in the order the server runs them, with the names the panel shows. */
 export const BCS_STEPS = [
-  { name: "domo", label: "Domo" },
-  { name: "woven", label: "Woven" },
-  { name: "revel_intake", label: "Revel intake" },
-  { name: "build", label: "Build" },
-  { name: "finished", label: "Finished report" },
-  { name: "bubbles_parser", label: "Bubbles parser check" },
-  { name: "send", label: "Send/upload" },
+  { name: "domo", label: "Domo", does: "Downloads the stores' sales export from Domo." },
+  { name: "woven", label: "Woven", does: "Downloads schedules and labor from Woven." },
+  { name: "revel_intake", label: "Revel intake", does: "Reads the Revel files the server received." },
+  { name: "build", label: "Build", does: "Builds the seven stores' report workbooks." },
+  { name: "finished", label: "Finished report", does: "Checks the finished report is complete." },
+  { name: "bubbles_parser", label: "Bubbles parser check", does: "Checks Ask Bubbles can read the finished report." },
+  { name: "send", label: "Send/upload", does: "Uploads the finished report to Ask Bubbles." },
 ] as const;
 
 export type RunStatus = "RUNNING" | "PASS" | "FAIL";
@@ -103,8 +103,12 @@ export function maskSecrets(input: string): string {
       )
       // JSON web tokens.
       .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g, MASK)
-      // Long key-like strings: 32+ characters of letters, digits and key punctuation, with both letters and digits.
-      .replace(/[A-Za-z0-9_+=-]{32,}/g, (word) => (/[A-Za-z]/.test(word) && /\d/.test(word) ? MASK : word))
+      // Long key-like strings: 32+ characters of letters, digits and key punctuation, with both letters and digits, and
+      // a run of 16+ characters with no "_" or "-" in it. A long code made of short words ("woven_plan_2026-12-14_
+      // missing") is an identifier, not a key, and stays readable (15 Dec 2026: a warning code was masked).
+      .replace(/[A-Za-z0-9_+=-]{32,}/g, (word) =>
+        /[A-Za-z]/.test(word) && /\d/.test(word) && word.split(/[_-]/).some((part) => part.length >= 16) ? MASK : word,
+      )
   );
 }
 
@@ -181,12 +185,11 @@ function stepResult(value: string): { result: StepResult; detail: string | null 
 /** "domo:FAIL(2) woven:OK send:enabled=0" → one entry per step, in the order written. */
 export function parseStepsString(steps: string): BcsStep[] {
   const out: BcsStep[] = [];
-  for (const token of steps.trim().split(/\s+/)) {
-    const colon = token.indexOf(":");
-    if (colon <= 0) continue;
-    const name = token.slice(0, colon).toLowerCase();
+  // A result's bracketed detail may hold spaces: "domo:WARN(all zeros)" is one step (15 Dec 2026, the first live run).
+  for (const match of steps.trim().matchAll(/([A-Za-z0-9_-]+):([A-Za-z]+\([^)]*\)|\S+)/g)) {
+    const name = match[1].toLowerCase();
     if (!STEP_NAME.test(name)) continue;
-    const { result, detail } = stepResult(token.slice(colon + 1));
+    const { result, detail } = stepResult(match[2]);
     out.push({ name, result, detail: detail ? shortText(detail, DETAIL_MAX) : null, started_at: null, finished_at: null, log_tail: null });
   }
   return out;

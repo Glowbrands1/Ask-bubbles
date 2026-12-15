@@ -152,6 +152,8 @@ export function DataStatusBody({ view }: { view: DataStatusView }) {
             </div>
           ) : null}
 
+          <p className="text-[13px] leading-relaxed text-foreground">{latest.summary}</p>
+
           <dl className="grid gap-x-6 gap-y-1.5 text-[12.5px] sm:grid-cols-[auto_1fr]">
             <dt className="text-muted-foreground">Result</dt>
             <dd>
@@ -166,10 +168,16 @@ export function DataStatusBody({ view }: { view: DataStatusView }) {
             <dd className="text-foreground">{latest.finishedAt ? fmtBoth(latest.finishedAt) : latest.status === "RUNNING" ? "still running" : "not reported"}</dd>
             <dt className="text-muted-foreground">Status last received</dt>
             <dd className="text-foreground">{fmtBoth(latest.receivedAt)}</dd>
-            {latest.warnings ? (
+            {latest.warningList.length > 0 ? (
               <>
                 <dt className="text-muted-foreground">Warnings</dt>
-                <dd className="break-words text-foreground">{latest.warnings}</dd>
+                <dd className="break-words text-foreground">
+                  <ul className="space-y-0.5">
+                    {latest.warningList.map((warning, index) => (
+                      <li key={index}>{warning}</li>
+                    ))}
+                  </ul>
+                </dd>
               </>
             ) : null}
           </dl>
@@ -190,56 +198,82 @@ export function DataStatusBody({ view }: { view: DataStatusView }) {
   );
 }
 
+/**
+ * One step. Every step opens to its detail (Pau, 15 Dec 2026: "cant we have a detailed view so they know whats
+ * happening"): what the step does, what its result means, when it ran, and its log lines with Copy. A failed or
+ * warned step starts open.
+ */
 function StepRow({ step }: { step: DataStatusStep }) {
   // A failed or warned step starts open, also when it turns FAIL during a live run; a click then decides.
   const [toggled, setToggled] = React.useState<boolean | null>(null);
   const open = toggled ?? (step.result === "FAIL" || step.result === "WARN");
   const [copied, setCopied] = React.useState(false);
-  const hasLog = Boolean(step.log_tail);
-  const id = `data-status-log-${step.name}`;
+  const id = `data-status-step-${step.name}`;
+  const ran = step.started_at || step.finished_at;
   return (
     <li className="px-3 py-2 text-[12.5px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {hasLog ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={id}
-            onClick={() => setToggled(!open)}
-            className="inline-flex items-center gap-1 font-medium text-foreground"
-          >
-            <ChevronRight aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-90")} />
-            {step.label}
-          </button>
-        ) : (
-          <span className="pl-[18px] font-medium text-foreground">{step.label}</span>
-        )}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setToggled(!open)}
+          className="inline-flex items-center gap-1 font-medium text-foreground"
+        >
+          <ChevronRight aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+          {step.label}
+        </button>
         <ResultWord result={step.result} />
         {step.detail ? <span className="min-w-0 break-words text-muted-foreground">{step.detail}</span> : null}
       </div>
-      {hasLog && open ? (
-        <div id={id} className="mt-2">
-          <div className="mb-1 flex justify-end">
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-primary hover:underline"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(step.log_tail ?? "");
-                  setCopied(true);
-                  window.setTimeout(() => setCopied(false), 2000);
-                } catch {
-                  setCopied(false);
-                }
-              }}
-            >
-              <Copy aria-hidden className="size-3.5" />
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
-          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-sm)] border border-border bg-surface-muted p-2 font-mono text-[11.5px] leading-snug text-foreground">
-            {step.log_tail}
-          </pre>
+      {open ? (
+        <div id={id} className="mt-2 space-y-1.5 pl-[18px]">
+          {step.does ? (
+            <p className="text-muted-foreground">
+              <span className="font-medium text-foreground">What it does: </span>
+              {step.does}
+            </p>
+          ) : null}
+          <p className="text-muted-foreground">
+            <span className="font-medium text-foreground">What happened: </span>
+            {step.meaning}
+          </p>
+          {ran ? (
+            <p className="text-muted-foreground">
+              <span className="font-medium text-foreground">When: </span>
+              {step.started_at ? `started ${fmtBoth(step.started_at)}` : null}
+              {step.started_at && step.finished_at ? "; " : null}
+              {step.finished_at ? `finished ${fmtBoth(step.finished_at)}` : null}
+            </p>
+          ) : null}
+          {step.log_tail ? (
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <span className="font-medium text-foreground">Log lines</span>
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-primary hover:underline"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(step.log_tail ?? "");
+                      setCopied(true);
+                      window.setTimeout(() => setCopied(false), 2000);
+                    } catch {
+                      setCopied(false);
+                    }
+                  }}
+                >
+                  <Copy aria-hidden className="size-3.5" />
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-sm)] border border-border bg-surface-muted p-2 font-mono text-[11.5px] leading-snug text-foreground">
+                {step.log_tail}
+              </pre>
+            </div>
+          ) : step.result !== "WAITING" && step.result !== "RUNNING" ? (
+            <p className="text-muted-foreground">No log lines were sent for this step.</p>
+          ) : null}
         </div>
       ) : null}
     </li>
@@ -250,7 +284,7 @@ function RecentRuns({ view }: { view: DataStatusView }) {
   if (view.recent.length === 0) return null;
   return (
     <div>
-      <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">Last {view.recent.length} runs</h3>
+      <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">{view.recent.length === 1 ? "Last run" : `Last ${view.recent.length} runs`}</h3>
       <div className="mt-1.5 overflow-x-auto">
         <table className="w-full text-left text-[12.5px]">
           <thead className="text-muted-foreground">

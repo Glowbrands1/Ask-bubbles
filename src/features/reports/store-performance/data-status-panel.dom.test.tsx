@@ -59,20 +59,23 @@ describe("Data status panel", () => {
     render(<DataStatusPanel />);
 
     expect(await screen.findByText("Data status")).toBeTruthy();
-    expect(screen.getByText(/domo export failed/)).toBeTruthy();
+    // The summary at the top says what happened, in words (Pau, 15 Dec 2026: "a detailed view so they know whats happening").
+    expect(screen.getByText("The run failed at Domo (2): domo export failed. The report for Dec 14, 2026 may be missing or incomplete. 1 warning: Revel intake (late).")).toBeTruthy();
     expect(screen.getAllByText("Dec 14, 2026")).toHaveLength(2); // the latest run and its row in the last 7
     expect(screen.getAllByText(/PHT/).length).toBeGreaterThan(0);
 
-    const steps = screen.getAllByRole("listitem");
-    expect(steps.map((item) => item.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "DomoFAIL2Copydomo export rc=2\npassword=[masked]".replace(/\s+/g, " "),
-      "WovenOK",
-      "Revel intakeWARNlate",
-      "BuildOK",
-      "Finished reportOK",
-      "Bubbles parser checkOK",
-      "Send/uploadDISABLEDenabled=0",
-    ]);
+    const steps = screen.getAllByRole("listitem").filter((item) => item.querySelector("button[aria-expanded]"));
+    const rows = steps.map((item) => item.querySelector("div")?.textContent?.replace(/\s+/g, " ").trim());
+    expect(rows).toEqual(["DomoFAIL2", "WovenOK", "Revel intakeWARNlate", "BuildOK", "Finished reportOK", "Bubbles parser checkOK", "Send/uploadDISABLEDenabled=0"]);
+    // The failed and warned steps start open with what the step does and what happened; the others start closed.
+    expect(steps[0].textContent).toContain("What it does: Downloads the stores' sales export from Domo.");
+    expect(steps[0].textContent).toContain("What happened: Failed. The server's note: 2 (its error code). Its log lines are below.");
+    expect(steps[0].textContent).toContain("password=[masked]");
+    expect(steps[2].textContent).toContain('What happened: Finished with a warning; the run carried on. The server\'s note: "late".');
+    expect(steps[1].textContent).not.toContain("What happened");
+    fireEvent.click(screen.getByRole("button", { name: /Send\/upload/ }));
+    expect(steps[6].textContent).toContain("Switched off on the BCS server, so nothing was uploaded to Ask Bubbles.");
+    expect(steps[6].textContent).toContain("No log lines were sent for this step.");
     expect(screen.getAllByText("FAIL")[0].className).toContain("text-measure-flagged-foreground");
     expect(screen.getAllByText("OK")[0].className).toContain("text-green-700");
     expect(screen.getByText("WARN").className).not.toMatch(/green|flagged/);
