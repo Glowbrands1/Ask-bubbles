@@ -86,7 +86,6 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       sales_per_scheduled_hour_last_year: or(fmtMoney(r.salesPerScheduledHourLy, true), lyReason),
       sales_per_hour_vs_last_year: delta(r.salesPerHourVsLy),
       hours_worked_revel: or(fmtHours(r.revelHours)),
-      actual_hours_woven: or(fmtHours(r.wovenActualHours), PENDING_REASON.woven_actual),
       labor_plan: fmtHours(r.laborPlan) ?? gap(r.laborPlanGap),
       ...(r.planPendingDays.length > 0 ? { labor_plan_days_with_no_plan_yet: r.planPendingDays.map((date) => fmtDate(date, false)) } : {}),
       [labor.planBasis === "daily" ? "hours_worked_revel_same_days_as_plan" : "hours_worked_revel_same_weeks_as_plan"]: or(

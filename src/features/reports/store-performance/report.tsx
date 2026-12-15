@@ -587,7 +587,6 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
     { key: "sph-ly", label: "LY", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.salesPerScheduledHourLy, true)} reason={m ? PENDING_REASON.week_ly : PENDING_REASON.ly} /> },
     { key: "sph-vs", label: "vs LY", align: "right", render: (row) => <Delta m={m} value={row.salesPerHourVsLy} /> },
     { key: "revel", label: "Worked (Revel)", align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.revelHours)} /> },
-    { key: "actual", label: "Actual (Woven)", align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.wovenActualHours)} reason={PENDING_REASON.woven_actual} /> },
     { key: "plan", label: "Labor Plan", hint: planHint, align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.laborPlan)} reason={planPendingReason(row)} label={row.laborPlanGap?.label} /> },
     { key: "pct-plan", label: "Actual % of Plan", hint: "Revel ÷ plan", align: "right", render: (row) => <OrPending m={m} value={fmtPct(row.actualPctOfPlan)} reason={row.actualPctGap === row.laborPlanGap ? planPendingReason(row) : row.actualPctGap?.reason} label={row.actualPctGap?.label} /> },
     { key: "cost", label: "Labor $", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCost)} /> },
@@ -667,7 +666,6 @@ function DayTable({ days, upcoming = false, m, plan = false }: { days: readonly 
       ? []
       : [
           { key: "revel", label: "Worked (Revel)", align: "right" as const, render: (day: DayRow) => <OrPending m={m} value={fmtHours(day.revelHours)} /> },
-          { key: "actual", label: "Actual (Woven)", align: "right" as const, render: (day: DayRow) => <OrPending m={m} value={fmtHours(day.wovenActualHours)} reason={PENDING_REASON.woven_actual} /> },
         ]),
     ...(plan
       ? [{ key: "plan", label: "Labor Plan", hint: "Woven, daily", align: "right" as const, render: (day: DayRow) => <OrPending value={fmtHours(day.laborPlan)} reason={PENDING_REASON.day_plan_pending} label="Plan pending" /> }]
