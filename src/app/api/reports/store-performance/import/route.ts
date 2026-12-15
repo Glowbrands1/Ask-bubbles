@@ -3,9 +3,7 @@ import { NextResponse } from "next/server";
 import { assertLiveMode, assertWithinRateLimit, errorResponse } from "@/lib/api/respond";
 import { authorizeRequest } from "@/lib/auth/server";
 import { isSameOriginRequest } from "@/lib/google-reviews/csrf";
-import { isReportParseError } from "@/lib/reporting/errors";
-import { MAX_IMPORT_BYTES, parseImportFile, summarizeImport } from "@/lib/reporting/store-performance/parse-file";
-import { StorePerformanceStoreError, saveImport, sha256Of } from "@/lib/reporting/store-performance/repository";
+import { importBatchProblem, importFiles } from "@/lib/reporting/store-performance/import-files";
 
 /**
  * /api/reports/store-performance/import — LOAD BCS REPORT FILES INTO THE STORE PERFORMANCE REPORT (Pau, 14 Dec 2026:
@@ -24,7 +22,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 const NO_STORE = { "Cache-Control": "no-store" };
-const MAX_FILES = 10;
 
 export async function POST(request: Request) {
   try {
@@ -37,34 +34,11 @@ export async function POST(request: Request) {
 
     const form = await request.formData().catch(() => null);
     const files = (form?.getAll("file") ?? []).filter((entry): entry is File => entry instanceof File && entry.size > 0);
-    if (files.length === 0) return NextResponse.json({ error: "Choose at least one file to import." }, { status: 400, headers: NO_STORE });
-    if (files.length > MAX_FILES) return NextResponse.json({ error: `Import at most ${MAX_FILES} files at a time.` }, { status: 400, headers: NO_STORE });
+    const problem = importBatchProblem(files);
+    if (problem) return NextResponse.json({ error: problem }, { status: 400, headers: NO_STORE });
 
     const by = context.identity.displayName || context.identity.email || null;
-    const results = [];
-    for (const file of files) {
-      if (file.size > MAX_IMPORT_BYTES) {
-        results.push({ fileName: file.name, ok: false, error: "The file is larger than 15 MB. Nothing was imported from it." });
-        continue;
-      }
-      try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        const payload = await parseImportFile(file.name, bytes);
-        const saved = await saveImport(payload, { fileName: file.name, sha256: sha256Of(bytes), by });
-        results.push({ fileName: file.name, ok: true, replaced: saved.replaced, summary: summarizeImport(payload) });
-      } catch (error) {
-        if (isReportParseError(error)) {
-          results.push({ fileName: file.name, ok: false, error: `${error.message} Nothing was imported from it.` });
-          continue;
-        }
-        if (error instanceof StorePerformanceStoreError) {
-          results.push({ fileName: file.name, ok: false, error: error.message });
-          continue;
-        }
-        throw error;
-      }
-    }
-    const status = results.every((result) => !result.ok) ? 422 : 200;
+    const { results, status } = await importFiles(files, by);
     return NextResponse.json({ results }, { status, headers: NO_STORE });
   } catch (error) {
     return errorResponse(error, "reports/store-performance/import");

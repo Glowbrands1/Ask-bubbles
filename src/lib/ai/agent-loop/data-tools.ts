@@ -26,6 +26,7 @@ import { formatCentral } from "@/features/l10/lib/when";
 import { reportingScopeOf, type ReportingScope } from "@/lib/reporting/scope/authorized-locations";
 import type { StorePerformanceLoad, StorePerformanceRequest } from "@/lib/reporting/store-performance/load-view";
 import { storePerformanceForModel } from "@/lib/reporting/store-performance/for-model";
+import { buildDataStatusView, dataStatusForModel, type StoredRun } from "@/lib/reporting/bcs-status/view";
 
 /*
  * ============================================================================
@@ -107,6 +108,11 @@ export interface DataToolDeps {
    * Optional, so a test's deps that predate it read the real report.
    */
   readonly loadStorePerformance?: (scope: ReportingScope, request: StorePerformanceRequest) => Promise<StorePerformanceLoad>;
+  /**
+   * Reports > Store Performance > Data status (administrators): the BCS nightly runs, newest first (`listBcsRuns`, what
+   * the panel's route reads). Optional, so a test's deps that predate it read the real table.
+   */
+  readonly loadBcsRuns?: () => Promise<readonly StoredRun[]>;
 }
 
 /** What read_follow_ups reads: the follow-up queue's counts and forms (`follow-up-queue.ts`). */
@@ -194,6 +200,7 @@ export const DEFAULT_DATA_TOOL_DEPS: DataToolDeps = {
     return meetingContentFromHub(email, key, part, version);
   },
   loadStorePerformance: async (scope, request) => (await import("@/lib/reporting/store-performance/load-view")).loadStorePerformanceView(scope, request),
+  loadBcsRuns: async () => (await import("@/lib/reporting/bcs-status/repository")).listBcsRuns(),
   loadFollowUpQueue: async ({ subject, verified, role, scope, today }) => {
     if (!verified || !subject || !scope) return null;
     const [{ pageFormsAccess }, { readFollowUpQueue }, { followUpState }] = await Promise.all([
@@ -1047,12 +1054,36 @@ export async function readWhatsNew(context: DataToolContext, input: { since?: un
 export const STORE_PERFORMANCE_SOURCE = "Reports > Store Performance";
 
 /**
+ * The Data status panel (administrators only, the panel's own check: Manage integrations): the BCS reporting server's
+ * latest run, its steps and the last 7 runs, the same view the panel shows (`buildDataStatusView`). Undefined for anyone
+ * else, so the status never reaches a manager's chat.
+ */
+async function dataStatusFor(context: DataToolContext, deps: DataToolDeps): Promise<Record<string, unknown> | undefined> {
+  if (!hasPermission(activePermissionMatrix(), context.actor.role, "manage_integrations")) return undefined;
+  const now = context.now ?? new Date();
+  try {
+    const runs = await (deps.loadBcsRuns ?? DEFAULT_DATA_TOOL_DEPS.loadBcsRuns!)();
+    return dataStatusForModel(buildDataStatusView(runs, now), now);
+  } catch {
+    return { unavailable: "The nightly run status could not be read just now. Say so in one line if asked about it." };
+  }
+}
+
+/**
  * read_store_performance({tab?, window?, week?, store?, district?, date?}) (Pau, 14 Dec 2026; CLAUDE.md §5): Reports > Store
  * Performance, as this manager's page shows it: the page's own permission (View reports), the page's own load
  * (`loadStorePerformanceView`) and so the page's own stores (a manager's own stores among the seven; a global admin all
- * seven). Every figure the files do not hold comes back as "pending: <why>", never a number.
+ * seven). Every figure the files do not hold comes back as "pending: <why>", never a number. For an administrator it
+ * also carries `data_status`, the page's Data status panel (Pau, 15 Dec 2026).
  */
 export async function readStorePerformance(context: DataToolContext, input: Record<string, unknown>, deps: DataToolDeps = DEFAULT_DATA_TOOL_DEPS): Promise<ToolResult> {
+  const result = await readStorePerformanceFigures(context, input, deps);
+  if ("refused" in result && String(result.refused).startsWith("This account's role")) return result;
+  const dataStatus = await dataStatusFor(context, deps);
+  return dataStatus ? { ...result, data_status: dataStatus } : result;
+}
+
+async function readStorePerformanceFigures(context: DataToolContext, input: Record<string, unknown>, deps: DataToolDeps = DEFAULT_DATA_TOOL_DEPS): Promise<ToolResult> {
   if (!hasPermission(activePermissionMatrix(), context.actor.role, READER_PERMISSION.read_store_performance)) {
     return { source: STORE_PERFORMANCE_SOURCE, refused: "This account's role does not open Reports. Nothing was read; say so plainly, in one line, and give no figure." };
   }
@@ -1186,7 +1217,7 @@ export function dataToolSpecs(config: AppConfig) {
     {
       name: "read_store_performance",
       description:
-        "Reports > Store Performance for the manager's stores among the seven on the report (a global admin: all seven), from Buff City Soap's own files (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events) and Woven's scheduled hours and Labor Plan. tab sales (default): in-store, SFS, BOPIS and total net sales against the same days last year, transactions, average ticket, labor %, the strongest and weakest stores, and each fiscal period's sales. tab labor: scheduled hours (Labor Review by week, PTD and YTD; Woven by day and for last year) against last year, sales per scheduled hour, hours worked (Revel), Labor Plan (Woven's daily Labor Plan summed over exactly the window's days, so day and wtd have one too; only when no daily plan is imported, Woven's weekly plan summed over the complete Monday-to-Sunday weeks inside the window) and Actual % of Plan (Revel hours worked on those same days or weeks ÷ the plan; a day with no daily plan comes back as \"Plan pending\" with the days listed, a week with no weekly plan as \"No plan in Woven\"), the period's weeks, and the rest of the period's schedule. tab production: waste, production entries, units, on hand, and par (each store's par units from the BCS Product Display Quantity Form and par value = par quantity × MarketMan item cost, summed; one store: each item's on hand against par; an item with no par comes back as \"No par\", a missing cost as \"No cost\"). window: day, wtd, ptd (default), ytd, or week (one complete fiscal week, Monday to Sunday, with week = its Monday as YYYY-MM-DD; default the latest complete week; last year is the same fiscal week). store: a store number or name. Use it for \"how are sales this period?\", \"which stores are behind last year?\", \"how many hours did Omaha Dodge schedule this week vs last year?\", \"what's our sales per labor hour?\", \"how much waste this period?\", \"how did we do last week?\" (window week), \"are we over our labor plan?\", \"what's today's labor plan?\" (tab labor, window day), \"what's our par value?\" (tab production). Any figure not in the files comes back as pending with why: say it is pending, never estimate it." + pagesToolLine(config.readablePages, "read_store_performance"),
+        "Reports > Store Performance for the manager's stores among the seven on the report (a global admin: all seven), from Buff City Soap's own files (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events) and Woven's scheduled hours and Labor Plan. tab sales (default): in-store, SFS, BOPIS and total net sales against the same days last year, transactions, average ticket, labor %, the strongest and weakest stores, and each fiscal period's sales. tab labor: scheduled hours (Labor Review by week, PTD and YTD; Woven by day and for last year) against last year, sales per scheduled hour, hours worked (Revel), Labor Plan (Woven's daily Labor Plan summed over exactly the window's days, so day and wtd have one too; only when no daily plan is imported, Woven's weekly plan summed over the complete Monday-to-Sunday weeks inside the window) and Actual % of Plan (Revel hours worked on those same days or weeks ÷ the plan; a day with no daily plan comes back as \"Plan pending\" with the days listed, a week with no weekly plan as \"No plan in Woven\"), the period's weeks, and the rest of the period's schedule. tab production: waste, production entries, units, on hand, and par (each store's par units from the BCS Product Display Quantity Form and par value = par quantity × MarketMan item cost, summed; one store: each item's on hand against par; an item with no par comes back as \"No par\", a missing cost as \"No cost\"). window: day, wtd, ptd (default), ytd, or week (one complete fiscal week, Monday to Sunday, with week = its Monday as YYYY-MM-DD; default the latest complete week; last year is the same fiscal week). store: a store number or name. Use it for \"how are sales this period?\", \"which stores are behind last year?\", \"how many hours did Omaha Dodge schedule this week vs last year?\", \"what's our sales per labor hour?\", \"how much waste this period?\", \"how did we do last week?\" (window week), \"are we over our labor plan?\", \"what's today's labor plan?\" (tab labor, window day), \"what's our par value?\" (tab production). Any figure not in the files comes back as pending with why: say it is pending, never estimate it. For an administrator it also returns data_status, the page's Data status panel: the BCS reporting server's nightly run (latest result PASS, FAIL or RUNNING, its as-of date, start and finish in Manila time, each step's result: Domo, Woven, Revel intake, Build, Finished report, Bubbles parser check, Send/upload) and the last 7 runs; use it for \"did last night's run pass?\", \"is the BCS run done?\", \"which step failed?\"." + pagesToolLine(config.readablePages, "read_store_performance"),
       input_schema: {
         type: "object",
         properties: {
