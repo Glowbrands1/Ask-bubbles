@@ -70,6 +70,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
     list.map((card) => ({
       [card.label]: card.value ?? (card.pendingLabel ? gap({ label: card.pendingLabel, reason: card.pendingReason ?? "" }) : missing(card.pendingReason ?? "not in the imported files")),
       ...(card.changeLabel ? { change: card.changeLabel } : {}),
+      ...(card.note ? { note: card.note } : {}),
     }));
 
   if (filters.tab === "labor") {
@@ -139,6 +140,14 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       on_hand_units: or(fmtCount(r.onHandUnits)),
       par_units: fmtCount(r.parUnits) ?? gap(r.parGap),
       par_value: fmtMoney(r.parValue) ?? gap(r.parGap),
+      // A partial par value (Pau, 16 Dec 2026): the sum over the priced par items, with how many have no cost.
+      ...(r.parValue !== null && r.parNote
+        ? {
+            par_value_note: `${r.parNote}: covers only the par items that have a MarketMan cost; a missing cost adds nothing and is never estimated`,
+            par_items_missing_cost: r.parMissingCost ?? 0,
+            ...(r.parStoresLeftOut.length ? { par_stores_not_included: r.parStoresLeftOut.map(storeName) } : {}),
+          }
+        : {}),
     });
     const items = production.parItems;
     return {

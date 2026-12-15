@@ -3,7 +3,7 @@ import { expect, vi } from "vitest";
 import { __setDataToolDepsForTests } from "@/lib/ai/agent-loop/data-tools";
 import { filtersFromRequest, storeIdsInScope } from "@/lib/reporting/store-performance/load-view";
 import { syntheticSources, syntheticSourcesWithDailyPlan } from "@/lib/reporting/store-performance/synthetic-fixture";
-import { buildStorePerformanceView, type StorePerformanceSources } from "@/lib/reporting/store-performance/view";
+import { buildStorePerformanceView } from "@/lib/reporting/store-performance/view";
 
 import { WEST_DODGE, type ReplayCase } from "./cases";
 import { LOOP_STAFF } from "./loop-roster";
@@ -23,13 +23,13 @@ import { lastResult, loopStandIn, type LoopView } from "./loop-stand-in";
 const REPORT =
   "Pau, 14 Dec 2026: \"Add a Labor tab that compares sales to scheduled hours and to the same period last year… show those, plus any missing last-year or par numbers, as pending. Never make up a number.\"";
 
-function scriptedReport(sources: () => StorePerformanceSources = syntheticSources) {
+function scriptedReport(sources = syntheticSources()) {
   const requests: Record<string, unknown>[] = [];
   __setDataToolDepsForTests({
     loadStorePerformance: async (scope, request) => {
       requests.push({ ...request });
       const storeIds = storeIdsInScope(scope);
-      return { status: "ok", view: buildStorePerformanceView(sources(), filtersFromRequest(request), storeIds) };
+      return { status: "ok", view: buildStorePerformanceView(sources, filtersFromRequest(request), storeIds) };
     },
   });
   return requests;
@@ -156,7 +156,7 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
       t.as("location_manager", WEST_DODGE);
       // Since 15 Dec 2026 the Labor Plan is Woven's daily plan only (the weekly plan is never used), so this case reads
       // the fixture with the daily plan imported.
-      scriptedReport(syntheticSourcesWithDailyPlan);
+      scriptedReport(syntheticSourcesWithDailyPlan());
       try {
         const model = loopStandIn((view: LoopView) =>
           lastResult(view, "read_store_performance")
@@ -205,6 +205,39 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
         const store = (output.by_store as Record<string, string>[])[0];
         expect(store, "10 × $2 + 4 × $3 + 2 × $5").toMatchObject({ on_hand_units: "15", par_units: "16", par_value: "$42" });
         expect(JSON.stringify(output.par_by_item), "an item the form has no par for").toMatch(/"sku":"SKU-E"[^}]*"par_units":"No par: /);
+        expect(JSON.stringify(output), "another store's figures reached a manager who cannot see it").not.toContain("Bellevue");
+      } finally {
+        __setDataToolDepsForTests(null);
+      }
+    },
+  },
+  {
+    id: "dec16-store-performance-partial-par-value",
+    title: "\"what's our par value?\" when one of Omaha Dodge's par items has no MarketMan cost: the priced items' sum and \"1 item missing cost\" reach the model, never \"No cost\" or an estimate",
+    report:
+      "Pau, 16 Dec 2026: \"when some, but not all, par items have a cost, show the sum over the items that DO have a cost, plus a clear note with the number of par items missing a cost, e.g. \\\"$1,234 · 11 items missing cost\\\".\"",
+    status: "fixed",
+    async run(t) {
+      vi.setSystemTime(new Date("2026-12-16T16:00:00Z"));
+      t.directory([...LOOP_STAFF]);
+      t.as("location_manager", WEST_DODGE);
+      const base = syntheticSources();
+      const costs = base.itemCosts!.payload;
+      // SKU-B has no cost: Omaha Dodge's par value is 10 × $2 + 2 × $5 = $30, with 1 item missing cost.
+      scriptedReport({ ...base, itemCosts: { ...base.itemCosts!, payload: { ...costs, costs: costs.costs.filter((cost) => cost.sku !== "SKU-B") } } });
+      try {
+        const model = loopStandIn((view: LoopView) =>
+          lastResult(view, "read_store_performance") ? { text: "Here is your par." } : { tool: "read_store_performance", input: { tab: "production" } },
+        );
+        t.loopModel!(model);
+        await t.thread().say("what's our par value?");
+        expect(model.views[0]?.system, "the rules say how to give a partial par value").toMatch(/par_value_note/);
+        const output = outputOf(model);
+        const store = (output.by_store as Record<string, unknown>[])[0];
+        expect(store, "the priced items' sum, with the count").toMatchObject({ par_units: "16", par_value: "$30", par_items_missing_cost: 1 });
+        expect(String(store.par_value_note)).toMatch(/^1 item missing cost: covers only the par items that have a MarketMan cost/);
+        expect(JSON.stringify(output.headline)).toMatch(/"Par value":"\$30","note":"1 item missing cost"/);
+        expect(JSON.stringify(output.what_this_period_shows)).toMatch(/par value \$30, over the priced par items only \(1 item missing cost\)/);
         expect(JSON.stringify(output), "another store's figures reached a manager who cannot see it").not.toContain("Bellevue");
       } finally {
         __setDataToolDepsForTests(null);

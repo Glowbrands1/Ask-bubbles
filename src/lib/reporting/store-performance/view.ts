@@ -226,9 +226,18 @@ export interface ProductionRow {
   readonly avgWeeklySalesUnits: number | null;
   /** The display form's par quantities, summed: units. */
   readonly parUnits: number | null;
-  /** Σ par quantity × item cost over the store's par items; null unless every one has a cost. */
+  /**
+   * Σ par quantity × item cost over the store's par items that have a cost (Pau, 16 Dec 2026): a partial sum
+   * when some have none (`parMissingCost` > 0, said in `parNote`); null when none has a cost.
+   */
   readonly parValue: number | null;
-  /** Why parValue (or parUnits) is missing, when it is. */
+  /** Par items (display form rows) with no MarketMan cost; they add nothing to parValue. Null without par data. */
+  readonly parMissingCost: number | null;
+  /** Totals only: stores in scope with no par value (No par, No cost, Not imported), left out of the total's par value. */
+  readonly parStoresLeftOut: readonly ViewStore[];
+  /** Beside a partial par value: "11 items missing cost" (and, on the totals, "1 store not included"). Null when complete or missing. */
+  readonly parNote: string | null;
+  /** Why parValue (or parUnits) is missing or partial, when it is. */
   readonly parGap: PlanGap | null;
   readonly parPendingReason: string | null;
 }
@@ -256,6 +265,8 @@ export interface HeadlineCard {
   readonly pendingReason?: string;
   /** The pill's text when the figure is missing and "Pending"/"No data" would not say why ("No par", "No cost"). */
   readonly pendingLabel?: string;
+  /** Beside a value that covers only part of what it names ("11 items missing cost"). */
+  readonly note?: string;
 }
 
 export interface Mover {
@@ -1030,10 +1041,15 @@ function sumPresentOrNull(values: readonly (number | null)[]): number | null {
 
 /**
  * PAR (Pau, 14 Dec 2026): per store, the display form's par quantity per item
- * × that item's MarketMan cost, summed. The store's par value is missing
- * ("No cost") unless every par item has a cost: a sum over some items would
- * read as the store's par. Costs are the store's own when the export names
- * stores, else the export's one cost for the item.
+ * × that item's MarketMan cost, summed. Costs are the store's own when the
+ * export names stores, else the export's one cost for the item.
+ *
+ * PARTIAL, WITH THE COUNT (Pau, 16 Dec 2026, replacing 14 Dec's "never a part
+ * sum"): when some par items have no cost, the par value is the sum over the
+ * items that have one, and `parMissingCost` counts the rest; the page says
+ * "N items missing cost" beside it. A missing cost adds nothing: never
+ * estimated, averaged or borrowed. A $0 cost is a cost. With no item priced the
+ * value stays "No cost".
  */
 function parFor(sources: StorePerformanceSources, storeId: string) {
   const form = sources.displayPar?.payload;
@@ -1046,9 +1062,23 @@ function parFor(sources: StorePerformanceSources, storeId: string) {
   };
   const priced = items.map((item) => ({ ...item, unitCost: costOf(item.sku) }));
   const parUnits = form ? (items.length ? items.reduce((sum, item) => sum + item.parQty, 0) : null) : null;
-  const parValue = priced.length && priced.every((item) => item.unitCost !== null) ? priced.reduce((sum, item) => sum + item.parQty * item.unitCost!, 0) : null;
-  const gap: PlanGap | null = !form ? PAR_GAP.no_form : items.length === 0 ? PAR_GAP.store_no_par : !costs ? PAR_GAP.no_cost_file : parValue === null ? PAR_GAP.missing_cost : null;
-  return { priced, parUnits, parValue, gap };
+  const withCost = priced.filter((item) => item.unitCost !== null);
+  const parValue = withCost.length ? withCost.reduce((sum, item) => sum + item.parQty * item.unitCost!, 0) : null;
+  const missingCost = items.length ? items.length - withCost.length : null;
+  const gap: PlanGap | null = !form ? PAR_GAP.no_form : items.length === 0 ? PAR_GAP.store_no_par : !costs ? PAR_GAP.no_cost_file : missingCost ? PAR_GAP.missing_cost : null;
+  return { priced, parUnits, parValue, missingCost, gap };
+}
+
+/** "1 item missing cost", "11 items missing cost". */
+export function parMissingCostText(count: number): string {
+  return `${count.toLocaleString("en-US")} item${count === 1 ? "" : "s"} missing cost`;
+}
+
+/** The note beside a partial par value; null when the value is complete or missing. */
+function parNoteFor(parValue: number | null, missingCost: number | null, leftOut: number): string | null {
+  if (parValue === null) return null;
+  const parts = [missingCost ? parMissingCostText(missingCost) : null, leftOut ? `${leftOut} store${leftOut === 1 ? "" : "s"} not included` : null].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
 }
 
 function parItemRows(sources: StorePerformanceSources, storeId: string): ParItemRow[] {
@@ -1082,6 +1112,23 @@ function parItemRows(sources: StorePerformanceSources, storeId: string): ParItem
   return [...rows.values()].sort((a, b) => ((a.category ?? "") === (b.category ?? "") ? a.item.localeCompare(b.item) : (a.category ?? "").localeCompare(b.category ?? "")));
 }
 
+/** The "Par value is not complete" notice: why it is missing, or what a partial value leaves out. Null when complete. */
+function parNotice(totals: ProductionRow, leftOut: readonly ProductionRow[]): string | null {
+  if (totals.parValue === null) return totals.parGap?.reason ?? null;
+  const sentences: string[] = [];
+  const missing = totals.parMissingCost ?? 0;
+  if (missing > 0) {
+    sentences.push(
+      `The par value shown (${fmtMoney(totals.parValue)}) covers only the par items that have a MarketMan cost: ${missing.toLocaleString("en-US")} par item${missing === 1 ? " has" : "s have"} no cost in MarketMan's export and add${missing === 1 ? "s" : ""} nothing to it. No cost is estimated.`,
+    );
+  }
+  if (leftOut.length > 0) {
+    const named = leftOut.map((row) => `${row.store.name} (${row.parGap?.label ?? "No par value"})`).join(", ");
+    sentences.push(`${named} ${leftOut.length === 1 ? "has" : "have"} no par value and ${leftOut.length === 1 ? "is" : "are"} not in the total.`);
+  }
+  return sentences.length ? sentences.join(" ") : null;
+}
+
 function buildProduction(sources: StorePerformanceSources, context: WindowContext, stores: readonly ViewStore[]): StorePerformanceView["production"] {
   const waste = sources.productionWaste?.payload;
   const plan = sources.production?.payload;
@@ -1109,13 +1156,26 @@ function buildProduction(sources: StorePerformanceSources, context: WindowContex
       avgWeeklySalesUnits: p?.avgWeeklySalesUnits ?? null,
       parUnits: par.parUnits,
       parValue: par.parValue,
+      parMissingCost: par.missingCost,
+      parStoresLeftOut: [],
+      parNote: parNoteFor(par.parValue, par.missingCost, 0),
       parGap: par.gap,
       parPendingReason: par.gap?.reason ?? null,
     };
   });
   const sum = (pick: (row: ProductionRow) => number | null) => sumAll(rows.map(pick));
-  const totalParValue = sum((row) => row.parValue);
-  const totalParGap = totalParValue === null ? (rows.find((row) => row.parGap === PAR_GAP.missing_cost)?.parGap ?? rows.find((row) => row.parGap)?.parGap ?? null) : null;
+  // Par value alone sums the stores that have one (Pau, 16 Dec 2026): a store with no par value (No par, No cost,
+  // Not imported) adds nothing and is named as left out. Every other total stays null when any store is missing.
+  const valued = rows.filter((row) => row.parValue !== null);
+  const totalParValue = valued.length ? valued.reduce((total, row) => total + row.parValue!, 0) : null;
+  const totalMissingCost = valued.length ? valued.reduce((total, row) => total + (row.parMissingCost ?? 0), 0) : null;
+  const parLeftOut = valued.length ? rows.filter((row) => row.parValue === null) : [];
+  const totalParGap =
+    totalParValue === null
+      ? (rows.find((row) => row.parGap === PAR_GAP.missing_cost)?.parGap ?? rows.find((row) => row.parGap)?.parGap ?? null)
+      : totalMissingCost
+        ? PAR_GAP.missing_cost
+        : (parLeftOut[0]?.parGap ?? null);
   const totals: ProductionRow | null = rows.length
     ? {
         store: { id: "total", number: "", name: rows.length === 1 ? rows[0].store.name : `${rows.length} stores`, district: null },
@@ -1135,11 +1195,14 @@ function buildProduction(sources: StorePerformanceSources, context: WindowContex
         avgWeeklySalesUnits: sum((row) => row.avgWeeklySalesUnits),
         parUnits: sum((row) => row.parUnits),
         parValue: totalParValue,
+        parMissingCost: totalMissingCost,
+        parStoresLeftOut: parLeftOut.map((row) => row.store),
+        parNote: parNoteFor(totalParValue, totalMissingCost, parLeftOut.length),
         parGap: totalParGap,
         parPendingReason: totalParGap?.reason ?? null,
       }
     : null;
-  const parPendingReason = totals?.parGap?.reason ?? null;
+  const parPendingReason = totals ? parNotice(totals, parLeftOut) : null;
   const through = isWeek ? fmtRange(context.dates?.start, context.dates?.end) : waste ? fmtRange(waste.periodStart, waste.asOf) : null;
   // Only a missing figure carries the reason: a week's waste has no last year to compare with.
   const weekReason = (value: number | null) => (isWeek && value === null ? { pendingReason: PENDING_REASON.week_waste } : {});
@@ -1161,6 +1224,7 @@ function buildProduction(sources: StorePerformanceSources, context: WindowContex
             .filter(Boolean)
             .join(". "),
           ...(totals.parGap ? { pendingReason: totals.parGap.reason, pendingLabel: totals.parGap.label } : {}),
+          ...(totals.parNote ? { note: totals.parNote } : {}),
         },
       ]
     : [];
@@ -1286,7 +1350,8 @@ function interpret(input: {
     if (isWeek) points.push("On hand is the BCS Production file's current week, and par is the display form's, whichever week is chosen.");
     if (p) {
       const units = p.parUnits !== null ? `Par is ${p.parUnits.toLocaleString("en-US")} units${p.onHandUnits !== null ? ` against ${p.onHandUnits.toLocaleString("en-US")} on hand` : ""}` : null;
-      if (p.parValue !== null) points.push(`${units ?? "Par"}; par value ${fmtMoney(p.parValue)}.`);
+      if (p.parValue !== null && p.parNote) points.push(`${units ?? "Par"}; par value ${fmtMoney(p.parValue)}, over the priced par items only (${p.parNote}). ${production.parPendingReason ?? ""}`.trim());
+      else if (p.parValue !== null) points.push(`${units ?? "Par"}; par value ${fmtMoney(p.parValue)}.`);
       else if (p.parGap) points.push(`${units ? `${units}; par value` : "Par"}: ${p.parGap.label}. ${p.parGap.reason}`);
     }
   }
