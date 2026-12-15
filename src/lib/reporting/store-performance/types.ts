@@ -24,7 +24,9 @@ export type ImportKind =
   | "labor_review"
   | "woven_schedule"
   | "woven_labor_plan"
-  | "woven_labor_plan_daily";
+  | "woven_labor_plan_daily"
+  | "display_par"
+  | "item_cost";
 
 export const IMPORT_KIND_LABEL: Readonly<Record<ImportKind, string>> = {
   daily_summary: "BCS Daily Summary",
@@ -35,6 +37,8 @@ export const IMPORT_KIND_LABEL: Readonly<Record<ImportKind, string>> = {
   woven_schedule: "Woven scheduled hours (CSV)",
   woven_labor_plan: "Woven Labor Plan (CSV)",
   woven_labor_plan_daily: "Woven daily Labor Plan (CSV)",
+  display_par: "BCS Product Display Quantity Form",
+  item_cost: "MarketMan item costs",
 };
 
 /**
@@ -146,10 +150,64 @@ export interface ProductionStore {
   readonly parPendingReason: string | null;
 }
 
+/** One item of a store on the Production file's Data tab: what is on hand. */
+export interface ProductionItem {
+  readonly storeId: string;
+  readonly sku: string;
+  readonly item: string;
+  readonly category: string | null;
+  readonly onHandUnits: number | null;
+}
+
 export interface ProductionPayload {
   readonly kind: "production";
   readonly asOf: string;
   readonly stores: readonly ProductionStore[];
+  /** Per item, for the par table (Pau, 14 Dec 2026). Absent in imports made before it. */
+  readonly items?: readonly ProductionItem[];
+  readonly excluded: readonly string[];
+}
+
+/**
+ * One store's par for one item, from the BCS Product Display Quantity Form's
+ * "Display Count Library - Final" tab (Pau, 14 Dec 2026: "Marissa's BCS
+ * Product Display Quantity Form … is the current par for all 7 stores").
+ */
+export interface DisplayParItem {
+  readonly storeId: string;
+  readonly sku: string;
+  readonly item: string;
+  readonly category: string | null;
+  /** The form's Display Value: the par quantity, in units. */
+  readonly parQty: number;
+}
+
+export interface DisplayParPayload {
+  readonly kind: "display_par";
+  /** The form's own date ("Date:" on its Display Form tab). */
+  readonly asOf: string;
+  readonly items: readonly DisplayParItem[];
+  /** How many other stores' rows the form carried (left out). */
+  readonly otherStores: number;
+  readonly excluded: readonly string[];
+}
+
+/**
+ * One item's cost from MarketMan's cost export (Pau, 14 Dec 2026). `storeId`
+ * null: the export names no store, so the cost is every store's.
+ */
+export interface ItemCost {
+  readonly storeId: string | null;
+  readonly sku: string;
+  readonly item: string | null;
+  readonly unitCost: number;
+}
+
+export interface ItemCostPayload {
+  readonly kind: "item_cost";
+  /** The day it was imported: the export carries no date of its own. */
+  readonly asOf: string;
+  readonly costs: readonly ItemCost[];
   readonly excluded: readonly string[];
 }
 
@@ -302,7 +360,9 @@ export type ImportPayload =
   | LaborReviewPayload
   | WovenSchedulePayload
   | WovenLaborPlanPayload
-  | WovenDailyLaborPlanPayload;
+  | WovenDailyLaborPlanPayload
+  | DisplayParPayload
+  | ItemCostPayload;
 
 /** What an import reports back to the person who uploaded it. Counts and names, never figures. */
 export interface ImportSummary {

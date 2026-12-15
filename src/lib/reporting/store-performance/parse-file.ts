@@ -1,7 +1,9 @@
 import { ReportParseError } from "../errors";
-import { readWorkbook } from "../workbook";
+import { readWorkbook, sheetViewFromGrid } from "../workbook";
+import { looksLikeXlsb, readXlsbWorkbook } from "../xlsb";
 
 import { parseDailySummary } from "./parse-daily-summary";
+import { costSheetOf, looksLikeDisplayParForm, parseDisplayParForm, parseItemCosts } from "./parse-par";
 import {
   looksLikeWovenCsv,
   looksLikeWovenDailyLaborPlanCsv,
@@ -9,6 +11,7 @@ import {
   parseWovenDailyLaborPlanCsv,
   parseWovenLaborPlanCsv,
   parseWovenScheduleCsv,
+  splitCsvLine,
 } from "./parse-woven-csv";
 import {
   detectWorkbookKind,
@@ -29,7 +32,8 @@ export const MAX_IMPORT_BYTES = 15 * 1024 * 1024;
  * and a wrong file is refused with the reason rather than read as something
  * it is not.
  */
-export async function parseImportFile(fileName: string, bytes: Uint8Array): Promise<ImportPayload> {
+export async function parseImportFile(fileName: string, bytes: Uint8Array, now: Date = new Date()): Promise<ImportPayload> {
+  const today = now.toISOString().slice(0, 10);
   if (bytes.byteLength === 0) throw new ReportParseError("workbook_unreadable", "The file is empty.");
   if (bytes.byteLength > MAX_IMPORT_BYTES) throw new ReportParseError("workbook_unreadable", "The file is larger than 15 MB.", { status: 413 });
 
@@ -40,10 +44,26 @@ export async function parseImportFile(fileName: string, bytes: Uint8Array): Prom
     if (looksLikeWovenCsv(firstLine)) return parseWovenScheduleCsv(source);
     if (looksLikeWovenLaborPlanCsv(firstLine)) return parseWovenLaborPlanCsv(source);
     if (looksLikeWovenDailyLaborPlanCsv(firstLine)) return parseWovenDailyLaborPlanCsv(source);
+    const grid = source
+      .replace(/^\uFEFF/, "")
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0)
+      .map((line) => splitCsvLine(line).map((cell) => (cell !== "" && Number.isFinite(Number(cell.replace(/[$,]/g, ""))) ? Number(cell.replace(/[$,]/g, "")) : cell)));
+    const costs = costSheetOf({ sheetNames: ["CSV"], sheet: () => sheetViewFromGrid("CSV", grid) });
+    if (costs) return parseItemCosts(costs, today);
     throw new ReportParseError(
       "unsupported_workbook",
-      `"${safeName(fileName)}" is not an Excel workbook, a Woven scheduled-hours CSV (store, date, scheduled hours, actual hours), a Woven Labor Plan CSV (store, week_start, week_end, planned_hours) or a Woven daily Labor Plan CSV (store, date, planned_hours).`,
+      `"${safeName(fileName)}" is not an Excel workbook, a Woven scheduled-hours CSV (store, date, scheduled hours, actual hours), a Woven Labor Plan CSV (store, week_start, week_end, planned_hours), a Woven daily Labor Plan CSV (store, date, planned_hours) or a MarketMan cost export (SKU, Cost).`,
     );
+  }
+
+  // The BCS Product Display Quantity Form is an Excel binary workbook (.xlsb).
+  if (await looksLikeXlsb(bytes)) {
+    const binary = await readXlsbWorkbook(bytes);
+    if (looksLikeDisplayParForm(binary)) return parseDisplayParForm(binary);
+    const costs = costSheetOf(binary);
+    if (costs) return parseItemCosts(costs, today);
+    throw new ReportParseError("unsupported_workbook", `"${safeName(fileName)}" is an .xlsb workbook, but not the BCS Product Display Quantity Form or a MarketMan cost export.`);
   }
 
   const workbook = await readWorkbook(bytes);
@@ -58,11 +78,15 @@ export async function parseImportFile(fileName: string, bytes: Uint8Array): Prom
       return parseProduction(workbook);
     case "production_waste":
       return parseProductionWaste(workbook);
-    default:
+    default: {
+      if (looksLikeDisplayParForm(workbook)) return parseDisplayParForm(workbook);
+      const costs = costSheetOf(workbook);
+      if (costs) return parseItemCosts(costs, today);
       throw new ReportParseError(
         "unsupported_workbook",
-        `"${safeName(fileName)}" is not one of the BCS reports this page reads (Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events).`,
+        `"${safeName(fileName)}" is not one of the files this page reads (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events, the BCS Product Display Quantity Form, or MarketMan's cost export).`,
       );
+    }
   }
 }
 
@@ -118,6 +142,24 @@ export function summarizeImport(payload: ImportPayload): ImportSummary {
         periodLabel: null,
         storesMatched: new Set(payload.days.map((day) => day.storeId)).size,
         rows: payload.days.length,
+      };
+    case "display_par":
+      return {
+        ...base,
+        asOf: payload.asOf,
+        periodLabel: null,
+        storesMatched: new Set(payload.items.map((item) => item.storeId)).size,
+        rows: payload.items.length,
+        excluded: payload.otherStores > 0 ? [`${payload.otherStores} other stores (not on this report)`] : [],
+      };
+    case "item_cost":
+      return {
+        ...base,
+        asOf: payload.asOf,
+        periodLabel: null,
+        storesMatched: new Set(payload.costs.map((cost) => cost.storeId).filter(Boolean)).size,
+        rows: payload.costs.length,
+        excluded: payload.excluded.length > 10 ? [`${payload.excluded.length} other stores (not on this report)`] : payload.excluded,
       };
   }
 }

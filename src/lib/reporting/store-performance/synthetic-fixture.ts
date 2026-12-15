@@ -3,8 +3,11 @@ import type {
   ConsolidatedPayload,
   DailySummaryPayload,
   LaborPlanDay,
+  DisplayParPayload,
+  ItemCostPayload,
   LaborPlanWeek,
   LaborReviewPayload,
+  ProductionPayload,
   ProductionWastePayload,
   ScheduleDay,
   WindowFigures,
@@ -36,6 +39,13 @@ import type { StorePerformanceSources } from "./view";
  * 220 h the week of Dec 7; Bellevue 40 h and 50 h; Kearney 80 h the week of
  * Nov 23 and no plan (blank) the week of Nov 30. No store has a plan before
  * Nov 23.
+ *
+ * Par (display form of 2026-05-12 × MarketMan cost): Omaha Dodge has SKU-A
+ * par 10 at $2, SKU-B par 4 at $3 and SKU-C par 2 at its own $5 (the export's
+ * $9 for SKU-C is every other store's): 16 units, $42. Bellevue has SKU-A par 5
+ * and SKU-D par 6, and SKU-D has no cost, so its par value is "No cost".
+ * Kearney is not on the form: "No par". The Production file has Omaha Dodge
+ * on hand SKU-A 8, SKU-B 4 and SKU-E 3 (SKU-E is not on the form: "No par").
  */
 
 const figures = (inStore: number, ly: number | null, tx: number, labor: number): WindowFigures => ({
@@ -232,18 +242,60 @@ const laborPlan: LaborPlanWeek[] = [
   { storeId: SYNTHETIC_STORES.kearney, weekStart: "2026-11-30", plannedHours: null },
 ];
 
+const production: ProductionPayload = {
+  kind: "production",
+  asOf: "2026-12-07",
+  stores: [
+    { storeId: SYNTHETIC_STORES.dodge, skuCount: 3, onHandUnits: 15, avgWeeklySalesUnits: 12, parReported: 0, parPending: 3, parValue: null, amountToProduce: null, parPendingReason: "Needs display counts" },
+  ],
+  items: [
+    { storeId: SYNTHETIC_STORES.dodge, sku: "SKU-A", item: "Item A", category: "Bars", onHandUnits: 8 },
+    { storeId: SYNTHETIC_STORES.dodge, sku: "SKU-B", item: "Item B", category: "Bars", onHandUnits: 4 },
+    { storeId: SYNTHETIC_STORES.dodge, sku: "SKU-E", item: "Item E", category: "Scrubs", onHandUnits: 3 },
+  ],
+  excluded: [],
+};
+
+const displayPar: DisplayParPayload = {
+  kind: "display_par",
+  asOf: "2026-05-12",
+  items: [
+    { storeId: SYNTHETIC_STORES.dodge, sku: "SKU-A", item: "Item A", category: "Bars", parQty: 10 },
+    { storeId: SYNTHETIC_STORES.dodge, sku: "SKU-B", item: "Item B", category: "Bars", parQty: 4 },
+    { storeId: SYNTHETIC_STORES.dodge, sku: "SKU-C", item: "Item C", category: "Bars", parQty: 2 },
+    { storeId: SYNTHETIC_STORES.bellevue, sku: "SKU-A", item: "Item A", category: "Bars", parQty: 5 },
+    { storeId: SYNTHETIC_STORES.bellevue, sku: "SKU-D", item: "Item D", category: "Scrubs", parQty: 6 },
+  ],
+  otherStores: 0,
+  excluded: [],
+};
+
+const itemCosts: ItemCostPayload = {
+  kind: "item_cost",
+  asOf: "2026-12-14",
+  costs: [
+    { storeId: null, sku: "SKU-A", item: "Item A", unitCost: 2 },
+    { storeId: null, sku: "SKU-B", item: "Item B", unitCost: 3 },
+    { storeId: null, sku: "SKU-C", item: "Item C", unitCost: 9 },
+    { storeId: SYNTHETIC_STORES.dodge, sku: "SKU-C", item: "Item C", unitCost: 5 },
+  ],
+  excluded: [],
+};
+
 export function syntheticSources(): StorePerformanceSources {
   return {
     dailySummary: { payload: dailySummary, fileName: "synthetic-daily-summary.xlsx", importedAt: IMPORTED },
     consolidated: { payload: consolidated, fileName: "synthetic-consolidated.xlsx", importedAt: IMPORTED },
     laborReview: { payload: laborReview, fileName: "synthetic-labor-review.xlsx", importedAt: IMPORTED },
-    production: null,
+    production: { payload: production, fileName: "synthetic-production.xlsx", importedAt: IMPORTED },
     productionWaste: { payload: productionWaste, fileName: "synthetic-production-waste.xlsx", importedAt: IMPORTED },
     schedule: schedule(),
     scheduleSource: { fileName: "synthetic-woven.csv", importedAt: IMPORTED, lastDate: "2027-01-03" },
     reportDates: ["2026-12-12"],
     laborPlan,
     laborPlanSource: { fileName: "synthetic-labor-plan.csv", importedAt: IMPORTED, lastWeek: "2026-12-07" },
+    displayPar: { payload: displayPar, fileName: "synthetic-display-form.xlsb", importedAt: IMPORTED },
+    itemCosts: { payload: itemCosts, fileName: "synthetic-marketman-costs.csv", importedAt: IMPORTED },
   };
 }
 

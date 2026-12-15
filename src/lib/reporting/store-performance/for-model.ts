@@ -150,15 +150,33 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       units_produced: or(fmtCount(r.unitsProduced)),
       production_value: or(fmtMoney(r.productionValue)),
       on_hand_units: or(fmtCount(r.onHandUnits)),
-      par_value: or(fmtMoney(r.parValue), r.parPendingReason ?? PENDING_REASON.par),
+      par_units: fmtCount(r.parUnits) ?? gap(r.parGap),
+      par_value: fmtMoney(r.parValue) ?? gap(r.parGap),
     });
+    const items = production.parItems;
     return {
       ...base,
       view: "Production & Waste",
       window: isWeek ? base.window : { name: "Period to date", through: fmtDate(production.wasteThrough) },
       headline: cards(production.cards),
+      par_source: production.parFormDate ? `BCS Product Display Quantity Form of ${fmtDate(production.parFormDate)} (par quantity) × MarketMan item cost` : missing(PENDING_REASON.par_form_missing),
       by_store: production.rows.map(row),
       ...(production.totals && production.rows.length > 1 ? { total: row(production.totals) } : {}),
+      ...(items.length > 0
+        ? {
+            par_by_item: items.map((item) => ({
+              item: item.item,
+              sku: item.sku,
+              ...(item.category ? { category: item.category } : {}),
+              on_hand_units: fmtCount(item.onHandUnits) ?? "no count",
+              par_units: fmtCount(item.parQty) ?? `No par: ${PENDING_REASON.no_par}`,
+              unit_cost: fmtMoney(item.unitCost, true) ?? (item.parQty === null ? "no par" : gap(item.gap)),
+              par_value: fmtMoney(item.parValue, true) ?? gap(item.gap),
+            })),
+            items_without_par: items.filter((item) => item.parQty === null).length,
+            items_without_cost: items.filter((item) => item.parQty !== null && item.unitCost === null).length,
+          }
+        : {}),
       note: NOTE,
     };
   }

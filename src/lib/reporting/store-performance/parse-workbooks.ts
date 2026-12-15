@@ -24,6 +24,7 @@ import type {
   LaborReviewPayload,
   LaborReviewStore,
   LaborReviewWindow,
+  ProductionItem,
   ProductionPayload,
   ProductionStore,
   ProductionWasteDay,
@@ -249,6 +250,10 @@ export function parseProduction(workbook: WorkbookView): ProductionPayload {
   const avg = col("4 Week Sales Average");
   const par = col("Par Value");
   const produce = col("Amount to Produce");
+  const skuColumn = col("SKU");
+  const itemColumn = col("Item Description");
+  const categoryColumn = col("SKU Category Name");
+  const items: ProductionItem[] = [];
   const excluded = new Set<string>();
   const byStore = new Map<string, { sku: number; onHand: (number | null)[]; avg: (number | null)[]; par: (number | null)[]; produce: (number | null)[]; pending: number; reason: string | null }>();
   for (let row = header + 1; row <= sheet.rowCount; row += 1) {
@@ -262,6 +267,10 @@ export function parseProduction(workbook: WorkbookView): ProductionPayload {
     const entry = byStore.get(store.id) ?? { sku: 0, onHand: [], avg: [], par: [], produce: [], pending: 0, reason: null };
     entry.sku += 1;
     entry.onHand.push(num(sheet, row, onHand));
+    const sku = text(sheet, row, skuColumn);
+    if (sku) {
+      items.push({ storeId: store.id, sku, item: text(sheet, row, itemColumn) ?? sku, category: text(sheet, row, categoryColumn), onHandUnits: num(sheet, row, onHand) });
+    }
     entry.avg.push(num(sheet, row, avg));
     const parValue = num(sheet, row, par);
     entry.par.push(parValue);
@@ -288,7 +297,7 @@ export function parseProduction(workbook: WorkbookView): ProductionPayload {
     amountToProduce: entry.produce.every((value) => value !== null) ? sumPresent(entry.produce) : null,
     parPendingReason: entry.reason,
   }));
-  return { kind: "production", asOf, stores, excluded: [...excluded].sort() };
+  return { kind: "production", asOf, stores, items, excluded: [...excluded].sort() };
 }
 
 /* ------------------------------------------------------ production+waste --- */

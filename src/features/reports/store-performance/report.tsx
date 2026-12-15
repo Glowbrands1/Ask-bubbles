@@ -22,6 +22,7 @@ import {
   type DayRow,
   type HeadlineCard,
   type LaborRow,
+  type ParItemRow,
   type ProductionRow,
   type SalesRow,
   type StorePerformanceTab,
@@ -692,20 +693,35 @@ function ProductionTab({ view }: { view: StorePerformanceView }) {
     { key: "units", label: "Units produced", align: "right", render: (row) => <OrPending m={m} value={fmtCount(row.unitsProduced)} /> },
     { key: "value", label: "Production value", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.productionValue)} /> },
     { key: "onhand", label: "On hand", hint: "Units", align: "right", render: (row) => <OrPending m={m} value={fmtCount(row.onHandUnits)} /> },
-    { key: "par", label: "Par value", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.parValue)} reason={row.parPendingReason ?? PENDING_REASON.par} /> },
+    { key: "par-units", label: "Par", hint: "Units", align: "right", render: (row) => <OrPending value={fmtCount(row.parUnits)} reason={row.parGap?.reason} label={row.parGap?.label} /> },
+    { key: "par", label: "Par value", align: "right", render: (row) => <OrPending value={fmtMoney(row.parValue)} reason={row.parGap?.reason} label={row.parGap?.label} /> },
+  ];
+  const itemColumns: Column<ParItemRow>[] = [
+    { key: "item", label: "Item", render: (item) => <span className="font-medium text-foreground">{item.item}</span> },
+    { key: "cat", label: "Category", render: (item) => item.category ?? "" },
+    { key: "onhand", label: "On hand", hint: "Units", align: "right", render: (item) => <OrPending value={fmtCount(item.onHandUnits)} reason="The Production file has no on-hand count for this item." label="No count" /> },
+    { key: "par", label: "Par", hint: "Units", align: "right", render: (item) => <OrPending value={fmtCount(item.parQty)} reason={PENDING_REASON.no_par} label="No par" /> },
+    { key: "cost", label: "Unit cost", align: "right", render: (item) => <OrPending value={fmtMoney(item.unitCost, true)} reason={item.gap?.reason} label={item.parQty === null ? "—" : "No cost"} /> },
+    { key: "value", label: "Par value", align: "right", render: (item) => <OrPending value={fmtMoney(item.parValue, true)} reason={item.gap?.reason} label={item.gap?.label} /> },
   ];
   return (
     <>
       <Cards cards={production.cards} m={m} />
       <Panel
         title="Production and waste by store"
-        description={`Waste and production entries for ${m ? "the week" : "the period to date"}${production.wasteThrough ? ` through ${fmtDate(production.wasteThrough)}` : ""} (BCS Production & Waste Events${m ? ", added up by day" : ""}); on hand and par for the week starting ${fmtDate(production.parWeekStarting) ?? "pending"} (BCS Production).`}
+        description={`Waste and production entries for ${m ? "the week" : "the period to date"}${production.wasteThrough ? ` through ${fmtDate(production.wasteThrough)}` : ""} (BCS Production & Waste Events${m ? ", added up by day" : ""}); on hand for the week starting ${fmtDate(production.parWeekStarting) ?? "pending"} (BCS Production); par from the BCS Product Display Quantity Form${production.parFormDate ? ` of ${fmtDate(production.parFormDate)}` : ""} × MarketMan item cost.`}
       >
         <Table caption="Production and waste by store" rows={production.rows} columns={columns} rowKey={(row) => row.store.id} footer={production.rows.length > 1 ? production.totals : null} minWidth={1300} />
       </Panel>
-      {production.parPendingReason ? (
-        <Notice title="Par values are pending">The Production file says: {production.parPendingReason}.</Notice>
+      {production.parItems.length > 0 ? (
+        <Panel
+          title="On hand against par, by item"
+          description={`Each item's par from the display form, × its MarketMan cost. Items the form has no par for show "No par"; items MarketMan has no cost for show "No cost". Neither is estimated.`}
+        >
+          <Table caption="On hand against par, by item" rows={production.parItems} columns={itemColumns} rowKey={(item) => item.sku} minWidth={820} />
+        </Panel>
       ) : null}
+      {production.parPendingReason ? <Notice title="Par value is not complete">{production.parPendingReason}</Notice> : null}
     </>
   );
 }

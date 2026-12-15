@@ -286,8 +286,19 @@ describe("what the AI reads", () => {
   });
 
   it("with nothing imported, or no store in scope, gives no figure", () => {
-    // The fixture now carries a Production & Waste file (for the Week window), so "nothing imported" clears it too.
-    const empty = { ...syntheticSources(), dailySummary: null, consolidated: null, laborReview: null, productionWaste: null, schedule: [] };
+    // The fixture now carries a Production & Waste file (for the Week window), so "nothing imported" clears it too;
+    // and, for Par value (Pau, 14 Dec 2026), a Production file, a display form and a cost export.
+    const empty = {
+      ...syntheticSources(),
+      dailySummary: null,
+      consolidated: null,
+      laborReview: null,
+      production: null,
+      productionWaste: null,
+      displayPar: null,
+      itemCosts: null,
+      schedule: [],
+    };
     expect(storePerformanceForModel(buildStorePerformanceView(empty, {}, null))).toMatchObject({ figures: "none" });
     expect(storePerformanceForModel(buildStorePerformanceView(syntheticSources(), {}, []))).toMatchObject({ figures: "none" });
   });
