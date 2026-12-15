@@ -211,7 +211,7 @@ function Filters({ view, href }: { view: StorePerformanceView; href: (change: Pa
       {view.reportDates.length > 1 ? (
         <ChipGroup label="Report date">
           {view.reportDates.slice(0, 8).map((date, index) => (
-            <Chip key={date} href={href({ date: index === 0 ? undefined : date })} active={date === view.asOf}>
+            <Chip key={date} href={href({ date: index === 0 ? undefined : date })} active={date === view.reportDate}>
               {fmtDate(date)}
             </Chip>
           ))}

@@ -15,3 +15,12 @@
 Ask Sunny has no Store Performance report, so nothing is ported. This does
 not touch chat, forms, Corrective Action, policy citation, access, knowledge
 sync or Woven.
+
+**Follow-up ("pls make sure this doesnt happen again in any other dates moving
+forward"):** the highlighted chip is now the report date chosen
+(`view.reportDate`), not the summary's date, so every chip opens. If a date's
+files hold nothing newer than an earlier day (for example, the Finished Report
+is late), the page's "What this period shows" begins with "The files imported
+for <date> have no sales summary newer than <earlier day>, so these figures are
+through <earlier day>." The AI gets the same sentence. A test runs this for
+every report date.

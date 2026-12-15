@@ -91,6 +91,8 @@ export interface StorePerformanceSources {
   readonly scheduleSource: { readonly fileName: string; readonly importedAt: string; readonly lastDate: string } | null;
   /** Report dates with a sales import, newest first, for the date chip. */
   readonly reportDates: readonly string[];
+  /** The report date the sources were loaded for (the one asked for, or the newest); the chip that shows as chosen. */
+  readonly reportDate?: string | null;
   /**
    * Revel's day-by-day rows from every Consolidated pack up to the report date
    * (a newer pack's day replaces an older one's), for the Week window. When
@@ -282,6 +284,12 @@ export interface StorePerformanceView {
   readonly periodLabel: string | null;
   readonly asOf: string | null;
   readonly reportDates: readonly string[];
+  /**
+   * The report date chosen (the highlighted chip). Usually equal to `asOf`; when the files for it hold
+   * nothing newer than an earlier day, `asOf` is that earlier day and `reportDateNote` says so.
+   */
+  readonly reportDate: string | null;
+  readonly reportDateNote: string | null;
   readonly windowDates: WindowDates | null;
   readonly windowsAvailable: readonly WindowKey[];
   readonly windowLabel: string;
@@ -444,6 +452,12 @@ export function currentSummary(
   return daily ?? packed;
 }
 
+/** Said when the report date chosen has no figures newer than an earlier day, so the page never silently shows another day. */
+export function reportDateGap(reportDate: string | null, asOf: string | null): string | null {
+  if (!reportDate || !asOf || asOf >= reportDate) return null;
+  return `The files imported for ${fmtDate(reportDate)} have no sales summary newer than ${fmtDate(asOf)}, so these figures are through ${fmtDate(asOf)}.`;
+}
+
 export function buildStorePerformanceView(
   sources: StorePerformanceSources,
   requested: Partial<StorePerformanceFilters>,
@@ -497,12 +511,18 @@ export function buildStorePerformanceView(
   const labor = buildLabor(sources, summarySheet, context, stores, asOf);
   const production = buildProduction(sources, context, stores);
 
+  const reportDate = sources.reportDate ?? asOf;
+  const reportDateNote = reportDateGap(reportDate, asOf);
+  const summary = interpret({ tab, window: context, stores, sales, labor, production });
+
   return {
     hasData,
     filters,
     periodLabel: summarySheet?.periodLabel ?? sources.consolidated?.payload.periodLabel ?? null,
     asOf,
     reportDates: sources.reportDates,
+    reportDate,
+    reportDateNote,
     windowDates,
     windowsAvailable,
     windowLabel,
@@ -511,7 +531,7 @@ export function buildStorePerformanceView(
     storeChoices,
     stores,
     sources: sourceLines(sources),
-    summary: interpret({ tab, window: context, stores, sales, labor, production }),
+    summary: reportDateNote ? { ...summary, points: [reportDateNote, ...summary.points] } : summary,
     sales,
     labor,
     production,

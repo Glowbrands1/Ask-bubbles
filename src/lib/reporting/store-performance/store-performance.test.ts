@@ -88,6 +88,27 @@ describe("the view", () => {
     expect(currentSummary(daily, tie)).toBe(daily.payload);
   });
 
+  // "pls make sure this doesnt happen again in any other dates moving forward": whatever files a date has,
+  // its chip is the one highlighted, and a page that can only show an earlier day says so (the AI reads it too).
+  it("every report date's chip opens that date, or says which earlier day it shows", () => {
+    const base = syntheticSources();
+    const dates = ["2026-12-15", "2026-12-14", "2026-12-13", "2026-12-12"];
+    for (const reportDate of dates) {
+      const view = buildStorePerformanceView({ ...base, reportDates: dates, reportDate }, {}, FIXTURE_STORES);
+      expect(view.reportDate).toBe(reportDate);
+      const chosen = dates.filter((date) => date === view.reportDate);
+      expect(chosen).toHaveLength(1);
+      if (view.asOf === reportDate) {
+        expect(view.reportDateNote).toBeNull();
+      } else {
+        expect(view.asOf! < reportDate).toBe(true);
+        expect(view.reportDateNote).toContain("these figures are through Dec 12, 2026");
+        expect(view.summary.points[0]).toBe(view.reportDateNote);
+        expect(JSON.stringify(storePerformanceForModel(view))).toContain(view.reportDateNote!);
+      }
+    }
+  });
+
   it("totals the stores and compares with the same days last year", () => {
     const view = buildStorePerformanceView(syntheticSources(), {}, FIXTURE_STORES);
     expect(view.filters).toMatchObject({ tab: "sales", window: "ptd" });

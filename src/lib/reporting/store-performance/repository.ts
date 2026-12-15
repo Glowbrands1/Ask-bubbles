@@ -343,5 +343,5 @@ export async function loadStorePerformanceSources(input: {
 
   // Ranges can overlap: keep one row per store-day.
   const unique = [...new Map(schedule.map((day) => [`${day.storeId}|${day.date}`, day])).values()];
-  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, salesDays, laborPlan: laborPlan.weeks, laborPlanSource: laborPlan.source, displayPar, itemCosts, laborPlanDays: planDays.days, laborPlanDaysSource: planDays.source };
+  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, reportDate, salesDays, laborPlan: laborPlan.weeks, laborPlanSource: laborPlan.source, displayPar, itemCosts, laborPlanDays: planDays.days, laborPlanDaysSource: planDays.source };
 }
