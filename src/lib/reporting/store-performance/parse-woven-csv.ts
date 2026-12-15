@@ -3,7 +3,7 @@ import { asDateIso, asNumber } from "../cells";
 
 import { resolveReportStore } from "./stores";
 import { addDays } from "./sheet-kit";
-import type { LaborPlanWeek, ScheduleDay, WovenLaborPlanPayload, WovenSchedulePayload } from "./types";
+import type { LaborPlanDay, LaborPlanWeek, ScheduleDay, WovenDailyLaborPlanPayload, WovenLaborPlanPayload, WovenSchedulePayload } from "./types";
 
 /**
  * ============================================================================
@@ -169,4 +169,58 @@ export function parseWovenLaborPlanCsv(source: string): WovenLaborPlanPayload {
   if (byKey.size === 0) throw new ReportParseError("authorized_company_absent", "The Woven Labor Plan CSV has none of the seven report stores in it.");
   const weeks = [...byKey.values()].sort((a, b) => (a.weekStart === b.weekStart ? (a.storeId < b.storeId ? -1 : 1) : a.weekStart < b.weekStart ? -1 : 1));
   return { kind: "woven_labor_plan", firstWeek: weeks[0].weekStart, lastWeek: weeks.at(-1)!.weekStart, weeks, excluded: [...excluded].sort() };
+}
+
+/**
+ * ============================================================================
+ * THE WOVEN DAILY LABOR PLAN CSV (Pau, 15 Dec 2026)
+ * ============================================================================
+ *
+ * `store,date,planned_hours` — one row per store-day: Woven's Labor Plan
+ * (budget hours) for that day. Columns are found by header. Told apart from
+ * the scheduled-hours CSV (which has "scheduled hours") and the weekly Labor
+ * Plan CSV (which has "week start") by its headers.
+ *
+ * A blank `planned_hours` is a day with no plan in Woven: null, shown as
+ * pending, never zero or an estimate. A zero is a real zero (store closed).
+ */
+export function looksLikeWovenDailyLaborPlanCsv(firstLine: string): boolean {
+  const cells = splitCsvLine(firstLine).map(header);
+  return cells.includes("store") && cells.includes("date") && cells.includes("planned hours") && !cells.includes("week start");
+}
+
+export function parseWovenDailyLaborPlanCsv(source: string): WovenDailyLaborPlanPayload {
+  const lines = source.replace(/^\uFEFF/, "").split(/\r?\n/).filter((line) => line.trim().length > 0);
+  if (lines.length === 0) throw new ReportParseError("no_data_rows", "The Woven daily Labor Plan CSV is empty.");
+  const cells = splitCsvLine(lines[0]).map(header);
+  const storeColumn = cells.indexOf("store");
+  const dateColumn = cells.indexOf("date");
+  const plannedColumn = cells.indexOf("planned hours");
+  if (storeColumn < 0 || dateColumn < 0 || plannedColumn < 0) {
+    throw new ReportParseError("template_drift", 'The Woven daily Labor Plan CSV needs "store", "date" and "planned_hours" columns.');
+  }
+  const text = (value: string | undefined) => ({ kind: "text" as const, text: value ?? "", number: null, date: null });
+
+  const excluded = new Set<string>();
+  const byKey = new Map<string, LaborPlanDay>();
+  for (const line of lines.slice(1)) {
+    const row = splitCsvLine(line);
+    const raw = row[storeColumn] ?? "";
+    const store = resolveReportStore(raw);
+    if (!store) {
+      if (raw) excluded.add(raw);
+      continue;
+    }
+    const date = asDateIso(text(row[dateColumn]));
+    if (!date) continue;
+    const planned = row[plannedColumn];
+    const plannedHours = planned === undefined || planned.trim() === "" ? null : asNumber(text(planned));
+    if (plannedHours !== null && plannedHours < 0) {
+      throw new ReportParseError("template_drift", `The Woven daily Labor Plan CSV has negative planned hours (${date}).`);
+    }
+    byKey.set(`${store.id}|${date}`, { storeId: store.id, date, plannedHours });
+  }
+  if (byKey.size === 0) throw new ReportParseError("authorized_company_absent", "The Woven daily Labor Plan CSV has none of the seven report stores in it.");
+  const days = [...byKey.values()].sort((a, b) => (a.date === b.date ? (a.storeId < b.storeId ? -1 : 1) : a.date < b.date ? -1 : 1));
+  return { kind: "woven_labor_plan_daily", firstDate: days[0].date, lastDate: days.at(-1)!.date, days, excluded: [...excluded].sort() };
 }

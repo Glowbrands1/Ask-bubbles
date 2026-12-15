@@ -4,7 +4,15 @@ import { looksLikeXlsb, readXlsbWorkbook } from "../xlsb";
 
 import { parseDailySummary } from "./parse-daily-summary";
 import { costSheetOf, looksLikeDisplayParForm, parseDisplayParForm, parseItemCosts } from "./parse-par";
-import { looksLikeWovenCsv, looksLikeWovenLaborPlanCsv, parseWovenLaborPlanCsv, parseWovenScheduleCsv, splitCsvLine } from "./parse-woven-csv";
+import {
+  looksLikeWovenCsv,
+  looksLikeWovenDailyLaborPlanCsv,
+  looksLikeWovenLaborPlanCsv,
+  parseWovenDailyLaborPlanCsv,
+  parseWovenLaborPlanCsv,
+  parseWovenScheduleCsv,
+  splitCsvLine,
+} from "./parse-woven-csv";
 import {
   detectWorkbookKind,
   parseConsolidated,
@@ -35,6 +43,7 @@ export async function parseImportFile(fileName: string, bytes: Uint8Array, now: 
     const firstLine = source.replace(/^﻿/, "").split(/\r?\n/, 1)[0] ?? "";
     if (looksLikeWovenCsv(firstLine)) return parseWovenScheduleCsv(source);
     if (looksLikeWovenLaborPlanCsv(firstLine)) return parseWovenLaborPlanCsv(source);
+    if (looksLikeWovenDailyLaborPlanCsv(firstLine)) return parseWovenDailyLaborPlanCsv(source);
     const grid = source
       .replace(/^\uFEFF/, "")
       .split(/\r?\n/)
@@ -44,7 +53,7 @@ export async function parseImportFile(fileName: string, bytes: Uint8Array, now: 
     if (costs) return parseItemCosts(costs, today);
     throw new ReportParseError(
       "unsupported_workbook",
-      `"${safeName(fileName)}" is not an Excel workbook, a Woven scheduled-hours CSV (store, date, scheduled hours, actual hours), a Woven Labor Plan CSV (store, week_start, week_end, planned_hours) or a MarketMan cost export (SKU, Cost).`,
+      `"${safeName(fileName)}" is not an Excel workbook, a Woven scheduled-hours CSV (store, date, scheduled hours, actual hours), a Woven Labor Plan CSV (store, week_start, week_end, planned_hours), a Woven daily Labor Plan CSV (store, date, planned_hours) or a MarketMan cost export (SKU, Cost).`,
     );
   }
 
@@ -125,6 +134,14 @@ export function summarizeImport(payload: ImportPayload): ImportSummary {
         periodLabel: null,
         storesMatched: new Set(payload.weeks.map((week) => week.storeId)).size,
         rows: payload.weeks.length,
+      };
+    case "woven_labor_plan_daily":
+      return {
+        ...base,
+        asOf: payload.lastDate,
+        periodLabel: null,
+        storesMatched: new Set(payload.days.map((day) => day.storeId)).size,
+        rows: payload.days.length,
       };
     case "display_par":
       return {

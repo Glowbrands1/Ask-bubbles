@@ -5,9 +5,10 @@
  *
  * Seven source files feed the Store Performance report, each read by its own
  * parser into one of the payloads below and stored as one import row
- * (`store_performance_imports`), except the two Woven CSVs: the schedule
- * becomes one row per store-day (`store_schedule_days`) and the Labor Plan
- * one row per store-week (`store_labor_plan_weeks`), so a newer export
+ * (`store_performance_imports`), except the Woven CSVs: the schedule
+ * becomes one row per store-day (`store_schedule_days`), the weekly Labor
+ * Plan one row per store-week (`store_labor_plan_weeks`) and the daily Labor
+ * Plan one row per store-day (`store_labor_plan_days`), so a newer export
  * replaces only the days or weeks it covers.
  *
  * EVERY FIGURE IS `number | null`. Null is "the file did not report it" —
@@ -23,6 +24,7 @@ export type ImportKind =
   | "labor_review"
   | "woven_schedule"
   | "woven_labor_plan"
+  | "woven_labor_plan_daily"
   | "display_par"
   | "item_cost";
 
@@ -34,6 +36,7 @@ export const IMPORT_KIND_LABEL: Readonly<Record<ImportKind, string>> = {
   labor_review: "BCS Labor Review",
   woven_schedule: "Woven scheduled hours (CSV)",
   woven_labor_plan: "Woven Labor Plan (CSV)",
+  woven_labor_plan_daily: "Woven daily Labor Plan (CSV)",
   display_par: "BCS Product Display Quantity Form",
   item_cost: "MarketMan item costs",
 };
@@ -329,6 +332,26 @@ export interface WovenLaborPlanPayload {
   readonly excluded: readonly string[];
 }
 
+/**
+ * One store-day of Woven's daily Labor Plan (budget hours) (Pau, 15 Dec 2026:
+ * "a daily labor plan file (columns: store, date, planned_hours) … store it
+ * per store per day"). `plannedHours` null: the export has the day with no
+ * plan in it — pending, never zero or an estimate. A zero is a real zero.
+ */
+export interface LaborPlanDay {
+  readonly storeId: string;
+  readonly date: string;
+  readonly plannedHours: number | null;
+}
+
+export interface WovenDailyLaborPlanPayload {
+  readonly kind: "woven_labor_plan_daily";
+  readonly firstDate: string;
+  readonly lastDate: string;
+  readonly days: readonly LaborPlanDay[];
+  readonly excluded: readonly string[];
+}
+
 export type ImportPayload =
   | DailySummaryPayload
   | ConsolidatedPayload
@@ -337,6 +360,7 @@ export type ImportPayload =
   | LaborReviewPayload
   | WovenSchedulePayload
   | WovenLaborPlanPayload
+  | WovenDailyLaborPlanPayload
   | DisplayParPayload
   | ItemCostPayload;
 

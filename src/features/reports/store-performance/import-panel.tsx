@@ -66,7 +66,7 @@ export function StorePerformanceImportPanel() {
           <p className="mt-1 max-w-[70ch] text-[12.5px] leading-relaxed text-muted-foreground">
             BCS Daily Summary, Consolidated, Labor Review, Production and Production &amp; Waste Events workbooks (.xlsx), the
             BCS Product Display Quantity Form (.xlsb, for par), MarketMan&apos;s item cost export (.csv or .xlsx, for par value), and
-            the Woven scheduled-hours and Labor Plan CSVs. Each file is recognised by its own tabs and headers; only the seven report stores are read.
+            the Woven scheduled-hours, Labor Plan and daily Labor Plan CSVs. Each file is recognised by its own tabs and headers; only the seven report stores are read.
           </p>
         </div>
         <label

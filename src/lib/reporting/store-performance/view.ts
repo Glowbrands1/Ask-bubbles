@@ -7,6 +7,7 @@ import type {
   DailySummaryPayload,
   DisplayParPayload,
   ImportKind,
+  LaborPlanDay,
   ItemCostPayload,
   LaborPlanWeek,
   LaborReviewPayload,
@@ -41,6 +42,13 @@ import { IMPORT_KIND_LABEL, WINDOW_LABEL } from "./types";
  *     with no plan in the file makes the store's plan "No plan in Woven",
  *     never an estimate. Actual % of Plan is Revel's hours worked over those
  *     same weeks ÷ the plan.
+ *   - Woven's DAILY Labor Plan CSV (Pau, 15 Dec 2026), when any of its rows
+ *     exist for the stores in scope, replaces the weekly plan: the Labor Plan
+ *     is the daily plan added up over exactly the window's days (so Day and
+ *     Week to date have one too), and Actual % of Plan is Revel's hours worked
+ *     on those same days ÷ it. A day with no plan in the file is pending
+ *     ("Plan pending"), never estimated. The weekly plan is used only when no
+ *     daily rows exist.
  *
  * Scheduled hours (Pau, 14 Dec 2026): the Labor Review's weekly, PTD and YTD
  * scheduled hours per store; the Woven CSV for daily hours and for last year.
@@ -93,6 +101,10 @@ export interface StorePerformanceSources {
   readonly laborPlan?: readonly LaborPlanWeek[];
   /** The latest Labor Plan import, for the source list. */
   readonly laborPlanSource?: { readonly fileName: string; readonly importedAt: string; readonly lastWeek: string } | null;
+  /** Woven's daily Labor Plan, one row per store-day. Any row for a store in scope: the plan is summed by day, not by week. */
+  readonly laborPlanDays?: readonly LaborPlanDay[];
+  /** The latest daily Labor Plan import, for the source list. */
+  readonly laborPlanDaysSource?: { readonly fileName: string; readonly importedAt: string; readonly lastDate: string } | null;
   /** The latest BCS Product Display Quantity Form: par quantity per store and item. */
   readonly displayPar?: Sourced<DisplayParPayload> | null;
   /** The latest MarketMan item cost export. */
@@ -146,9 +158,11 @@ export interface LaborRow {
   readonly salesPerHourVsLy: number | null;
   readonly revelHours: number | null;
   readonly wovenActualHours: number | null;
-  /** Woven's Labor Plan over the window's complete weeks (`labor.planWeeks`). */
+  /** Woven's Labor Plan over the window's days (`labor.planBasis` "daily") or its complete weeks (`labor.planWeeks`). */
   readonly laborPlan: number | null;
-  /** Revel hours worked over those same weeks. */
+  /** Days of the window with no daily plan in Woven (daily basis only): pending, never estimated. */
+  readonly planPendingDays: readonly string[];
+  /** Revel hours worked over those same days or weeks. */
   readonly planWorkedHours: number | null;
   /** planWorkedHours ÷ laborPlan. */
   readonly actualPctOfPlan: number | null;
@@ -193,6 +207,8 @@ export interface DayRow {
   readonly scheduledHoursLy: number | null;
   readonly revelHours: number | null;
   readonly wovenActualHours: number | null;
+  /** Woven's daily Labor Plan for the day, all stores in scope; null when a store has no plan for it or the plan is weekly. */
+  readonly laborPlan: number | null;
 }
 
 export interface ProductionRow {
@@ -295,7 +311,15 @@ export interface StorePerformanceView {
     readonly days: readonly DayRow[];
     readonly upcoming: readonly DayRow[];
     readonly periodEnd: string | null;
-    /** The Mondays of the complete weeks inside the window that the Labor Plan adds up, oldest first. */
+    /**
+     * "daily": Woven's daily Labor Plan, added up over exactly the window's days
+     * (`planDays`); "weekly": the weekly plan over the window's complete weeks
+     * (`planWeeks`), used only when no daily rows exist.
+     */
+    readonly planBasis: "daily" | "weekly";
+    /** The window's first and last day the daily plan adds up; null on the weekly basis. */
+    readonly planDays: { readonly start: string; readonly end: string; readonly count: number } | null;
+    /** The Mondays of the complete weeks inside the window that the Labor Plan adds up, oldest first. Empty on the daily basis. */
     readonly planWeeks: readonly string[];
   };
   readonly production: {
@@ -319,6 +343,8 @@ export const PENDING_REASON = {
   no_complete_week: "The Labor Plan is added up by complete Monday-to-Sunday weeks, and this window has none.",
   week_incomplete: "This week is not complete yet; the Labor Plan is compared by complete Monday-to-Sunday weeks.",
   plan_worked_missing: "Revel's hours worked are not in the files for every week of the plan.",
+  day_plan_pending: "Woven's daily Labor Plan has no plan for at least one day of this window yet; a missing day is never estimated.",
+  day_plan_worked_missing: "Revel's hours worked are not in the files for every day of the plan.",
   not_published: "The Woven schedule for these days is not published yet.",
   schedule_missing: "No Woven scheduled hours are imported for these days.",
   labor_review_missing: "The Labor Review for this window is not imported.",
@@ -496,6 +522,15 @@ function sourceLines(sources: StorePerformanceSources): SourceLine[] {
       fileName: sources.scheduleSource.fileName,
       asOf: sources.scheduleSource.lastDate,
       importedAt: sources.scheduleSource.importedAt,
+    });
+  }
+  if (sources.laborPlanDaysSource) {
+    lines.push({
+      kind: "woven_labor_plan_daily",
+      label: IMPORT_KIND_LABEL.woven_labor_plan_daily,
+      fileName: sources.laborPlanDaysSource.fileName,
+      asOf: sources.laborPlanDaysSource.lastDate,
+      importedAt: sources.laborPlanDaysSource.importedAt,
     });
   }
   if (sources.laborPlanSource) {
@@ -680,6 +715,8 @@ export const PLAN_GAP = {
   no_complete_week: { label: "No full week", reason: PENDING_REASON.no_complete_week },
   week_incomplete: { label: "Week not over", reason: PENDING_REASON.week_incomplete },
   worked_missing: { label: "No data", reason: PENDING_REASON.plan_worked_missing },
+  day_pending: { label: "Plan pending", reason: PENDING_REASON.day_plan_pending },
+  day_worked_missing: { label: "No data", reason: PENDING_REASON.day_plan_worked_missing },
 } as const satisfies Record<string, PlanGap>;
 
 /** The Mondays of the complete Monday-to-Sunday weeks from start to end, oldest first. */
@@ -700,9 +737,9 @@ export const PAR_GAP = {
   item_no_cost: { label: "No cost", reason: PENDING_REASON.item_no_cost },
 } as const satisfies Record<string, PlanGap>;
 
-/** The first gap among rows, "No plan in Woven" first: why a total over them is missing. */
+/** The first gap among rows, "No plan in Woven" or "Plan pending" first: why a total over them is missing. */
 function firstGap(gaps: readonly (PlanGap | null)[]): PlanGap | null {
-  return gaps.find((gap) => gap === PLAN_GAP.no_plan) ?? gaps.find((gap) => gap !== null) ?? null;
+  return gaps.find((gap) => gap === PLAN_GAP.no_plan || gap === PLAN_GAP.day_pending) ?? gaps.find((gap) => gap !== null) ?? null;
 }
 
 function buildLabor(
@@ -738,6 +775,28 @@ function buildLabor(
     const values = mondays.map((monday) => planByKey.get(`${storeId}|${monday}`)?.plannedHours ?? null);
     return values.some((value) => value === null) ? { value: null, gap: PLAN_GAP.no_plan } : { value: sumAll(values), gap: null };
   };
+  // WOVEN'S DAILY LABOR PLAN (Pau, 15 Dec 2026): when any daily row exists for the stores in scope, the plan is the
+  // daily plan over exactly the window's days, for every store in scope; the weekly plan only when there are none.
+  const ids = stores.map((store) => store.id);
+  const inScope = new Set(ids);
+  const dayPlanByKey = new Map((sources.laborPlanDays ?? []).filter((day) => inScope.has(day.storeId)).map((day) => [`${day.storeId}|${day.date}`, day]));
+  const daily = dayPlanByKey.size > 0;
+  /** A store's daily plan over the dates, or why it is missing, with the days that have no plan. */
+  const dayPlanFor = (storeId: string, dates: readonly string[]): { value: number | null; gap: PlanGap | null; pendingDays: string[] } => {
+    if (dates.length === 0) return { value: null, gap: PLAN_GAP.day_pending, pendingDays: [] };
+    const pendingDays = dates.filter((date) => (dayPlanByKey.get(`${storeId}|${date}`)?.plannedHours ?? null) === null);
+    if (pendingDays.length > 0) return { value: null, gap: PLAN_GAP.day_pending, pendingDays };
+    return { value: sumAll(dates.map((date) => dayPlanByKey.get(`${storeId}|${date}`)!.plannedHours)), gap: null, pendingDays };
+  };
+  /** A store's Revel hours worked over the dates: Revel's days, every one present; else a Labor Review tab with exactly those dates. */
+  const workedOnDays = (storeId: string, dates: readonly string[]): number | null => {
+    if (dates.length === 0) return null;
+    const days = dates.map((date) => context.salesDays.get(`${storeId}|${date}`));
+    if (days.every(Boolean)) return sumAll(days.map((day) => day?.clockedHours ?? null));
+    const tab = (sources.laborReview?.payload.windows ?? []).find((entry) => entry.start === dates[0] && entry.end === dates.at(-1));
+    return tab?.stores.find((entry) => entry.storeId === storeId)?.revelHours ?? null;
+  };
+
   /** A store's Revel hours worked in one complete week: the Labor Review's tab for that week, else Revel's days, all seven present. */
   const workedInWeek = (storeId: string, monday: string): number | null => {
     const tab = reviewWeeks.find((entry) => entry.start === monday && entry.end === addDays(monday, 6));
@@ -751,8 +810,8 @@ function buildLabor(
     const figures = context.figures(store.id);
     const review = reviewWindow?.stores.find((entry) => entry.storeId === store.id);
     // A week the Labor Review's tab leaves a store out of falls back to that store's Woven days.
-    const daily = byDay || (window === "week" && !review);
-    const scheduledHours = daily ? scheduledOver(schedule, store.id, tyDates) : (review?.scheduledHours ?? null);
+    const wovenDays = byDay || (window === "week" && !review);
+    const scheduledHours = wovenDays ? scheduledOver(schedule, store.id, tyDates) : (review?.scheduledHours ?? null);
     const scheduledHoursLy = scheduledOver(schedule, store.id, lyDates);
     const inStoreNet = figures?.inStoreNet ?? null;
     const lyNet = figures?.lyNet ?? null;
@@ -760,10 +819,15 @@ function buildLabor(
     const perHourLy = ratio(lyNet, scheduledHoursLy);
     const revelDays = tyDates.map((date) => context.salesDays.get(`${store.id}|${date}`));
     const revelHours =
-      review?.revelHours ?? (daily && tyDates.length > 0 && revelDays.every(Boolean) ? sumAll(revelDays.map((day) => day?.clockedHours ?? null)) : null);
+      review?.revelHours ?? (wovenDays && tyDates.length > 0 && revelDays.every(Boolean) ? sumAll(revelDays.map((day) => day?.clockedHours ?? null)) : null);
     const wovenActual = tyDates.length > 0 ? sumAll(tyDates.map((date) => schedule.get(`${store.id}|${date}`)?.actualHours ?? null)) : null;
-    const plan = planFor(store.id, planWeeks);
-    const planWorkedHours = planWeeks.length > 0 ? sumAll(planWeeks.map((monday) => workedInWeek(store.id, monday))) : null;
+    const plan = daily ? dayPlanFor(store.id, tyDates) : { ...planFor(store.id, planWeeks), pendingDays: [] };
+    const planWorkedHours = daily
+      ? workedOnDays(store.id, tyDates)
+      : planWeeks.length > 0
+        ? sumAll(planWeeks.map((monday) => workedInWeek(store.id, monday)))
+        : null;
+    const workedGap = daily ? PLAN_GAP.day_worked_missing : PLAN_GAP.worked_missing;
     return {
       store,
       inStoreNet,
@@ -777,10 +841,11 @@ function buildLabor(
       revelHours,
       wovenActualHours: wovenActual,
       laborPlan: plan.value,
+      planPendingDays: plan.pendingDays,
       planWorkedHours,
       actualPctOfPlan: ratio(planWorkedHours, plan.value),
       laborPlanGap: plan.gap,
-      actualPctGap: plan.gap ?? (planWorkedHours === null ? PLAN_GAP.worked_missing : null),
+      actualPctGap: plan.gap ?? (planWorkedHours === null ? workedGap : null),
       laborCost: figures?.laborCost ?? null,
       laborCostLy: figures?.laborCostLy ?? null,
       laborPct: figures?.laborPct ?? ratio(figures?.laborCost, figures?.totalNet),
@@ -815,10 +880,11 @@ function buildLabor(
             revelHours,
             wovenActualHours: sum((row) => row.wovenActualHours),
             laborPlan,
+            planPendingDays: [...new Set(rows.flatMap((row) => row.planPendingDays))].sort(),
             planWorkedHours,
             actualPctOfPlan: ratio(planWorkedHours, laborPlan),
             laborPlanGap,
-            actualPctGap: laborPlanGap ?? (planWorkedHours === null ? PLAN_GAP.worked_missing : null),
+            actualPctGap: laborPlanGap ?? (planWorkedHours === null ? (daily ? PLAN_GAP.day_worked_missing : PLAN_GAP.worked_missing) : null),
             laborCost: sum((row) => row.laborCost),
             laborCostLy: sum((row) => row.laborCostLy),
             laborPct: null,
@@ -826,7 +892,6 @@ function buildLabor(
         })();
 
   // Weeks of the period, from the Labor Review, with last year's Woven hours for the same fiscal days.
-  const ids = stores.map((store) => store.id);
   // One chosen week needs no table of the period's weeks.
   const weeks: WeekRow[] = (window === "week" ? [] : (sources.laborReview?.payload.windows ?? []))
     .filter((entry) => entry.scope === "week")
@@ -834,10 +899,27 @@ function buildLabor(
       const inScope = entry.stores.filter((row) => ids.includes(row.storeId));
       const complete = inScope.length === ids.length;
       const lyWeek = entry.start && entry.end ? datesFrom(addDays(entry.start, -364), addDays(entry.end, -364)) : [];
+      const revelHours = complete ? sumAll(inScope.map((row) => row.revelHours)) : null;
+      if (daily) {
+        // The daily plan for exactly the tab's days, complete week or not.
+        const weekDays = entry.start && entry.end ? datesFrom(entry.start, entry.end) : [];
+        const plans = ids.map((id) => dayPlanFor(id, weekDays));
+        const laborPlan = ids.length ? sumAll(plans.map((plan) => plan.value)) : null;
+        return {
+          label: entry.label,
+          start: entry.start,
+          end: entry.end,
+          scheduledHours: complete ? sumAll(inScope.map((row) => row.scheduledHours)) : null,
+          scheduledHoursLy: lyWeek.length ? sumAll(ids.map((id) => scheduledOver(schedule, id, lyWeek))) : null,
+          revelHours,
+          laborPlan,
+          actualPctOfPlan: ratio(revelHours, laborPlan),
+          laborPlanGap: laborPlan === null ? (firstGap(plans.map((plan) => plan.gap)) ?? PLAN_GAP.day_pending) : null,
+        };
+      }
       const fullWeek = entry.start && entry.end === addDays(entry.start, 6) ? [entry.start] : [];
       const plans = fullWeek.length ? ids.map((id) => planFor(id, fullWeek)) : [];
       const laborPlan = fullWeek.length && ids.length ? sumAll(plans.map((plan) => plan.value)) : null;
-      const revelHours = complete ? sumAll(inScope.map((row) => row.revelHours)) : null;
       return {
         label: entry.label,
         start: entry.start,
@@ -864,6 +946,7 @@ function buildLabor(
       scheduledHoursLy: ids.length ? sumAll(ids.map((id) => scheduledOver(schedule, id, [lyDate]))) : null,
       revelHours: salesDays.length === ids.length ? sumAll(salesDays.map((day) => day.clockedHours)) : null,
       wovenActualHours: ids.length ? sumAll(ids.map((id) => schedule.get(`${id}|${date}`)?.actualHours ?? null)) : null,
+      laborPlan: daily && ids.length ? sumAll(ids.map((id) => dayPlanByKey.get(`${id}|${date}`)?.plannedHours ?? null)) : null,
     };
   };
 
@@ -907,9 +990,13 @@ function buildLabor(
           id: "labor-plan",
           label: "Labor Plan",
           value: fmtHours(totals.laborPlan),
-          helper: planWeeks.length
-            ? `Woven Labor Plan, ${planWeeks.length === 1 ? "the week" : `${planWeeks.length} complete weeks`} ${fmtRange(planWeeks[0], addDays(planWeeks.at(-1)!, 6))}.`
-            : "Woven Labor Plan, added up by complete Monday-to-Sunday weeks.",
+          helper: daily
+            ? tyDates.length
+              ? `Woven daily Labor Plan, ${tyDates.length === 1 ? fmtRange(tyDates[0], tyDates[0]) : `${tyDates.length} days ${fmtRange(tyDates[0], tyDates.at(-1))}`}${totals.planPendingDays.length ? `; ${totals.planPendingDays.length} day${totals.planPendingDays.length === 1 ? "" : "s"} with no plan yet` : ""}.`
+              : "Woven daily Labor Plan, added up over the window's days."
+            : planWeeks.length
+              ? `Woven Labor Plan, ${planWeeks.length === 1 ? "the week" : `${planWeeks.length} complete weeks`} ${fmtRange(planWeeks[0], addDays(planWeeks.at(-1)!, 6))}.`
+              : "Woven Labor Plan, added up by complete Monday-to-Sunday weeks.",
           ...(totals.laborPlanGap ? { pendingReason: totals.laborPlanGap.reason, pendingLabel: totals.laborPlanGap.label } : {}),
         },
         {
@@ -918,14 +1005,15 @@ function buildLabor(
           value: fmtPct(totals.actualPctOfPlan),
           helper:
             totals.planWorkedHours !== null && totals.laborPlan !== null
-              ? `Revel hours worked (${fmtHours(totals.planWorkedHours)}) ÷ Labor Plan, same weeks.`
-              : "Revel hours worked ÷ Labor Plan, same weeks.",
+              ? `Revel hours worked (${fmtHours(totals.planWorkedHours)}) ÷ Labor Plan, same ${daily ? "days" : "weeks"}.`
+              : `Revel hours worked ÷ Labor Plan, same ${daily ? "days" : "weeks"}.`,
           ...(totals.actualPctGap ? { pendingReason: totals.actualPctGap.reason, pendingLabel: totals.actualPctGap.label } : {}),
         },
       ]
     : [];
 
-  return { cards, rows, totals, scheduledSource, weeks, days, upcoming, periodEnd, planWeeks };
+  const planDays = daily && tyDates.length ? { start: tyDates[0], end: tyDates.at(-1)!, count: tyDates.length } : null;
+  return { cards, rows, totals, scheduledSource, weeks, days, upcoming, periodEnd, planBasis: daily ? "daily" : "weekly", planDays, planWeeks: daily ? [] : planWeeks };
 }
 
 /* ------------------------------------------------------------- production --- */
@@ -1190,13 +1278,29 @@ function interpret(input: {
       points.push(`The Woven schedule is not published yet from ${fmtDate(unpublished[0].date, false)} through ${fmtDate(unpublished.at(-1)!.date, false)} for at least one store; those days show as ${isWeek ? "No data" : "pending"}.`);
     }
     const planWeeks = labor.planWeeks;
-    const planSpan = planWeeks.length ? fmtRange(planWeeks[0], addDays(planWeeks.at(-1)!, 6)) : null;
-    const planWhat = planWeeks.length === 1 ? `the week of ${planSpan}` : `the ${planWeeks.length} complete weeks ${planSpan}`;
+    const planSpan = labor.planDays
+      ? fmtRange(labor.planDays.start, labor.planDays.end)
+      : planWeeks.length
+        ? fmtRange(planWeeks[0], addDays(planWeeks.at(-1)!, 6))
+        : null;
+    const planWhat = labor.planDays
+      ? labor.planDays.count === 1
+        ? planSpan
+        : `the ${labor.planDays.count} days ${planSpan}`
+      : planWeeks.length === 1
+        ? `the week of ${planSpan}`
+        : `the ${planWeeks.length} complete weeks ${planSpan}`;
     if (l?.laborPlan !== null && l?.laborPlan !== undefined) {
       points.push(
         l.actualPctOfPlan !== null
           ? `Woven's Labor Plan for ${planWhat} was ${fmtHours(l.laborPlan)}; Revel shows ${fmtHours(l.planWorkedHours)} worked, ${fmtPct(l.actualPctOfPlan)} of plan.`
-          : `Woven's Labor Plan for ${planWhat} was ${fmtHours(l.laborPlan)}; Actual % of plan is No data: ${PENDING_REASON.plan_worked_missing}`,
+          : `Woven's Labor Plan for ${planWhat} was ${fmtHours(l.laborPlan)}; Actual % of plan is No data: ${(l.actualPctGap ?? PLAN_GAP.worked_missing).reason}`,
+      );
+    } else if (l?.laborPlanGap === PLAN_GAP.day_pending) {
+      const missing = labor.rows.filter((row) => row.laborPlanGap === PLAN_GAP.day_pending).map((row) => row.store.name);
+      const days = l.planPendingDays.map((date) => fmtDate(date, false));
+      points.push(
+        `Woven's daily Labor Plan has no plan yet for ${missing.length === labor.rows.length ? "these stores" : missing.join(", ")} on ${days.length > 5 ? `${days.length} days, ${fmtRange(l.planPendingDays[0], l.planPendingDays.at(-1))}` : days.join(", ")}, so the Labor Plan and Actual % of plan are pending; a missing day is never estimated.`,
       );
     } else if (l?.laborPlanGap === PLAN_GAP.no_plan) {
       const missing = labor.rows.filter((row) => row.laborPlanGap === PLAN_GAP.no_plan).map((row) => row.store.name);
