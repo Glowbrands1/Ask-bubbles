@@ -261,6 +261,8 @@ describe("the first live run (15 Dec 2026)", () => {
       "The report for Dec 14, 2026 was built. It was not sent to Ask Bubbles: the upload is switched off on the BCS server. 1 warning: Domo (all zeros).",
     );
     expect(latest.warningList).toEqual(["Domo all zeros", "Woven labor plan 2026 12 14 missing"]);
+    // Last night's row was saved with a code already masked: the list shows only what it can (Pau: "fix it so its not confusing").
+    expect(buildDataStatusView([{ ...run, warnings: "domo_all_zeros [masked]" }], new Date("2026-12-15T13:30:00Z")).latest!.warningList).toEqual(["Domo all zeros"]);
     const domo = latest.steps[0];
     expect(domo.does).toBe("Downloads the stores' sales export from Domo.");
     expect(domo.meaning).toBe(

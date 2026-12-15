@@ -101,13 +101,14 @@ export function stepMeaning(step: BcsStep): string {
 
 const withMeaning = (step: BcsStep, label: string): DataStatusStep => ({ ...step, label, does: doesOf(step.name), meaning: stepMeaning(step) });
 
-/** "domo_all_zeros revel_late" → ["Domo all zeros", "Revel late"]. */
+/** "domo_all_zeros revel_late" → ["Domo all zeros", "Revel late"]; a masked code is left out. */
 export function warningList(warnings: string | null): string[] {
   if (!warnings) return [];
   return warnings
     .split(/[\s,;]+/)
-    .filter(Boolean)
-    .map((code) => (code === "[masked]" ? "(a value hidden as a possible secret)" : code.replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase())));
+    // A code masked before it was saved can't be shown; listing a placeholder for it only confused (Pau, 15 Dec 2026).
+    .filter((code) => code && !code.includes("[masked]"))
+    .map((code) => code.replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase()));
 }
 
 const fmtDay = (date: string | null) =>

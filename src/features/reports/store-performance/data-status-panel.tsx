@@ -168,7 +168,7 @@ export function DataStatusBody({ view }: { view: DataStatusView }) {
             <dd className="text-foreground">{latest.finishedAt ? fmtBoth(latest.finishedAt) : latest.status === "RUNNING" ? "still running" : "not reported"}</dd>
             <dt className="text-muted-foreground">Status last received</dt>
             <dd className="text-foreground">{fmtBoth(latest.receivedAt)}</dd>
-            {latest.warnings ? (
+            {latest.warningList.length > 0 ? (
               <>
                 <dt className="text-muted-foreground">Warnings</dt>
                 <dd className="break-words text-foreground">
