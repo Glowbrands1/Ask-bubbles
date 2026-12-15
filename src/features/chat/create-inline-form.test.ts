@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  CREATED_FACTS_NOT_ADDED,
   DRAFT_FAILED_WARNING,
+  REUSED_FACTS_NOT_ADDED,
   NO_NOTES_WARNING,
   STORE_NEEDED_MESSAGE,
   createInlineForm,
@@ -572,5 +574,35 @@ describe("a draft the server already had is not drafted again", () => {
       reused: true,
     });
     expect(calls.map((entry) => entry.url)).toEqual(["/api/forms/instances"]);
+  });
+});
+
+describe("silent-failure check (15 Dec 2026): a create or reuse that did not save everything says so on the card", () => {
+  const answering = (created: Record<string, unknown>) => {
+    const urls: string[] = [];
+    const call = vi.fn().mockImplementation(async (url: string) => {
+      urls.push(url);
+      return url.endsWith("/draft") ? { values: {}, checked: {}, withheld: [] } : { instance: { id: "inst-42" }, ...created };
+    });
+    return { urls, call };
+  };
+
+  it("a new draft with a detail that did not save: drafted as usual, and the card says to check the form", async () => {
+    const { urls, call } = answering({ createdFactsNotAdded: true });
+    const result = await createInlineForm({ proposal: proposal(), messages: [ACCOUNT], call, onCreated: () => {} });
+    expect(urls).toEqual(["/api/forms/instances", "/api/forms/instances/inst-42/draft"]);
+    expect(result.draftWarning).toBe(CREATED_FACTS_NOT_ADDED);
+  });
+
+  it("a reused draft that could not take what was said since: the card says so (audit, 29 Nov 2026)", async () => {
+    const { call } = answering({ reused: true, reusedFactsNotAdded: true });
+    const result = await createInlineForm({ proposal: proposal(), messages: [ACCOUNT], call, onCreated: () => {} });
+    expect(result.reused).toBe(true);
+    expect(result.draftWarning).toBe(REUSED_FACTS_NOT_ADDED);
+  });
+
+  it("control: nothing failed — no warning, new or reused", async () => {
+    expect((await createInlineForm({ proposal: proposal(), messages: [ACCOUNT], call: answering({}).call, onCreated: () => {} })).draftWarning).toBeNull();
+    expect((await createInlineForm({ proposal: proposal(), messages: [ACCOUNT], call: answering({ reused: true }).call, onCreated: () => {} })).draftWarning).toBeNull();
   });
 });

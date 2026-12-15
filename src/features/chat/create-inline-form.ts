@@ -81,6 +81,10 @@ export const DRAFT_FAILED_WARNING =
 export const REUSED_FACTS_NOT_ADDED =
   "I opened your earlier draft, but I couldn't add what you've said since just now. Check the form and add anything that's missing.";
 
+/** Port from Ask Sunny (silent-failure check, 15 Dec 2026): the draft was made, but a detail did not save on it. */
+export const CREATED_FACTS_NOT_ADDED =
+  "Your draft was created, but some details from the chat didn't save on it. Check the form and add anything that's missing.";
+
 export const NO_NOTES_WARNING =
   "Your draft was created, but there wasn't enough in the conversation for Bubbles to prefill it. You can complete it below.";
 
@@ -205,7 +209,7 @@ export async function createInlineForm({
   if (!proposal.locationId && !proposal.noStoreStated) {
     throw new Error(STORE_NEEDED_MESSAGE);
   }
-  const created = await call<{ instance: { id: string }; reused?: boolean; reusedFrom?: string; reusedFactsNotAdded?: boolean; followUpNotice?: unknown }>("/api/forms/instances", {
+  const created = await call<{ instance: { id: string }; reused?: boolean; reusedFrom?: string; reusedFactsNotAdded?: boolean; createdFactsNotAdded?: boolean; followUpNotice?: unknown }>("/api/forms/instances", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -350,6 +354,8 @@ export async function createInlineForm({
         : fromTurns;
   /* Pau (20 Nov 2026, ported): the follow-up date Create set on a loop's Corrective Action, said on the card. */
   const createdFollowUp = typeof created.followUpNotice === "string" && created.followUpNotice.trim() !== "" ? created.followUpNotice : null;
+  /* A detail Create could not save on the new draft (silent-failure check, 15 Dec 2026): said, unless a bigger warning is. */
+  const createdWarning = created.createdFactsNotAdded === true ? CREATED_FACTS_NOT_ADDED : null;
   if (!draftNotesAreUsable(notes)) {
     return { reference, draftWarning: NO_NOTES_WARNING, ...(createdFollowUp ? { draftNotice: createdFollowUp } : {}) };
   }
@@ -392,7 +398,7 @@ export async function createInlineForm({
     const notice = typeof drafted?.notice === "string" && drafted.notice.trim() !== "" ? drafted.notice : null;
     const draftedFollowUp = typeof drafted?.followUpNotice === "string" && drafted.followUpNotice.trim() !== "" ? drafted.followUpNotice : null;
     const notices = [notice, createdFollowUp ?? draftedFollowUp].filter((line): line is string => Boolean(line));
-    return { reference, draftWarning: null, draftNotice: notices.length > 0 ? notices.join(" ") : null };
+    return { reference, draftWarning: createdWarning, draftNotice: notices.length > 0 ? notices.join(" ") : null };
   } catch {
     // The form exists. Report it, warn about the prefill, change nothing else.
     return { reference, draftWarning: DRAFT_FAILED_WARNING, ...(createdFollowUp ? { draftNotice: createdFollowUp } : {}) };

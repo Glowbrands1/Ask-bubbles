@@ -641,7 +641,13 @@ const UNIQUE_VIOLATION = "23505";
  * Starts a form, or — for a second create of the same chat card — returns the
  * row the first one made, marked `reused`. See `cardInstanceId`.
  */
-export async function createInstance(input: NewInstance): Promise<InstanceRow & { reused?: true }> {
+/**
+ * A step after the form's row was inserted that did not save (port from Ask Bubbles' sibling, silent-failure check, 15 Dec
+ * 2026): "seeded_fields" (the Employee Name, Date, Job Title and Store lines filled from the record) or "created_event".
+ */
+export type CreateIncompleteStep = "seeded_fields" | "created_event";
+
+export async function createInstance(input: NewInstance): Promise<InstanceRow & { reused?: true; incomplete?: CreateIncompleteStep[] }> {
   const supabase = getSupabaseAdmin();
 
   const { data: template, error: templateError } = await supabase
@@ -756,8 +762,19 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
     seeded.signer_name = signoff.signer_name;
     seeded.signer_title = signoff.signer_title;
   }
+  /*
+   * THE ROW EXISTS FROM HERE ON (silent-failure check, 15 Dec 2026). A failure below used to throw: the manager was told
+   * Create failed, pressed it again, and the card's id handed back this half-made row as "your earlier draft", opened as
+   * it was, never drafted, with nothing said. Now the form is returned with the step that did not save, the failure is
+   * logged, and the create route tells the manager to check the form.
+   */
+  const incomplete: CreateIncompleteStep[] = [];
+  const notSaved = (step: CreateIncompleteStep) => (error: unknown) => {
+    incomplete.push(step);
+    console.error(JSON.stringify({ event: "forms.create.incomplete", level: "error", step, instanceId: String(data.id), reason: error instanceof Error ? error.message : String(error) }));
+  };
   if (Object.keys(seeded).length > 0) {
-    await writeValues(String(data.id), { values: seeded, checked: {} }, "system");
+    await writeValues(String(data.id), { values: seeded, checked: {} }, "system").catch(notSaved("seeded_fields"));
   }
 
   await recordEvent(String(data.id), "created", input.createdBy, {
@@ -767,11 +784,11 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
     source: input.source,
     seededFromRecord: Object.keys(seeded),
     ...(isProposalId(input.proposalId) ? { proposalId: input.proposalId } : {}),
-  });
+  }).catch(notSaved("created_event"));
 
   const loaded = await loadInstance(String(data.id));
   if (!loaded) throw new Error("The form vanished immediately after being created.");
-  return loaded.instance;
+  return incomplete.length > 0 ? { ...loaded.instance, incomplete } : loaded.instance;
 }
 
 /*
