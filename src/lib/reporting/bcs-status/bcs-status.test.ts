@@ -216,3 +216,57 @@ describe("the Data status panel's view", () => {
     expect(forModel).toContain("Send/upload: DISABLED");
   });
 });
+
+/**
+ * THE FIRST LIVE RUN (15 Dec 2026, run 2026-12-15_2030), as the server sent it. Pau saw Domo's note as "WARN(all"
+ * (the space inside the brackets split the step) and a warning code shown as "[masked]" (a long code of short words
+ * was taken for a key), and asked: "cant we have a detailed view so they know whats happening".
+ */
+describe("the first live run (15 Dec 2026)", () => {
+  const LIVE = {
+    type: "bcs_status",
+    status: "PASS",
+    reason: "",
+    asof: "2026-12-14",
+    run: "2026-12-15_2030",
+    finished_at: "2026-12-15 20:38:17 PST",
+    log: "/opt/bcs/logs/nightly_2026-12-15_2030.log",
+    steps: "domo:WARN(all zeros) woven:OK revel_intake:OK(14) build:OK finished:OK bubbles_parser:OK send:enabled=0",
+    warnings: "domo_all_zeros woven_labor_plan_2026-12-14_missing",
+  };
+
+  it("keeps a bracketed note with spaces in it as one step", () => {
+    const record = parseBcsStatus(LIVE, new Date("2026-12-15T13:21:37Z"));
+    expect(record.steps.map((step) => [step.name, step.result, step.detail])).toEqual([
+      ["domo", "WARN", "all zeros"],
+      ["woven", "OK", null],
+      ["revel_intake", "OK", "14"],
+      ["build", "OK", null],
+      ["finished", "OK", null],
+      ["bubbles_parser", "OK", null],
+      ["send", "DISABLED", "enabled=0"],
+    ]);
+  });
+
+  it("never masks a long warning code made of short words, and still masks a key", () => {
+    expect(parseBcsStatus(LIVE, new Date()).warnings).toBe("domo_all_zeros woven_labor_plan_2026-12-14_missing");
+    expect(maskSecrets("rc 3f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d")).toBe("rc [masked]");
+    expect(maskSecrets("key test_k3yLongRandomValue9876543210")).toBe("key [masked]");
+  });
+
+  it("says what happened, step by step, in words", () => {
+    const run: StoredRun = { ...parseBcsStatus(LIVE, new Date("2026-12-15T13:21:37Z")), received_at: "2026-12-15T13:21:37Z" };
+    const latest = buildDataStatusView([run], new Date("2026-12-15T13:30:00Z")).latest!;
+    expect(latest.summary).toBe(
+      "The report for Dec 14, 2026 was built. It was not sent to Ask Bubbles: the upload is switched off on the BCS server. 1 warning: Domo (all zeros).",
+    );
+    expect(latest.warningList).toEqual(["Domo all zeros", "Woven labor plan 2026 12 14 missing"]);
+    const domo = latest.steps[0];
+    expect(domo.does).toBe("Downloads the stores' sales export from Domo.");
+    expect(domo.meaning).toBe(
+      'Finished with a warning; the run carried on. The server\'s note: "all zeros": the export held only zeros, so its figures may be missing (0) in the report.',
+    );
+    expect(latest.steps[6].meaning).toBe("Switched off on the BCS server, so nothing was uploaded to Ask Bubbles.");
+    expect(latest.steps[2].meaning).toBe("Worked. The server's note: 14.");
+  });
+});
