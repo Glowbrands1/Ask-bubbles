@@ -33,7 +33,7 @@ import { cn } from "@/lib/utils/cn";
 
 import { DataStatusPanel } from "./data-status-panel";
 import { StorePerformanceImportPanel } from "./import-panel";
-import { WeekPicker } from "./week-picker";
+import { LinkPicker, WeekPicker } from "./week-picker";
 import { OrPending, Pending } from "./pending";
 import { SalesByStoreChart } from "./sales-chart";
 
@@ -210,11 +210,16 @@ function Filters({ view, href }: { view: StorePerformanceView; href: (change: Pa
     <div className="flex min-w-0 flex-col gap-2.5">
       {view.reportDates.length > 1 ? (
         <ChipGroup label="Report date">
-          {view.reportDates.slice(0, 8).map((date, index) => (
-            <Chip key={date} href={href({ date: index === 0 ? undefined : date })} active={date === view.reportDate}>
-              {fmtDate(date)}
-            </Chip>
-          ))}
+          {/* A picklist, newest first, showing the most recent date until another is picked (Pau, 15 Dec 2026). */}
+          <LinkPicker
+            label="Report date"
+            value={view.reportDate ?? view.reportDates[0]}
+            options={view.reportDates.map((date, index) => ({
+              key: date,
+              label: `${fmtDate(date) ?? date}${index === 0 ? " (latest)" : ""}`,
+              href: href({ date: index === 0 ? undefined : date }),
+            }))}
+          />
         </ChipGroup>
       ) : null}
       {windows.length > 0 ? (
