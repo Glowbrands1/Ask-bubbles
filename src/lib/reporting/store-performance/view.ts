@@ -429,12 +429,27 @@ function viewStore(store: ReportStore, district: string | null): ViewStore {
 
 /* ------------------------------------------------------------------ build --- */
 
+/**
+ * The summary sheet for the report date: the Daily Summary workbook, unless the Consolidated pack's own
+ * summary is newer. The Daily Summary is looked up as the latest on or before the report date, so on a day
+ * with only a Consolidated pack (Dec 14, 2026) it was the day before's, and the Dec 14 chip opened Dec 13.
+ */
+export function currentSummary(
+  dailySummary: Sourced<DailySummaryPayload> | null,
+  consolidated: Sourced<ConsolidatedPayload> | null,
+): DailySummaryPayload | null {
+  const daily = dailySummary?.payload ?? null;
+  const packed = consolidated?.payload.summary ?? null;
+  if (daily && packed) return packed.asOf && (!daily.asOf || packed.asOf > daily.asOf) ? packed : daily;
+  return daily ?? packed;
+}
+
 export function buildStorePerformanceView(
   sources: StorePerformanceSources,
   requested: Partial<StorePerformanceFilters>,
   allowedStoreIds: readonly string[] | null,
 ): StorePerformanceView {
-  const summarySheet = sources.dailySummary?.payload ?? sources.consolidated?.payload.summary ?? null;
+  const summarySheet = currentSummary(sources.dailySummary, sources.consolidated);
   const asOf = summarySheet?.asOf ?? sources.consolidated?.payload.asOf ?? sources.laborReview?.payload.asOf ?? null;
   const yearStart = summarySheet?.windows.ytd?.start ?? sources.laborReview?.payload.windows.find((entry) => entry.scope === "ytd")?.start ?? null;
   const weekChoices = asOf ? completeWeeks(yearStart, asOf).map((key) => ({ key, label: fmtRange(key, addDays(key, 6)) ?? key })) : [];

@@ -9,7 +9,7 @@ import { parseImportFile } from "./parse-file";
 import { parseWovenDailyLaborPlanCsv, parseWovenLaborPlanCsv, parseWovenScheduleCsv } from "./parse-woven-csv";
 import { REPORT_STORES, resolveReportStore } from "./stores";
 import { SYNTHETIC_STORES, syntheticSources, syntheticSourcesWithDailyPlan } from "./synthetic-fixture";
-import { PLAN_GAP, buildStorePerformanceView } from "./view";
+import { PLAN_GAP, buildStorePerformanceView, currentSummary } from "./view";
 
 /*
  * Store Performance (Pau, 14 Dec 2026). Every figure here is made up (`synthetic-fixture.ts`): this repository is
@@ -68,6 +68,25 @@ describe("the Woven CSV", () => {
 
 describe("the view", () => {
   const FIXTURE_STORES = Object.values(SYNTHETIC_STORES);
+
+  // Reported 15 Dec 2026: "why i cant click dec 14". Dec 14 had a Consolidated pack but no Daily Summary
+  // workbook; the view took the Dec 13 Daily Summary, so Dec 14 showed Dec 13 and its chip led nowhere.
+  it("why i cant click dec 14: a newer Consolidated pack's summary beats an older Daily Summary", () => {
+    const base = syntheticSources();
+    const daily = base.dailySummary!;
+    const newer = { ...daily.payload, asOf: "2026-12-13" };
+    const sources = {
+      ...base,
+      consolidated: { ...base.consolidated!, payload: { ...base.consolidated!.payload, asOf: "2026-12-13", summary: newer } },
+      reportDates: ["2026-12-13", "2026-12-12"],
+    };
+    expect(currentSummary(sources.dailySummary, sources.consolidated)?.asOf).toBe("2026-12-13");
+    const view = buildStorePerformanceView(sources, {}, FIXTURE_STORES);
+    expect(view.asOf).toBe(view.reportDates[0]);
+    // A tie keeps the Daily Summary workbook.
+    const tie = { ...base.consolidated!, payload: { ...base.consolidated!.payload, summary: { ...daily.payload } } };
+    expect(currentSummary(daily, tie)).toBe(daily.payload);
+  });
 
   it("totals the stores and compares with the same days last year", () => {
     const view = buildStorePerformanceView(syntheticSources(), {}, FIXTURE_STORES);
