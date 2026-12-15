@@ -34,7 +34,8 @@ import { IMPORT_KIND_LABEL, WINDOW_LABEL } from "./types";
  *     some stores would read as the total over all of them.
  *   - A comparison is null unless both sides are present.
  *   - Woven days in the trailing run of zeros are "not published": pending,
- *     never zero hours. Woven actual hours are blank: pending.
+ *     never zero hours. Woven actual hours are not shown: timesheets are off
+ *     for Buff, so Revel's hours worked are the actual hours (Pau, 15 Dec 2026).
  *   - Labor Plan is Woven's Labor Plan CSV, added up over the complete
  *     Monday-to-Sunday weeks inside the window (Pau, 14 Dec 2026); a week
  *     with no plan in the file makes the store's plan "No plan in Woven",
@@ -318,7 +319,6 @@ export const PENDING_REASON = {
   no_complete_week: "The Labor Plan is added up by complete Monday-to-Sunday weeks, and this window has none.",
   week_incomplete: "This week is not complete yet; the Labor Plan is compared by complete Monday-to-Sunday weeks.",
   plan_worked_missing: "Revel's hours worked are not in the files for every week of the plan.",
-  woven_actual: "Woven's actual hours are blank in the export.",
   not_published: "The Woven schedule for these days is not published yet.",
   schedule_missing: "No Woven scheduled hours are imported for these days.",
   labor_review_missing: "The Labor Review for this window is not imported.",
@@ -901,7 +901,7 @@ function buildLabor(
           id: "revel-hours",
           label: "Hours worked (Revel)",
           value: fmtHours(totals.revelHours),
-          helper: "Hours clocked in Revel. Woven's actual hours are blank, so pending.",
+          helper: "Hours clocked in Revel.",
         },
         {
           id: "labor-plan",
@@ -1204,7 +1204,6 @@ function interpret(input: {
     } else if (l?.laborPlanGap) {
       points.push(`Labor Plan: ${l.laborPlanGap.reason}`);
     }
-    points.push(`Woven's actual hours are blank in the export: ${isWeek ? "No data" : "pending"}.`);
   }
 
   if (input.tab === "production") {

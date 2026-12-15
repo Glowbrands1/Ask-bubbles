@@ -86,7 +86,6 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       sales_per_scheduled_hour_last_year: or(fmtMoney(r.salesPerScheduledHourLy, true), lyReason),
       sales_per_hour_vs_last_year: delta(r.salesPerHourVsLy),
       hours_worked_revel: or(fmtHours(r.revelHours)),
-      actual_hours_woven: or(fmtHours(r.wovenActualHours), PENDING_REASON.woven_actual),
       labor_plan: fmtHours(r.laborPlan) ?? gap(r.laborPlanGap),
       hours_worked_revel_same_weeks_as_plan: or(fmtHours(r.planWorkedHours), PENDING_REASON.plan_worked_missing),
       actual_pct_of_plan: fmtPct(r.actualPctOfPlan) ?? gap(r.actualPctGap),
