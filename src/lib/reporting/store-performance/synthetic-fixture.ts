@@ -2,6 +2,7 @@ import type {
   ConsolidatedDay,
   ConsolidatedPayload,
   DailySummaryPayload,
+  LaborPlanDay,
   LaborPlanWeek,
   LaborReviewPayload,
   ProductionWastePayload,
@@ -243,5 +244,30 @@ export function syntheticSources(): StorePerformanceSources {
     reportDates: ["2026-12-12"],
     laborPlan,
     laborPlanSource: { fileName: "synthetic-labor-plan.csv", importedAt: IMPORTED, lastWeek: "2026-12-07" },
+  };
+}
+
+/**
+ * Woven's daily Labor Plan (Pau, 15 Dec 2026), made up: Omaha Dodge 30 h every
+ * day Nov 23 – Dec 20; Bellevue 8 h a day Nov 23 – Dec 11 and blank (no plan
+ * yet) on Dec 12; Kearney none at all. Not in `syntheticSources()`: tests add it.
+ */
+export function syntheticDailyLaborPlan(): LaborPlanDay[] {
+  const days: LaborPlanDay[] = [];
+  for (let date = "2026-11-23"; date <= "2026-12-20"; date = addDays(date, 1)) {
+    days.push({ storeId: SYNTHETIC_STORES.dodge, date, plannedHours: 30 });
+  }
+  for (let date = "2026-11-23"; date <= "2026-12-12"; date = addDays(date, 1)) {
+    days.push({ storeId: SYNTHETIC_STORES.bellevue, date, plannedHours: date === "2026-12-12" ? null : 8 });
+  }
+  return days;
+}
+
+/** `syntheticSources()` with Woven's daily Labor Plan imported. */
+export function syntheticSourcesWithDailyPlan(): StorePerformanceSources {
+  return {
+    ...syntheticSources(),
+    laborPlanDays: syntheticDailyLaborPlan(),
+    laborPlanDaysSource: { fileName: "synthetic-daily-labor-plan.csv", importedAt: IMPORTED, lastDate: "2026-12-20" },
   };
 }

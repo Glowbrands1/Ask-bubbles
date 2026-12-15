@@ -12,7 +12,7 @@ import { StorePerformanceStoreError, saveImport, sha256Of } from "@/lib/reportin
  * "Add an upload/import so newer files with the same layout can be loaded later").
  *
  * POST multipart, one or more `file` fields: the BCS Daily Summary, Consolidated, Labor Review, Production or
- * Production & Waste Events workbook (.xlsx), or the Woven scheduled-hours or Labor Plan CSV. Each file is recognised by its own
+ * Production & Waste Events workbook (.xlsx), or the Woven scheduled-hours, Labor Plan or daily Labor Plan CSV. Each file is recognised by its own
  * tabs and headers, read, and saved (`saveImport`); the answer lists, per file, what it was, its report date, how
  * many of the seven stores it matched and which other stores it left out. Never a figure.
  *

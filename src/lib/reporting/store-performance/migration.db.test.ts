@@ -11,12 +11,13 @@ import { createMigratedTestDatabase, type KnowledgeTestDatabase } from "@/test/p
 const BASE = ["20260829000100_extensions", "20260829000200_knowledge_schema"] as const;
 const UP = "20261214001000_store_performance";
 const PLAN_UP = "20261214002000_store_labor_plan";
+const PLAN_DAYS_UP = "20261215001000_store_labor_plan_days";
 const read = (path: string) => readFileSync(new URL(`../../../../supabase/${path}`, import.meta.url), "utf8");
 const SHA = "a".repeat(64);
 
 let t: KnowledgeTestDatabase;
 beforeEach(async () => {
-  t = await createMigratedTestDatabase([...BASE, UP, PLAN_UP]);
+  t = await createMigratedTestDatabase([...BASE, UP, PLAN_UP, PLAN_DAYS_UP]);
 });
 afterEach(async () => {
   await t.close();
@@ -49,13 +50,27 @@ describe("store performance tables", () => {
     await expect(q(insert, ["loc-67", "2026-12-07", -1])).rejects.toThrow();
   });
 
+  it("a Woven daily Labor Plan day: one row per store-day, a day with no plan holds null (pending), never a negative", async () => {
+    const insert = `insert into public.store_labor_plan_days (location_id, day, planned_hours, file_name) values ($1, $2, $3, 'd.csv')`;
+    await q(insert, ["loc-264", "2026-12-15", 30]);
+    await q(insert, ["loc-264", "2026-12-16", null]);
+    await q(insert, ["loc-264", "2026-12-25", 0]); // closed: a real zero
+    await expect(q(insert, ["loc-264", "2026-12-15", 28])).rejects.toThrow(); // one row per store-day
+    await expect(q(insert, ["loc-67", "2026-12-15", -1])).rejects.toThrow();
+    await expect(q(insert, ["264", "2026-12-15", 10])).rejects.toThrow();
+  });
+
   it("are closed to the browser's roles", async () => {
     await expect(t.asAuthenticated("select * from public.store_performance_imports")).rejects.toThrow();
     await expect(t.asAuthenticated("select * from public.store_schedule_days")).rejects.toThrow();
     await expect(t.asAuthenticated("select * from public.store_labor_plan_weeks")).rejects.toThrow();
+    await expect(t.asAuthenticated("select * from public.store_labor_plan_days")).rejects.toThrow();
   });
 
   it("roll back cleanly, twice", async () => {
+    await t.db.exec(read("rollbacks/20261215001000_store_labor_plan_days_down.sql"));
+    await t.db.exec(read("rollbacks/20261215001000_store_labor_plan_days_down.sql"));
+    expect(await q(`select to_regclass('public.store_labor_plan_days') as t`)).toEqual([{ t: null }]);
     await t.db.exec(read("rollbacks/20261214002000_store_labor_plan_down.sql"));
     await t.db.exec(read("rollbacks/20261214002000_store_labor_plan_down.sql"));
     expect(await q(`select to_regclass('public.store_labor_plan_weeks') as t`)).toEqual([{ t: null }]);

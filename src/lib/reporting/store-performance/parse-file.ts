@@ -2,7 +2,14 @@ import { ReportParseError } from "../errors";
 import { readWorkbook } from "../workbook";
 
 import { parseDailySummary } from "./parse-daily-summary";
-import { looksLikeWovenCsv, looksLikeWovenLaborPlanCsv, parseWovenLaborPlanCsv, parseWovenScheduleCsv } from "./parse-woven-csv";
+import {
+  looksLikeWovenCsv,
+  looksLikeWovenDailyLaborPlanCsv,
+  looksLikeWovenLaborPlanCsv,
+  parseWovenDailyLaborPlanCsv,
+  parseWovenLaborPlanCsv,
+  parseWovenScheduleCsv,
+} from "./parse-woven-csv";
 import {
   detectWorkbookKind,
   parseConsolidated,
@@ -32,9 +39,10 @@ export async function parseImportFile(fileName: string, bytes: Uint8Array): Prom
     const firstLine = source.replace(/^﻿/, "").split(/\r?\n/, 1)[0] ?? "";
     if (looksLikeWovenCsv(firstLine)) return parseWovenScheduleCsv(source);
     if (looksLikeWovenLaborPlanCsv(firstLine)) return parseWovenLaborPlanCsv(source);
+    if (looksLikeWovenDailyLaborPlanCsv(firstLine)) return parseWovenDailyLaborPlanCsv(source);
     throw new ReportParseError(
       "unsupported_workbook",
-      `"${safeName(fileName)}" is not an Excel workbook, a Woven scheduled-hours CSV (store, date, scheduled hours, actual hours) or a Woven Labor Plan CSV (store, week_start, week_end, planned_hours).`,
+      `"${safeName(fileName)}" is not an Excel workbook, a Woven scheduled-hours CSV (store, date, scheduled hours, actual hours), a Woven Labor Plan CSV (store, week_start, week_end, planned_hours) or a Woven daily Labor Plan CSV (store, date, planned_hours).`,
     );
   }
 
@@ -102,6 +110,14 @@ export function summarizeImport(payload: ImportPayload): ImportSummary {
         periodLabel: null,
         storesMatched: new Set(payload.weeks.map((week) => week.storeId)).size,
         rows: payload.weeks.length,
+      };
+    case "woven_labor_plan_daily":
+      return {
+        ...base,
+        asOf: payload.lastDate,
+        periodLabel: null,
+        storesMatched: new Set(payload.days.map((day) => day.storeId)).size,
+        rows: payload.days.length,
       };
   }
 }

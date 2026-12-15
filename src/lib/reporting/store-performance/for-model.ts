@@ -88,7 +88,11 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       hours_worked_revel: or(fmtHours(r.revelHours)),
       actual_hours_woven: or(fmtHours(r.wovenActualHours), PENDING_REASON.woven_actual),
       labor_plan: fmtHours(r.laborPlan) ?? gap(r.laborPlanGap),
-      hours_worked_revel_same_weeks_as_plan: or(fmtHours(r.planWorkedHours), PENDING_REASON.plan_worked_missing),
+      ...(r.planPendingDays.length > 0 ? { labor_plan_days_with_no_plan_yet: r.planPendingDays.map((date) => fmtDate(date, false)) } : {}),
+      [labor.planBasis === "daily" ? "hours_worked_revel_same_days_as_plan" : "hours_worked_revel_same_weeks_as_plan"]: or(
+        fmtHours(r.planWorkedHours),
+        labor.planBasis === "daily" ? PENDING_REASON.day_plan_worked_missing : PENDING_REASON.plan_worked_missing,
+      ),
       actual_pct_of_plan: fmtPct(r.actualPctOfPlan) ?? gap(r.actualPctGap),
       labor_cost: or(fmtMoney(r.laborCost)),
       labor_cost_last_year: or(fmtMoney(r.laborCostLy), lyReason),
@@ -98,10 +102,18 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       ...base,
       view: "Labor",
       scheduled_hours_from: labor.scheduledSource,
-      labor_plan_weeks:
-        labor.planWeeks.length > 0
-          ? `Woven Labor Plan added up over ${labor.planWeeks.length} complete Monday-to-Sunday week(s), ${fmtRange(labor.planWeeks[0], addDays(labor.planWeeks.at(-1)!, 6))}; Actual % of plan = Revel hours worked in those weeks ÷ the plan`
-          : missing(PENDING_REASON.no_complete_week),
+      ...(labor.planBasis === "daily"
+        ? {
+            labor_plan_days: labor.planDays
+              ? `Woven's daily Labor Plan added up over exactly the ${labor.planDays.count} day(s) of this window, ${fmtRange(labor.planDays.start, labor.planDays.end)}; Actual % of plan = Revel hours worked on those same days ÷ the plan. A day with no plan in Woven is pending, never estimated`
+              : missing(PENDING_REASON.day_plan_pending),
+          }
+        : {
+            labor_plan_weeks:
+              labor.planWeeks.length > 0
+                ? `Woven Labor Plan added up over ${labor.planWeeks.length} complete Monday-to-Sunday week(s), ${fmtRange(labor.planWeeks[0], addDays(labor.planWeeks.at(-1)!, 6))}; Actual % of plan = Revel hours worked in those weeks ÷ the plan`
+                : missing(PENDING_REASON.no_complete_week),
+          }),
       headline: cards(labor.cards),
       by_store: labor.rows.map(row),
       ...(labor.totals && labor.rows.length > 1 ? { total: row(labor.totals) } : {}),
@@ -119,6 +131,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
         scheduled_hours: day.scheduledHours === null ? missing(PENDING_REASON.not_published) : fmtHours(day.scheduledHours),
         ...(day.unpublishedStores > 0 && day.scheduledHours !== null ? { stores_not_published: day.unpublishedStores } : {}),
         scheduled_hours_last_year: or(fmtHours(day.scheduledHoursLy), PENDING_REASON.schedule_missing),
+        ...(labor.planBasis === "daily" ? { labor_plan: fmtHours(day.laborPlan) ?? `Plan pending: ${PENDING_REASON.day_plan_pending}` } : {}),
       })),
       note: NOTE,
     };
@@ -186,4 +199,4 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
 }
 
 const NOTE =
-  "These are the figures on Reports > Store Performance for this person's stores, as the page shows them. Quote them as written. A value starting \"pending:\" is not available yet, one starting \"no data:\" is not in the files for that week, and \"No plan in Woven:\" means Woven's Labor Plan CSV has no plan for that week: say so and why, never estimate it or fill it in. Other views: tab sales, labor or production; windows day, wtd, ptd, ytd, or week with week YYYY-MM-DD (the Monday of a complete fiscal week, Monday to Sunday; last year is the same fiscal week).";
+  "These are the figures on Reports > Store Performance for this person's stores, as the page shows them. Quote them as written. A value starting \"pending:\" is not available yet, one starting \"no data:\" is not in the files for that week, \"No plan in Woven:\" means Woven's Labor Plan CSV has no plan for that week, and \"Plan pending:\" means Woven's daily Labor Plan has no plan yet for the days listed: say so and why, never estimate it or fill it in. Other views: tab sales, labor or production; windows day, wtd, ptd, ytd, or week with week YYYY-MM-DD (the Monday of a complete fiscal week, Monday to Sunday; last year is the same fiscal week).";

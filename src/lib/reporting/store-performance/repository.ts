@@ -11,6 +11,7 @@ import type {
   DailySummaryPayload,
   ImportKind,
   ImportPayload,
+  LaborPlanDay,
   LaborPlanWeek,
   LaborReviewPayload,
   ProductionPayload,
@@ -25,10 +26,11 @@ import type { Sourced, StorePerformanceSources } from "./view";
  * ============================================================================
  *
  * `store_performance_imports` (one row per workbook, its figures in `payload`),
- * `store_schedule_days` (one row per Woven store-day) and
- * `store_labor_plan_weeks` (one row per Woven Labor Plan store-week). All
- * server-only; see `supabase/migrations/20261214001000_store_performance.sql`
- * and `20261214002000_store_labor_plan.sql`.
+ * `store_schedule_days` (one row per Woven store-day),
+ * `store_labor_plan_weeks` (one row per Woven Labor Plan store-week) and
+ * `store_labor_plan_days` (one row per Woven daily Labor Plan store-day). All
+ * server-only; see `supabase/migrations/20261214001000_store_performance.sql`,
+ * `20261214002000_store_labor_plan.sql` and `20261215001000_store_labor_plan_days.sql`.
  *
  * READING: the latest import of each kind on or before the report date asked
  * for (newest when none is asked), and the Woven days the view needs: this
@@ -38,7 +40,8 @@ import type { Sourced, StorePerformanceSources } from "./view";
  * come from every Consolidated pack up to the report date, the newest pack's
  * day winning, so weeks before the current pack's period stay readable once
  * their packs were imported. Woven's Labor Plan: every week of the stores
- * asked for (a few hundred rows at most).
+ * asked for (a few hundred rows at most), and every day of the daily plan
+ * (a few thousand at most), so the page knows whether daily rows exist at all.
  */
 
 export class StorePerformanceStoreError extends Error {
@@ -54,6 +57,7 @@ export class StorePerformanceStoreError extends Error {
 const IMPORTS = "store_performance_imports";
 const DAYS = "store_schedule_days";
 const PLAN = "store_labor_plan_weeks";
+const PLAN_DAYS = "store_labor_plan_days";
 const PAGE = 1000;
 
 function failure(error: { message?: string; code?: string } | null, what: string): StorePerformanceStoreError {
@@ -69,7 +73,7 @@ export function sha256Of(bytes: Uint8Array): string {
 }
 
 export interface SaveResult {
-  readonly stored: "imports" | "schedule_days" | "labor_plan_weeks";
+  readonly stored: "imports" | "schedule_days" | "labor_plan_weeks" | "labor_plan_days";
   readonly replaced: boolean;
 }
 
@@ -116,6 +120,23 @@ export async function saveImport(
       if (error) throw failure(error, "The Woven Labor Plan weeks could not be saved");
     }
     return { stored: "labor_plan_weeks", replaced: false };
+  }
+
+  if (payload.kind === "woven_labor_plan_daily") {
+    for (let start = 0; start < payload.days.length; start += 500) {
+      const { error } = await supabase.from(PLAN_DAYS).upsert(
+        payload.days.slice(start, start + 500).map((day) => ({
+          location_id: day.storeId,
+          day: day.date,
+          planned_hours: day.plannedHours,
+          file_name: fileName,
+          imported_at: now,
+        })),
+        { onConflict: "location_id,day" },
+      );
+      if (error) throw failure(error, "The Woven daily Labor Plan days could not be saved");
+    }
+    return { stored: "labor_plan_days", replaced: false };
   }
 
   const existing = await supabase.from(IMPORTS).select("id").eq("kind", payload.kind).eq("sha256", source.sha256).limit(1);
@@ -252,6 +273,35 @@ async function laborPlanWeeks(storeIds: readonly string[]): Promise<{ weeks: Lab
   return { weeks, source: weeks.length ? latest : null };
 }
 
+/** Woven's daily Labor Plan for the stores; none (not an error) while the table is not set up, so the rest of the report still loads. */
+async function laborPlanDays(storeIds: readonly string[]): Promise<{ days: LaborPlanDay[]; source: StorePerformanceSources["laborPlanDaysSource"] }> {
+  if (storeIds.length === 0) return { days: [], source: null };
+  const supabase = getSupabaseAdmin();
+  const days: LaborPlanDay[] = [];
+  const latest = { fileName: "", importedAt: "", lastDate: "" };
+  for (let offset = 0; ; offset += PAGE) {
+    const { data, error } = await supabase
+      .from(PLAN_DAYS)
+      .select("location_id, day, planned_hours, file_name, imported_at")
+      .in("location_id", [...storeIds])
+      .order("location_id")
+      .order("day")
+      .range(offset, offset + PAGE - 1);
+    if (error) {
+      if (failure(error, "").code === "not_set_up") return { days: [], source: null };
+      throw failure(error, "The Woven daily Labor Plan could not be read");
+    }
+    const rows = (data ?? []) as { location_id: string; day: string; planned_hours: number | string | null; file_name: string; imported_at: string }[];
+    for (const row of rows) {
+      days.push({ storeId: row.location_id, date: row.day, plannedHours: row.planned_hours === null ? null : Number(row.planned_hours) });
+      if (row.imported_at > latest.importedAt) Object.assign(latest, { fileName: row.file_name, importedAt: row.imported_at });
+      if (row.day > latest.lastDate) latest.lastDate = row.day;
+    }
+    if (rows.length < PAGE) break;
+  }
+  return { days, source: days.length ? latest : null };
+}
+
 /** Everything the view needs for one report date, for the stores the viewer may see. */
 export async function loadStorePerformanceSources(input: {
   reportDate: string | null;
@@ -261,7 +311,7 @@ export async function loadStorePerformanceSources(input: {
 }): Promise<StorePerformanceSources> {
   const dates = await reportDates();
   const reportDate = input.reportDate && dates.includes(input.reportDate) ? input.reportDate : (dates[0] ?? null);
-  const [dailySummary, consolidated, laborReview, production, productionWaste, scheduleSource, salesDays, laborPlan] = await Promise.all([
+  const [dailySummary, consolidated, laborReview, production, productionWaste, scheduleSource, salesDays, laborPlan, planDays] = await Promise.all([
     latest<DailySummaryPayload>("daily_summary", reportDate),
     latest<ConsolidatedPayload>("consolidated", reportDate),
     latest<LaborReviewPayload>("labor_review", reportDate),
@@ -270,6 +320,7 @@ export async function loadStorePerformanceSources(input: {
     latestScheduleSource(),
     salesDaysTo(reportDate),
     laborPlanWeeks(input.storeIds),
+    laborPlanDays(input.storeIds),
   ]);
 
   // The Woven days the view reads: the year to date through the end of the period, and the same days last year.
@@ -284,5 +335,5 @@ export async function loadStorePerformanceSources(input: {
 
   // Ranges can overlap: keep one row per store-day.
   const unique = [...new Map(schedule.map((day) => [`${day.storeId}|${day.date}`, day])).values()];
-  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, salesDays, laborPlan: laborPlan.weeks, laborPlanSource: laborPlan.source };
+  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, salesDays, laborPlan: laborPlan.weeks, laborPlanSource: laborPlan.source, laborPlanDays: planDays.days, laborPlanDaysSource: planDays.source };
 }

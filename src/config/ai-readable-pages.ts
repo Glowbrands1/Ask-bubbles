@@ -105,7 +105,7 @@ const STORE_PERFORMANCE_READER: PageReader = {
     "transactions, average ticket and labor % of sales",
     "the strongest and weakest stores",
     "scheduled hours (Labor Review, Woven) against last year and sales per scheduled hour",
-    "hours worked (Revel), Labor Plan and Actual % of Plan (pending until supplied)",
+    "hours worked (Revel), Labor Plan and Actual % of Plan (Woven's daily plan over the window's days, else complete weeks; pending until supplied)",
     "waste, production entries, on hand and par value",
   ],
   periods: ["a day", "week to date", "period to date", "year to date", "each fiscal period", "a complete fiscal week (Monday to Sunday)", "the rest of the period's schedule"],
