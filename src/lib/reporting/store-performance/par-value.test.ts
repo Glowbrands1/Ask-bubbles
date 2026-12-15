@@ -149,6 +149,23 @@ describe("MarketMan's cost export", () => {
   });
 });
 
+function sumOrNull(values: readonly (number | null)[]): number | null {
+  return values.some((value) => value === null) ? null : values.reduce<number>((sum, value) => sum + value!, 0);
+}
+
+type FormItem = NonNullable<ReturnType<typeof syntheticSources>["displayPar"]>["payload"]["items"][number];
+type CostItem = NonNullable<ReturnType<typeof syntheticSources>["itemCosts"]>["payload"]["costs"][number];
+
+function withForm(extra: FormItem[]) {
+  const base = syntheticSources();
+  return { ...base, displayPar: { ...base.displayPar!, payload: { ...base.displayPar!.payload, items: [...base.displayPar!.payload.items, ...extra] } } };
+}
+
+function withCosts(extra: CostItem[]) {
+  const base = syntheticSources();
+  return { ...base, itemCosts: { ...base.itemCosts!, payload: { ...base.itemCosts!.payload, costs: [...base.itemCosts!.payload.costs, ...extra] } } };
+}
+
 describe("Par value on Production & Waste", () => {
   const row = (view: ReturnType<typeof buildStorePerformanceView>, id: string) => view.production.rows.find((entry) => entry.store.id === id)!;
 
@@ -158,21 +175,83 @@ describe("Par value on Production & Waste", () => {
     expect(row(view, dodge)).toMatchObject({ onHandUnits: 15, parUnits: 16, parValue: 42, parGap: null });
   });
 
-  it("a store with a par item MarketMan has no cost for shows No cost, never a part sum", () => {
+  /*
+   * Pau, 16 Dec 2026 (replacing 14 Dec's "never a part sum"): "when some, but not all, par items have a cost, show
+   * the sum over the items that DO have a cost, plus a clear note with the number of par items missing a cost,
+   * e.g. "$1,234 · 11 items missing cost"."
+   */
+  it("a store with a par item MarketMan has no cost for shows the sum over its priced items, with how many are missing cost", () => {
     const view = buildStorePerformanceView(syntheticSources(), { tab: "production" }, STORES);
-    expect(row(view, bellevue)).toMatchObject({ parUnits: 11, parValue: null, parGap: PAR_GAP.missing_cost });
-    expect(view.production.totals).toMatchObject({ parValue: null, parGap: PAR_GAP.missing_cost });
+    // 5 × $2 (SKU-A); SKU-D has no cost and adds nothing.
+    expect(row(view, bellevue)).toMatchObject({ parUnits: 11, parValue: 10, parMissingCost: 1, parNote: "1 item missing cost", parGap: PAR_GAP.missing_cost });
+    expect(row(view, dodge)).toMatchObject({ parValue: 42, parMissingCost: 0, parNote: null });
+    // Totals: the stores that have a par value (42 + 10); Kearney, not on the form, is named as left out.
+    expect(view.production.totals).toMatchObject({ parValue: 52, parMissingCost: 1, parNote: "1 item missing cost · 1 store not included", parGap: PAR_GAP.missing_cost });
+    expect(view.production.totals?.parStoresLeftOut.map((store) => store.id)).toEqual([kearney]);
+    // Every other total still needs every store: Kearney's waste is missing, so the waste total is too.
+    expect(view.production.totals?.wasteTotal).toBe(sumOrNull(view.production.rows.map((entry) => entry.wasteTotal)));
+    const card = view.production.cards.find((entry) => entry.id === "par")!;
+    expect(card).toMatchObject({ label: "Par value", value: "$52", note: "1 item missing cost · 1 store not included" });
+    expect(card.helper).toMatch(/Display form of May 12, 2026 × MarketMan cost\./);
+    expect(view.production.parPendingReason).toMatch(/covers only the par items that have a MarketMan cost: 1 par item has no cost/);
+    expect(view.production.parPendingReason).toMatch(/Kearney \(No par\) has no par value and is not in the total\./);
+    expect(view.summary.points.join(" ")).toMatch(/par value \$52, over the priced par items only \(1 item missing cost · 1 store not included\)/);
+    expect(view.summary.points.join(" ")).not.toMatch(/par value: No cost/);
+  });
+
+  it("counts every par item with no cost: N items missing cost, never a hardcoded number", () => {
+    const sources = withForm([{ storeId: bellevue, sku: "SKU-Z", item: "Item Z", category: "Scrubs", parQty: 1 }]);
+    const view = buildStorePerformanceView(sources, { tab: "production" }, [bellevue]);
+    expect(row(view, bellevue)).toMatchObject({ parUnits: 12, parValue: 10, parMissingCost: 2, parNote: "2 items missing cost" });
+    expect(view.production.cards.find((entry) => entry.id === "par")).toMatchObject({ value: "$10", note: "2 items missing cost" });
+  });
+
+  it("every par item priced: the full total, no note, no notice", () => {
+    const view = buildStorePerformanceView(syntheticSources(), { tab: "production" }, [dodge]);
+    expect(view.production.totals).toMatchObject({ parValue: 42, parMissingCost: 0, parNote: null, parGap: null });
+    const card = view.production.cards.find((entry) => entry.id === "par")!;
+    expect(card.value).toBe("$42");
+    expect(card.note).toBeUndefined();
+    expect(view.production.parPendingReason).toBeNull();
+    expect(view.summary.points.join(" ")).toMatch(/par value \$42\./);
+  });
+
+  it("a $0 cost is a real cost, not a missing one", () => {
+    const sources = withCosts([{ storeId: null, sku: "SKU-D", item: "Item D", unitCost: 0 }]);
+    const view = buildStorePerformanceView(sources, { tab: "production" }, [bellevue]);
+    expect(row(view, bellevue)).toMatchObject({ parValue: 10, parMissingCost: 0, parNote: null, parGap: null });
+  });
+
+  it("no par item of the store has a cost: No cost, as before", () => {
+    const base = syntheticSources();
+    const costs = base.itemCosts!.payload;
+    const sources = { ...base, itemCosts: { ...base.itemCosts!, payload: { ...costs, costs: costs.costs.filter((cost) => cost.sku !== "SKU-A") } } };
+    const view = buildStorePerformanceView(sources, { tab: "production" }, [bellevue]);
+    expect(row(view, bellevue)).toMatchObject({ parUnits: 11, parValue: null, parMissingCost: 2, parNote: null, parGap: PAR_GAP.missing_cost });
+    expect(view.production.cards.find((entry) => entry.id === "par")).toMatchObject({ value: null, pendingLabel: "No cost" });
+    expect(view.production.parPendingReason).toBe(PAR_GAP.missing_cost.reason);
+  });
+
+  it("several stores with no par value at all: the total keeps today's label", () => {
+    const view = buildStorePerformanceView({ ...syntheticSources(), itemCosts: null }, { tab: "production" }, [dodge, bellevue]);
+    expect(view.production.totals).toMatchObject({ parValue: null, parNote: null, parGap: PAR_GAP.no_cost_file });
+    expect(view.production.cards.find((entry) => entry.id === "par")).toMatchObject({ value: null, pendingLabel: "No cost" });
+    const unformed = buildStorePerformanceView({ ...syntheticSources(), displayPar: null }, { tab: "production" }, STORES);
+    expect(unformed.production.totals).toMatchObject({ parValue: null, parGap: PAR_GAP.no_form });
+    expect(unformed.production.cards.find((entry) => entry.id === "par")).toMatchObject({ value: null, pendingLabel: "Not imported" });
   });
 
   it("a store the form has no rows for shows No par", () => {
     const view = buildStorePerformanceView(syntheticSources(), { tab: "production" }, STORES);
-    expect(row(view, kearney)).toMatchObject({ parUnits: null, parValue: null, parGap: PAR_GAP.store_no_par });
+    expect(row(view, kearney)).toMatchObject({ parUnits: null, parValue: null, parMissingCost: null, parNote: null, parGap: PAR_GAP.store_no_par });
+    const alone = buildStorePerformanceView(syntheticSources(), { tab: "production" }, [kearney]);
+    expect(alone.production.cards.find((entry) => entry.id === "par")).toMatchObject({ value: null, pendingLabel: "No par" });
     expect(PAR_GAP.store_no_par.label).toBe("No par");
   });
 
   it("before the cost export is imported, par units show and par value says No cost", () => {
     const view = buildStorePerformanceView({ ...syntheticSources(), itemCosts: null }, { tab: "production" }, [dodge]);
-    expect(row(view, dodge)).toMatchObject({ parUnits: 16, parValue: null, parGap: PAR_GAP.no_cost_file });
+    expect(row(view, dodge)).toMatchObject({ parUnits: 16, parValue: null, parNote: null, parGap: PAR_GAP.no_cost_file });
     const card = view.production.cards.find((entry) => entry.id === "par")!;
     expect(card).toMatchObject({ value: null, pendingLabel: "No cost" });
     expect(card.helper).toMatch(/Par 16 units, on hand 15/);
@@ -183,7 +262,7 @@ describe("Par value on Production & Waste", () => {
 
   it("without the form, par is Not imported", () => {
     const view = buildStorePerformanceView({ ...syntheticSources(), displayPar: null }, { tab: "production" }, [dodge]);
-    expect(row(view, dodge)).toMatchObject({ parUnits: null, parValue: null, parGap: PAR_GAP.no_form });
+    expect(row(view, dodge)).toMatchObject({ parUnits: null, parValue: null, parMissingCost: null, parNote: null, parGap: PAR_GAP.no_form });
   });
 
   it("one store lists its items: on hand against par; an item not on the form shows No par", () => {
@@ -206,8 +285,14 @@ describe("Par value on Production & Waste", () => {
     const byStore = all.by_store as Record<string, string>[];
     const of = (name: RegExp) => byStore.find((entry) => name.test(entry.store))!;
     expect(of(/Omaha Dodge/)).toMatchObject({ par_units: "16", par_value: "$42" });
-    expect(of(/Bellevue/).par_value).toMatch(/^No cost: /);
+    // A partial par value reaches the model as the page shows it: the priced items' sum, with the missing count.
+    expect(of(/Bellevue/)).toMatchObject({ par_value: "$10", par_items_missing_cost: 1 });
+    expect(of(/Bellevue/).par_value_note).toMatch(/^1 item missing cost: covers only the par items that have a MarketMan cost/);
+    expect(of(/Omaha Dodge/).par_value_note, "complete: no note").toBeUndefined();
     expect(of(/Kearney/).par_value).toMatch(/^No par: /);
+    expect(all.total).toMatchObject({ par_value: "$52", par_items_missing_cost: 1 });
+    expect(JSON.stringify((all.total as Record<string, unknown>).par_stores_not_included)).toMatch(/Kearney/);
+    expect(JSON.stringify(all.headline)).toMatch(/"Par value":"\$52","note":"1 item missing cost · 1 store not included"/);
     expect(all.par_source).toMatch(/May 12, 2026/);
 
     const one = storePerformanceForModel(buildStorePerformanceView(syntheticSources(), { tab: "production" }, [dodge])) as Record<string, unknown>;

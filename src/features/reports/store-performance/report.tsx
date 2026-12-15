@@ -299,6 +299,7 @@ function Cards({ cards, m }: { cards: readonly HeadlineCard[]; m: boolean }) {
             <p className="mt-2 text-[26px] leading-none font-bold tracking-tight text-foreground tabular-nums">
               {card.value ?? <Pending m={m} reason={card.pendingReason} label={card.pendingLabel} className="align-middle text-[11px]" />}
             </p>
+            {card.note ? <p className="mt-1.5 text-[11px] font-semibold text-muted-foreground">{card.note}</p> : null}
             {card.changeLabel ? (
               <p className={cn("mt-1.5 text-[11px] font-bold tabular-nums", behind ? "text-measure-flagged-foreground" : "text-primary")}>
                 {card.changeLabel}
@@ -704,7 +705,7 @@ function ProductionTab({ view }: { view: StorePerformanceView }) {
     { key: "value", label: "Production value", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.productionValue)} /> },
     { key: "onhand", label: "On hand", hint: "Units", align: "right", render: (row) => <OrPending m={m} value={fmtCount(row.onHandUnits)} /> },
     { key: "par-units", label: "Par", hint: "Units", align: "right", render: (row) => <OrPending value={fmtCount(row.parUnits)} reason={row.parGap?.reason} label={row.parGap?.label} /> },
-    { key: "par", label: "Par value", align: "right", render: (row) => <OrPending value={fmtMoney(row.parValue)} reason={row.parGap?.reason} label={row.parGap?.label} /> },
+    { key: "par", label: "Par value", align: "right", render: (row) => <ParValue row={row} /> },
   ];
   const itemColumns: Column<ParItemRow>[] = [
     { key: "item", label: "Item", render: (item) => <span className="font-medium text-foreground">{item.item}</span> },
@@ -733,6 +734,17 @@ function ProductionTab({ view }: { view: StorePerformanceView }) {
       ) : null}
       {production.parPendingReason ? <Notice title="Par value is not complete">{production.parPendingReason}</Notice> : null}
     </>
+  );
+}
+
+/** A store's (or the totals') par value; a partial one carries its note under it: "11 items missing cost" (Pau, 16 Dec 2026). */
+function ParValue({ row }: { row: ProductionRow }) {
+  if (row.parValue === null || !row.parNote) return <OrPending value={fmtMoney(row.parValue)} reason={row.parGap?.reason} label={row.parGap?.label} />;
+  return (
+    <span className="inline-flex flex-col items-end" title={row.parGap?.reason}>
+      <span>{fmtMoney(row.parValue)}</span>
+      <span className="text-[10.5px] font-normal whitespace-nowrap text-muted-foreground">{row.parNote}</span>
+    </span>
   );
 }
 
