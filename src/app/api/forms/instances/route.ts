@@ -868,7 +868,7 @@ export async function POST(request: Request) {
     }
 
     /*
-     * THE FORM EXISTS NOW, SO A STEP THAT FAILS FROM HERE IS SAID, NEVER A 500 (port from Ask Sunny, silent-failure
+     * THE FORM EXISTS NOW, SO A STEP THAT FAILS FROM HERE IS SAID, NEVER A 500 (port from the sibling app, silent-failure
      * check, 15 Dec 2026). A 500 here told the manager Create failed; their second press got this row back from the card's
      * id as "your earlier draft", opened as it was (never drafted, the card's answers not on it), with nothing said. Now
      * the draft is returned and drafted as usual, the card says to check the form (`createdFactsNotAdded`), and it is logged.

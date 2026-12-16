@@ -253,7 +253,7 @@ type LoopRecords = { cards: CardRecord[]; nameQuestions: NameQuestionRecord[]; p
 const NO_RECORDS = (): LoopRecords => ({ cards: [], nameQuestions: [], personAsked: [], sameIncidents: [], exitOffers: [], teamConfirms: [], whichForms: [], turns: [] });
 
 /**
- * THE CHAT'S RECORDS COULD NOT BE READ (silent-failure fix, 15 Dec 2026; port from Ask Sunny): a failed chat_traces read
+ * THE CHAT'S RECORDS COULD NOT BE READ (silent-failure fix, 15 Dec 2026; ported from the sibling app): a failed chat_traces read
  * used to answer "no cards, no questions" unlogged, so the loop forgot what it had shown and asked. Logged (no message
  * content) and marked `unread`, so the turn tells the model (`withRecordsUnread`).
  */

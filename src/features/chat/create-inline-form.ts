@@ -81,7 +81,7 @@ export const DRAFT_FAILED_WARNING =
 export const REUSED_FACTS_NOT_ADDED =
   "I opened your earlier draft, but I couldn't add what you've said since just now. Check the form and add anything that's missing.";
 
-/** Port from Ask Sunny (silent-failure check, 15 Dec 2026): the draft was made, but a detail did not save on it. */
+/** Ported from the sibling app (silent-failure check, 15 Dec 2026): the draft was made, but a detail did not save on it. */
 export const CREATED_FACTS_NOT_ADDED =
   "Your draft was created, but some details from the chat didn't save on it. Check the form and add anything that's missing.";
 
