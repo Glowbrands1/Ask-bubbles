@@ -1,5 +1,6 @@
 import { antiLoopEnabled, priorActionsNoCommaEnabled, priorActionsParseEnabled, priorSentenceFixEnabled, typedNameEnabled } from "@/lib/config/chat-quality-flags";
 import { withWiderDates } from "./wider-dates";
+import { yearForMonthDay } from "./yearless-year";
 
 import { JOIN } from "./turn-join";
 
@@ -426,7 +427,7 @@ function withYearlessDates(text: string, dates: readonly DateInText[], today: st
       if (!keepHeld && HELD_COACHING_BEFORE.test(text.slice(previousDateEnd([...dates, ...seen], index), index))) continue;
     } else if (!keepHeld && HELD_COACHING_BEFORE.test(text.slice(0, index))) continue;
     if (dates.some((found) => index < found.end && end > found.index)) continue;
-    const iso = calendarIso(year, Number(match[1]), Number(match[2]));
+    const iso = calendarIso(yearForMonthDay(Number(match[1]), Number(match[2]), today), Number(match[1]), Number(match[2]));
     if (iso) extra.push({ iso, index, end });
   }
   return extra.length === 0 ? [...dates] : [...dates, ...extra].sort((left, right) => left.index - right.index);
@@ -1173,12 +1174,12 @@ export function datesInText(text: string, today: string): DateInText[] {
       iso = calendarIso(Number(isoY), Number(isoM), Number(isoD));
     } else if (numM !== undefined) {
       const year =
-        numY === undefined ? currentYear : numY.length === 2 ? twoDigitYear(Number(numY), currentYear) : Number(numY);
+        numY === undefined ? yearForMonthDay(Number(numM), Number(numD), today) : numY.length === 2 ? twoDigitYear(Number(numY), currentYear) : Number(numY);
       iso = calendarIso(year, Number(numM), Number(numD));
     } else if (name !== undefined) {
       const month = MONTHS[name.toLowerCase()];
       if (month !== undefined) {
-        iso = calendarIso(nameY === undefined ? currentYear : Number(nameY), month, Number(nameD));
+        iso = calendarIso(nameY === undefined ? yearForMonthDay(month, Number(nameD), today) : Number(nameY), month, Number(nameD));
       }
     }
 

@@ -3090,7 +3090,8 @@ export function incidentDates(managerWords: string, priorActions: string | null,
       continue;
     }
     if (seen.has(key)) continue;
-    seen.set(key, key);
+    /* Pau, 15 Dec 2026: a year the manager typed stays with the day ("1/5/2027"), so `monthDayToIso` keeps it as typed. */
+    seen.set(key, date.year !== null ? `${key}/${date.year}` : key);
   }
   return [...seen.values()];
 }
@@ -5930,7 +5931,7 @@ export async function proposeForm(
    * on 10/5 and again on 10/15") are never clear, so the one question asks which (a prior step's date is not counted,
    * `incidentDates`). The manager's answer sets it.
    */
-  let answered = datesGiven.length > 1 && latestDates.length === 1 && datesGiven.includes(latestDates[0]!);
+  let answered = datesGiven.length > 1 && latestDates.length === 1 && datesGiven.some((given) => monthDayToIso(given, today) === monthDayToIso(latestDates[0]!, today));
   if (answered) date = monthDayToIso(latestDates[0]!, today);
   /*
    * DATE_ANSWER_APPLIED / DATE_ANSWER_KEEPS_OPEN (batch H3): the answer to "Which date goes on the form?" read as

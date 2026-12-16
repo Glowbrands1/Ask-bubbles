@@ -28,6 +28,7 @@ import { isNotAName, maskNotANameText, saidInReply } from "@/lib/forms/not-a-nam
 import { extractJobTitle } from "@/lib/forms/proposal";
 import { lateOpenOn, newestStatedDate, withYearlessDatesWritten } from "@/lib/forms/late-open";
 import { correctiveActionBasis } from "@/lib/forms/corrective-action-intake";
+import { yearForMonthDay } from "@/lib/forms/yearless-year";
 import { detectTemplateIntent, mentionsEarlierCoaching } from "@/lib/forms/template-intent";
 import { labelledStoreIds } from "@/lib/forms/store-cue";
 
@@ -186,7 +187,7 @@ export function normalizeIncidentDate(raw: string, today: string): string | null
   if (!named) return null;
   const month = MONTHS[named[2]!.toLowerCase().replace(/\./g, "")];
   if (!month) return null;
-  const year = named[3] ? Number(named[3]) : Number(today.slice(0, 4));
+  const year = named[3] ? Number(named[3]) : yearForMonthDay(month, Number(named[1]), today);
   return calendarIso(year, month, Number(named[1]));
 }
 
@@ -886,7 +887,7 @@ function datesInConversation(blob: string, today: string): string[] {
 function dayMonthIso(match: RegExpMatchArray, today: string): string | null {
   const month = MONTHS[match[2]!.toLowerCase().replace(/\./g, "")];
   if (!month) return null;
-  const year = match[3] ? Number(match[3]) : Number(today.slice(0, 4));
+  const year = match[3] ? Number(match[3]) : yearForMonthDay(month, Number(match[1]), today);
   return calendarIso(year, month, Number(match[1]));
 }
 
