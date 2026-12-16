@@ -19,10 +19,12 @@ import { WINDOW_LABEL, type WindowKey } from "@/lib/reporting/store-performance/
 import {
   PENDING_REASON,
   TAB_LABEL,
+  fmtDayRuns,
   type DayRow,
   type HeadlineCard,
   type LaborRow,
   type ParItemRow,
+  type PlanGap,
   type ProductionRow,
   type SalesRow,
   type StorePerformanceTab,
@@ -579,23 +581,17 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
   const span = view.windowDates ? fmtRange(view.windowDates.start, view.windowDates.end) : null;
   const lySpan = view.windowDates ? fmtRange(view.windowDates.lyStart, view.windowDates.lyEnd) : null;
   const scheduleReason = view.filters.window === "day" || m ? PENDING_REASON.schedule_missing : PENDING_REASON.labor_review_missing;
-  const planWeeks = labor.planWeeks;
-  const dailyPlan = labor.planBasis === "daily";
-  const planHint = dailyPlan
-    ? labor.planDays
-      ? labor.planDays.count === 1
-        ? "Woven, the day"
-        : `Woven, ${labor.planDays.count} days`
-      : "Woven, by day"
-    : planWeeks.length === 0
-      ? "Woven, full weeks"
-      : planWeeks.length === 1
-        ? "Woven, the week"
-        : `Woven, ${planWeeks.length} full weeks`;
-  const planPendingReason = (row: LaborRow) =>
-    row.laborPlanGap && row.planPendingDays.length > 0
-      ? `${row.laborPlanGap.reason} No plan for: ${row.planPendingDays.map((date) => fmtDate(date, false)).join(", ")}.`
-      : row.laborPlanGap?.reason;
+  const planHint = labor.planDays ? (labor.planDays.count === 1 ? "Woven, the day" : `Woven, ${labor.planDays.count} days`) : "Woven, by day";
+  /** "Pending" with the missing dates written under it, so they are seen without hovering. */
+  const planCell = (value: string | null, gap: PlanGap | null, pendingDays: readonly string[]) =>
+    value !== null || !gap ? (
+      <OrPending m={m} value={value} reason={gap?.reason} label={gap?.label} />
+    ) : (
+      <span className="inline-flex flex-col items-end gap-0.5">
+        <Pending reason={gap.reason} label={gap.label} />
+        {pendingDays.length > 0 ? <span className="text-[11px] whitespace-nowrap text-muted-foreground">No plan: {fmtDayRuns(pendingDays)}</span> : null}
+      </span>
+    );
   const columns: Column<LaborRow>[] = [
     { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
     { key: "sales", label: "In-store net", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.inStoreNet)} /> },
@@ -606,8 +602,8 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
     { key: "sph-ly", label: "LY", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.salesPerScheduledHourLy, true)} reason={m ? PENDING_REASON.week_ly : PENDING_REASON.ly} /> },
     { key: "sph-vs", label: "vs LY", align: "right", render: (row) => <Delta m={m} value={row.salesPerHourVsLy} /> },
     { key: "revel", label: "Worked (Revel)", align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.revelHours)} /> },
-    { key: "plan", label: "Labor Plan", hint: planHint, align: "right", render: (row) => <OrPending m={m} value={fmtHours(row.laborPlan)} reason={planPendingReason(row)} label={row.laborPlanGap?.label} /> },
-    { key: "pct-plan", label: "Actual % of Plan", hint: "Revel ÷ plan", align: "right", render: (row) => <OrPending m={m} value={fmtPct(row.actualPctOfPlan)} reason={row.actualPctGap === row.laborPlanGap ? planPendingReason(row) : row.actualPctGap?.reason} label={row.actualPctGap?.label} /> },
+    { key: "plan", label: "Labor Plan", hint: planHint, align: "right", render: (row) => planCell(fmtHours(row.laborPlan), row.laborPlanGap, row.planPendingDays) },
+    { key: "pct-plan", label: "Actual % of Plan", hint: "Revel ÷ plan", align: "right", render: (row) => <OrPending m={m} value={fmtPct(row.actualPctOfPlan)} reason={row.actualPctGap?.reason} label={row.actualPctGap?.label} /> },
     { key: "cost", label: "Labor $", tooltip: LABOR_COST_NOTE, align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCost)} /> },
     { key: "cost-ly", label: "Labor $ LY", tooltip: LABOR_COST_NOTE, align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCostLy)} reason={m ? PENDING_REASON.week_ly : PENDING_REASON.ly} /> },
   ];
@@ -623,7 +619,7 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
         <p className="mt-3 text-[11.5px] leading-snug text-muted-foreground">{LABOR_COST_NOTE}</p>
       </Panel>
       {labor.weeks.length > 0 ? (
-        <Panel title="Scheduled hours by week" description={`This period's weeks from the Labor Review; last year from the Woven CSV for the same fiscal days (364 days earlier). ${dailyPlan ? "Labor Plan from Woven's daily Labor Plan CSV, for each week's days." : "Labor Plan from Woven's Labor Plan CSV, for complete weeks."}`}>
+        <Panel title="Scheduled hours by week" description={"This period's weeks from the Labor Review; last year from the Woven CSV for the same fiscal days (364 days earlier). Labor Plan from Woven's daily Labor Plan, for each week's days."}>
           <Table
             caption="Scheduled hours by week"
             rows={labor.weeks}
@@ -636,7 +632,7 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
               { key: "ly", label: "Scheduled LY", align: "right", render: (week) => <OrPending m={m} value={fmtHours(week.scheduledHoursLy)} reason={PENDING_REASON.schedule_missing} /> },
               { key: "vs", label: "vs LY", align: "right", render: (week) => <Delta m={m} value={change(week.scheduledHours, week.scheduledHoursLy)} /> },
               { key: "revel", label: "Worked (Revel)", align: "right", render: (week) => <OrPending m={m} value={fmtHours(week.revelHours)} /> },
-              { key: "plan", label: "Labor Plan", hint: "Woven", align: "right", render: (week) => <OrPending m={m} value={fmtHours(week.laborPlan)} reason={week.laborPlanGap?.reason} label={week.laborPlanGap?.label} /> },
+              { key: "plan", label: "Labor Plan", hint: "Woven, daily", align: "right", render: (week) => planCell(fmtHours(week.laborPlan), week.laborPlanGap, week.planPendingDays) },
               { key: "pct-plan", label: "Actual % of Plan", align: "right", render: (week) => <OrPending m={m} value={fmtPct(week.actualPctOfPlan)} reason={week.laborPlanGap?.reason ?? PENDING_REASON.plan_worked_missing} label={week.laborPlanGap?.label} /> },
             ]}
           />
@@ -645,9 +641,9 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
       {labor.days.length > 0 ? (
         <Panel
           title="Day by day"
-          description={`Woven scheduled hours for each day and the same weekday last year, with Revel in-store net sales and hours worked${dailyPlan ? ", and Woven's daily Labor Plan" : ""}.`}
+          description={`Woven scheduled hours for each day and the same weekday last year, with Revel in-store net sales and hours worked, and Woven's daily Labor Plan.`}
         >
-          <DayTable days={labor.days} m={m} plan={dailyPlan} />
+          <DayTable days={labor.days} m={m} plan />
         </Panel>
       ) : null}
       {labor.upcoming.length > 0 ? (
@@ -688,7 +684,7 @@ function DayTable({ days, upcoming = false, m, plan = false }: { days: readonly 
           { key: "revel", label: "Worked (Revel)", align: "right" as const, render: (day: DayRow) => <OrPending m={m} value={fmtHours(day.revelHours)} /> },
         ]),
     ...(plan
-      ? [{ key: "plan", label: "Labor Plan", hint: "Woven, daily", align: "right" as const, render: (day: DayRow) => <OrPending value={fmtHours(day.laborPlan)} reason={PENDING_REASON.day_plan_pending} label="Plan pending" /> }]
+      ? [{ key: "plan", label: "Labor Plan", hint: "Woven, daily", align: "right" as const, render: (day: DayRow) => <OrPending value={fmtHours(day.laborPlan)} reason={`No daily Labor Plan from Woven yet for ${fmtDate(day.date, false)} for at least one store. A missing day is never estimated.`} /> }]
       : []),
   ];
   return <Table caption={upcoming ? "Upcoming schedule" : "Day by day"} rows={days} columns={columns} rowKey={(day) => day.date} minWidth={upcoming ? 560 : 820} />;

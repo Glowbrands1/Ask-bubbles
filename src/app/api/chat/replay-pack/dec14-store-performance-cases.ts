@@ -2,7 +2,7 @@ import { expect, vi } from "vitest";
 
 import { __setDataToolDepsForTests } from "@/lib/ai/agent-loop/data-tools";
 import { filtersFromRequest, storeIdsInScope } from "@/lib/reporting/store-performance/load-view";
-import { syntheticSources } from "@/lib/reporting/store-performance/synthetic-fixture";
+import { syntheticSources, syntheticSourcesWithDailyPlan } from "@/lib/reporting/store-performance/synthetic-fixture";
 import { buildStorePerformanceView } from "@/lib/reporting/store-performance/view";
 
 import { WEST_DODGE, type ReplayCase } from "./cases";
@@ -91,10 +91,11 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
         const store = (output.by_store as Record<string, string>[])[0];
         expect(store.scheduled_hours, "the Labor Review's PTD hours").toBe("600.0 h");
         expect(store.scheduled_hours_last_year, "Woven's hours for the same days last year (20 days × 25 h)").toBe("500.0 h");
-        // Labor Plan was pending here until Woven's Labor Plan CSV (Pau, 14 Dec 2026): now the plan of the period's two
-        // complete weeks (2 × 200 h), against Revel's hours worked in those weeks (7 days × 6 h, then the Labor Review's 215 h).
-        expect(store.labor_plan, "Woven's plan for the complete weeks Nov 23 – Dec 6").toBe("400.0 h");
-        expect(store.actual_pct_of_plan).toBe("64.3%");
+        // Was the weekly plan of the period's two complete weeks (400 h, 64.3%) from 14 Dec 2026. Since 15 Dec 2026 only
+        // Woven's daily plan is used, and this fixture has none: Pending, naming the days, never the weekly plan.
+        const pendingNote = "Pending: No daily Labor Plan from Woven yet for Nov 23 – Dec 12, 2026. A missing day is never estimated.";
+        expect(store.labor_plan, "no daily plan imported: Pending, not the weekly plan").toBe(pendingNote);
+        expect(store.actual_pct_of_plan).toBe(pendingNote);
         // Was "pending" until Pau, 15 Dec 2026: Buff City Soap has Woven timesheets off, so Woven never has actual hours.
         // The column is gone; Revel's hours worked are the actual hours.
         expect(store, "no Woven actual hours column").not.toHaveProperty("actual_hours_woven");
@@ -153,7 +154,9 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
       vi.setSystemTime(new Date("2026-12-14T16:00:00Z"));
       t.directory([...LOOP_STAFF]);
       t.as("location_manager", WEST_DODGE);
-      scriptedReport();
+      // Since 15 Dec 2026 the Labor Plan is Woven's daily plan only (the weekly plan is never used), so this case reads
+      // the fixture with the daily plan imported.
+      scriptedReport(syntheticSourcesWithDailyPlan());
       try {
         const model = loopStandIn((view: LoopView) =>
           lastResult(view, "read_store_performance")
@@ -165,11 +168,13 @@ export const DEC14_STORE_PERFORMANCE_CASES: ReplayCase[] = [
         expect(model.views[0]?.system, "the prompt names the Labor Plan").toContain("Labor Plan");
         const output = outputOf(model);
         expect(output.view).toBe("Labor");
-        expect(String(output.labor_plan_weeks)).toContain("Nov 30 – Dec 6, 2026");
+        // Was the weekly plan (200 h, 215 h worked from the Labor Review, 107.5%) until 15 Dec 2026: now the daily plan for
+        // the week's seven days (7 × 30 h) and Revel's hours worked on those same days (7 × 6 h).
+        expect(String(output.labor_plan_days)).toContain("Nov 30 – Dec 6, 2026");
         const store = (output.by_store as Record<string, string>[])[0];
-        expect(store.labor_plan, "Woven's plan for the week of Nov 30").toBe("200.0 h");
-        expect(store.hours_worked_revel_same_weeks_as_plan, "the Labor Review's Week 2").toBe("215.0 h");
-        expect(store.actual_pct_of_plan, "215 ÷ 200").toBe("107.5%");
+        expect(store.labor_plan, "Woven's daily plan for Nov 30 – Dec 6").toBe("210.0 h");
+        expect(store.hours_worked_revel_same_days_as_plan, "Revel's days of the week").toBe("42.0 h");
+        expect(store.actual_pct_of_plan, "42 ÷ 210").toBe("20.0%");
         expect(JSON.stringify(output), "another store's figures reached a manager who cannot see it").not.toContain("Bellevue");
       } finally {
         __setDataToolDepsForTests(null);

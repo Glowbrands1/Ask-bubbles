@@ -1,5 +1,4 @@
 import { fmtChange, fmtCount, fmtDate, fmtHours, fmtMoney, fmtPct, fmtRange } from "./format";
-import { addDays } from "./sheet-kit";
 import { WINDOW_LABEL } from "./types";
 import { PENDING_REASON, type PlanGap, type StorePerformanceView, type ViewStore } from "./view";
 
@@ -21,7 +20,7 @@ type Figure = string;
 const pending = (reason: string): Figure => `pending: ${reason}`;
 /** The Week window's "No data": the files do not hold that week's days (Pau, 14 Dec 2026). Never a figure. */
 const noData = (reason: string): Figure => `no data: ${reason}`;
-/** A Labor Plan gap as the page labels it: "No plan in Woven: …". */
+/** A Labor Plan gap as the page labels it: "Pending: No daily Labor Plan from Woven yet for Dec 14. …". */
 const gap = (value: PlanGap | null): Figure => (value ? `${value.label}: ${value.reason}` : `no data: ${PENDING_REASON.plan_worked_missing}`);
 const storeName = (store: ViewStore) => (store.id === "total" ? `All ${store.name}` : `${store.name} (${store.number})`);
 
@@ -89,10 +88,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       hours_worked_revel: or(fmtHours(r.revelHours)),
       labor_plan: fmtHours(r.laborPlan) ?? gap(r.laborPlanGap),
       ...(r.planPendingDays.length > 0 ? { labor_plan_days_with_no_plan_yet: r.planPendingDays.map((date) => fmtDate(date, false)) } : {}),
-      [labor.planBasis === "daily" ? "hours_worked_revel_same_days_as_plan" : "hours_worked_revel_same_weeks_as_plan"]: or(
-        fmtHours(r.planWorkedHours),
-        labor.planBasis === "daily" ? PENDING_REASON.day_plan_worked_missing : PENDING_REASON.plan_worked_missing,
-      ),
+      hours_worked_revel_same_days_as_plan: or(fmtHours(r.planWorkedHours), PENDING_REASON.day_plan_worked_missing),
       actual_pct_of_plan: fmtPct(r.actualPctOfPlan) ?? gap(r.actualPctGap),
       labor_cost: or(fmtMoney(r.laborCost)),
       labor_cost_last_year: or(fmtMoney(r.laborCostLy), lyReason),
@@ -102,18 +98,9 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       ...base,
       view: "Labor",
       scheduled_hours_from: labor.scheduledSource,
-      ...(labor.planBasis === "daily"
-        ? {
-            labor_plan_days: labor.planDays
-              ? `Woven's daily Labor Plan added up over exactly the ${labor.planDays.count} day(s) of this window, ${fmtRange(labor.planDays.start, labor.planDays.end)}; Actual % of plan = Revel hours worked on those same days ÷ the plan. A day with no plan in Woven is pending, never estimated`
-              : missing(PENDING_REASON.day_plan_pending),
-          }
-        : {
-            labor_plan_weeks:
-              labor.planWeeks.length > 0
-                ? `Woven Labor Plan added up over ${labor.planWeeks.length} complete Monday-to-Sunday week(s), ${fmtRange(labor.planWeeks[0], addDays(labor.planWeeks.at(-1)!, 6))}; Actual % of plan = Revel hours worked in those weeks ÷ the plan`
-                : missing(PENDING_REASON.no_complete_week),
-          }),
+      labor_plan_days: labor.planDays
+        ? `Woven's daily Labor Plan added up over exactly the ${labor.planDays.count} day(s) of this window, ${fmtRange(labor.planDays.start, labor.planDays.end)}; Actual % of plan = Revel hours worked on those same days ÷ the plan. A day with no plan in Woven makes the store's plan Pending, never estimated`
+        : missing(PENDING_REASON.day_plan_pending),
       headline: cards(labor.cards),
       by_store: labor.rows.map(row),
       ...(labor.totals && labor.rows.length > 1 ? { total: row(labor.totals) } : {}),
@@ -125,13 +112,14 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
         hours_worked_revel: or(fmtHours(week.revelHours)),
         labor_plan: fmtHours(week.laborPlan) ?? gap(week.laborPlanGap),
         actual_pct_of_plan: fmtPct(week.actualPctOfPlan) ?? gap(week.laborPlanGap ?? { label: "no data", reason: PENDING_REASON.plan_worked_missing }),
+        ...(week.planPendingDays.length > 0 ? { labor_plan_days_with_no_plan_yet: week.planPendingDays.map((date) => fmtDate(date, false)) } : {}),
       })),
       upcoming_schedule: labor.upcoming.map((day) => ({
         date: fmtDate(day.date),
         scheduled_hours: day.scheduledHours === null ? missing(PENDING_REASON.not_published) : fmtHours(day.scheduledHours),
         ...(day.unpublishedStores > 0 && day.scheduledHours !== null ? { stores_not_published: day.unpublishedStores } : {}),
         scheduled_hours_last_year: or(fmtHours(day.scheduledHoursLy), PENDING_REASON.schedule_missing),
-        ...(labor.planBasis === "daily" ? { labor_plan: fmtHours(day.laborPlan) ?? `Plan pending: ${PENDING_REASON.day_plan_pending}` } : {}),
+        labor_plan: fmtHours(day.laborPlan) ?? `Pending: No daily Labor Plan from Woven yet for ${fmtDate(day.date, false)} for at least one store. A missing day is never estimated.`,
       })),
       note: NOTE,
     };
@@ -225,4 +213,4 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
 }
 
 const NOTE =
-  "These are the figures on Reports > Store Performance for this person's stores, as the page shows them. Quote them as written. A value starting \"pending:\" is not available yet, one starting \"no data:\" is not in the files for that week, \"No plan in Woven:\" means Woven's Labor Plan CSV has no plan for that week, and \"Plan pending:\" means Woven's daily Labor Plan has no plan yet for the days listed: say so and why, never estimate it or fill it in. Other views: tab sales, labor or production; windows day, wtd, ptd, ytd, or week with week YYYY-MM-DD (the Monday of a complete fiscal week, Monday to Sunday; last year is the same fiscal week).";
+  "These are the figures on Reports > Store Performance for this person's stores, as the page shows them. Quote them as written. A value starting \"pending:\" is not available yet, one starting \"no data:\" is not in the files for that week, and a Labor Plan or Actual % of plan starting \"Pending:\" means Woven's daily Labor Plan has no plan yet for the dates it names: say so and why, never estimate it or fill it in. Other views: tab sales, labor or production; windows day, wtd, ptd, ytd, or week with week YYYY-MM-DD (the Monday of a complete fiscal week, Monday to Sunday; last year is the same fiscal week).";

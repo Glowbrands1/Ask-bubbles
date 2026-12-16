@@ -8,8 +8,8 @@ import { filtersFromRequest, storeIdsInScope } from "./load-view";
 import { parseImportFile } from "./parse-file";
 import { parseWovenDailyLaborPlanCsv, parseWovenLaborPlanCsv, parseWovenScheduleCsv } from "./parse-woven-csv";
 import { REPORT_STORES, resolveReportStore } from "./stores";
-import { SYNTHETIC_STORES, syntheticSources, syntheticSourcesWithDailyPlan } from "./synthetic-fixture";
-import { PLAN_GAP, buildStorePerformanceView, currentSummary } from "./view";
+import { SYNTHETIC_STORES, syntheticSources, syntheticSourcesSundayWeek, syntheticSourcesWithDailyPlan } from "./synthetic-fixture";
+import { PLAN_GAP, buildStorePerformanceView, currentSummary, fmtDayRuns, isPlanPending, planPendingGap } from "./view";
 
 /*
  * Store Performance (Pau, 14 Dec 2026). Every figure here is made up (`synthetic-fixture.ts`): this repository is
@@ -130,15 +130,16 @@ describe("the view", () => {
     expect(view.sales.strongest).toEqual([]);
   });
 
-  it("labor: the Labor Review's hours, Woven's for last year, and Woven's Labor Plan for the period's complete weeks", () => {
-    const view = buildStorePerformanceView(syntheticSources(), { tab: "labor", storeId: SYNTHETIC_STORES.dodge }, null);
+  it("labor: the Labor Review's hours, Woven's for last year, and Woven's daily Labor Plan for the period's days", () => {
+    const view = buildStorePerformanceView(syntheticSourcesWithDailyPlan(), { tab: "labor", storeId: SYNTHETIC_STORES.dodge }, null);
     const row = view.labor.rows[0];
     expect(row.scheduledHours).toBe(600);
     expect(row.scheduledHoursLy).toBe(500);
     expect(row.salesPerScheduledHour).toBe(50);
-    // Was null ("pending") until Woven's Labor Plan CSV (Pau, 14 Dec 2026): now the plan of the period's two complete weeks.
-    expect(row.laborPlan).toBe(400);
-    expect(row.actualPctOfPlan).toBeCloseTo(257 / 400, 6);
+    // Was 400 h (the period's two complete Monday-to-Sunday weeks of the weekly plan, 14 Dec 2026). Since 15 Dec 2026
+    // the plan is the daily plan for every day of the period: Nov 23 – Dec 12, 20 days × 30 h, against 20 × 6 h worked.
+    expect(row.laborPlan).toBe(600);
+    expect(row.actualPctOfPlan).toBeCloseTo(120 / 600, 6);
     const unpublished = view.labor.upcoming.filter((day) => day.date >= "2026-12-21");
     expect(unpublished.length).toBeGreaterThan(0);
     expect(unpublished.every((day) => day.scheduledHours === null)).toBe(true);
@@ -260,57 +261,21 @@ describe("Woven's Labor Plan (Pau, 14 Dec 2026: \"fill 'Labor Plan' from it for 
     expect(() => parseWovenLaborPlanCsv("store,week_start,week_end,planned_hours\n0264 NE Omaha Dodge,2026-12-01,2026-12-07,10"), "a week from Tuesday").toThrow(/Monday to Sunday/);
   });
 
-  it("the Week window: the week's plan, and Revel's hours worked that week ÷ the plan", () => {
-    const view = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "week" }, [dodge, bellevue]);
-    const row = (id: string) => view.labor.rows.find((entry) => entry.store.id === id)!;
-    expect(view.labor.planWeeks).toEqual(["2026-11-30"]);
-    expect(row(dodge)).toMatchObject({ laborPlan: 200, planWorkedHours: 215, actualPctOfPlan: 1.075, laborPlanGap: null });
-    expect(row(bellevue)).toMatchObject({ laborPlan: 50, planWorkedHours: 42, actualPctOfPlan: 0.84 });
-    expect(view.labor.totals).toMatchObject({ laborPlan: 250, planWorkedHours: 257 });
-    expect(view.labor.totals?.actualPctOfPlan).toBeCloseTo(1.028, 6);
-    const card = (id: string) => view.labor.cards.find((entry) => entry.id === id)!;
-    expect(card("labor-plan").value).toBe("250.0 h");
-    expect(card("pct-of-plan").value).toBe("102.8%");
-  });
-
-  it("a week with no plan in the file is \"No plan in Woven\" for the store and for any total over it, never an estimate", () => {
-    const view = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "week" }, [dodge, kearney]);
-    const k = view.labor.rows.find((entry) => entry.store.id === kearney)!;
-    expect(k).toMatchObject({ laborPlan: null, actualPctOfPlan: null, laborPlanGap: PLAN_GAP.no_plan, actualPctGap: PLAN_GAP.no_plan });
-    expect(PLAN_GAP.no_plan.label).toBe("No plan in Woven");
-    expect(view.labor.totals).toMatchObject({ laborPlan: null, actualPctOfPlan: null, laborPlanGap: PLAN_GAP.no_plan });
-    expect(view.labor.cards.find((entry) => entry.id === "labor-plan")).toMatchObject({ value: null, pendingLabel: "No plan in Woven" });
-    expect(view.summary.points.join(" ")).toMatch(/No plan in Woven for Kearney/);
-  });
-
-  it("period to date adds up only its complete weeks, and compares Revel's hours for those same weeks", () => {
-    const view = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "ptd" }, [dodge, bellevue]);
-    expect(view.labor.planWeeks, "Dec 7–12 is not a complete week").toEqual(["2026-11-23", "2026-11-30"]);
-    const d = view.labor.rows.find((entry) => entry.store.id === dodge)!;
-    expect(d, "Week 1 from Revel's days (7 × 6 h), Week 2 from the Labor Review (215 h)").toMatchObject({ laborPlan: 400, planWorkedHours: 257 });
-    const week = (label: string) => view.labor.weeks.find((entry) => entry.label === label)!;
-    expect(week("Week 2").laborPlan).toBe(250);
-    expect(week("Week 3")).toMatchObject({ laborPlan: null, laborPlanGap: PLAN_GAP.week_incomplete });
-    expect(view.summary.points.join(" ")).toMatch(/Labor Plan for the 2 complete weeks Nov 23 – Dec 6, 2026 was 490\.0 h/);
-  });
-
-  it("a window with no complete week, a year before the plan starts, and no plan imported: each says why", () => {
-    const day = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "day" }, [dodge]);
-    expect(day.labor.totals).toMatchObject({ laborPlan: null, laborPlanGap: PLAN_GAP.no_complete_week });
-    const ytd = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "ytd" }, [dodge]);
-    expect(ytd.labor.totals, "no plan before Nov 23").toMatchObject({ laborPlan: null, laborPlanGap: PLAN_GAP.no_plan });
-    const none = buildStorePerformanceView({ ...syntheticSources(), laborPlan: [], laborPlanSource: null }, { tab: "labor", window: "week" }, [dodge]);
-    expect(none.labor.totals).toMatchObject({ laborPlan: null, laborPlanGap: PLAN_GAP.not_imported });
-  });
-
-  it("the AI reads the plan, the weeks it covers, and \"No plan in Woven\" with why", () => {
-    const out = storePerformanceForModel(buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "week" }, [dodge, kearney])) as Record<string, unknown> & {
-      by_store: Record<string, string>[];
-    };
-    const row = (name: RegExp) => out.by_store.find((entry) => name.test(entry.store))!;
-    expect(row(/Omaha Dodge/)).toMatchObject({ labor_plan: "200.0 h", actual_pct_of_plan: "107.5%" });
-    expect(row(/Kearney/).labor_plan).toMatch(/^No plan in Woven: /);
-    expect(out.labor_plan_weeks).toMatch(/Nov 30 – Dec 6, 2026/);
+  // Until 15 Dec 2026 the weekly plan was summed over a window's complete Monday-to-Sunday weeks (Day and Week to date
+  // read "No full week"). Since then every Labor Plan figure is Woven's daily plan for exactly the window's days, and
+  // the weekly CSV, still accepted on import, is never used for a figure: these tests assert that instead.
+  it("the weekly plan is never used for a figure: with no daily plan, every window is Pending, naming the days", () => {
+    const sources = syntheticSources(); // no daily plan imported
+    for (const window of ["day", "wtd", "ptd", "ytd", "week"] as const) {
+      const view = buildStorePerformanceView(sources, { tab: "labor", window }, [dodge, bellevue, kearney]);
+      expect(view.labor.totals, window).toMatchObject({ laborPlan: null, actualPctOfPlan: null });
+      expect(isPlanPending(view.labor.totals?.laborPlanGap), window).toBe(true);
+      expect(view.labor.rows.every((row) => row.laborPlan === null && isPlanPending(row.laborPlanGap)), window).toBe(true);
+      expect(JSON.stringify(view.labor), window).not.toMatch(/No full week|No plan in Woven|Week not over/);
+    }
+    const week = buildStorePerformanceView(sources, { tab: "labor", window: "week" }, [dodge]);
+    expect(week.labor.totals?.laborPlanGap?.reason).toBe("No daily Labor Plan from Woven yet for Nov 30 – Dec 6, 2026. A missing day is never estimated.");
+    expect(week.labor.cards.find((entry) => entry.id === "labor-plan")).toMatchObject({ value: null, pendingLabel: "Pending" });
   });
 });
 
@@ -318,10 +283,10 @@ describe("what the AI reads", () => {
   it("gives the page's figures and every missing one as pending with why", () => {
     const view = buildStorePerformanceView(syntheticSources(), { tab: "labor" }, null);
     const out = storePerformanceForModel(view) as { by_store: Record<string, string>[] };
-    // Was "pending: Labor Plan…" until Woven's Labor Plan CSV (Pau, 14 Dec 2026). The first store, Kearney, has no plan
-    // for the week of Nov 30, so the AI reads why, in the page's words, never a number.
+    // Was "No plan in Woven: …" while the weekly plan was used (Pau, 14 Dec 2026). The daily plan drives every window
+    // since 15 Dec 2026, and this fixture has none, so the AI reads "Pending" with the days named, never a number.
     expect(out.by_store[0].store).toMatch(/Kearney/);
-    expect(out.by_store[0].labor_plan).toMatch(/^No plan in Woven: /);
+    expect(out.by_store[0].labor_plan).toMatch(/^Pending: No daily Labor Plan from Woven yet for Nov 23 – Dec 12, 2026\./);
     expect(JSON.stringify(out)).not.toMatch(/"labor_plan":"0/);
   });
 
@@ -398,7 +363,6 @@ describe(DAILY_PLAN_REPORT, () => {
 
   it("Day: the day's plan and Revel's hours worked that day ÷ it, not \"No full week\"", () => {
     const view = buildStorePerformanceView(syntheticSourcesWithDailyPlan(), { tab: "labor", window: "day" }, [dodge]);
-    expect(view.labor.planBasis).toBe("daily");
     expect(view.labor.planDays).toEqual({ start: "2026-12-12", end: "2026-12-12", count: 1 });
     expect(view.labor.totals).toMatchObject({ laborPlan: 30, planWorkedHours: 6, actualPctOfPlan: 0.2, laborPlanGap: null, actualPctGap: null });
     const card = (id: string) => view.labor.cards.find((entry) => entry.id === id)!;
@@ -423,29 +387,26 @@ describe(DAILY_PLAN_REPORT, () => {
     const view = buildStorePerformanceView(syntheticSourcesWithDailyPlan(), { tab: "labor", window: "wtd" }, [dodge, bellevue, kearney]);
     const row = (id: string) => view.labor.rows.find((entry) => entry.store.id === id)!;
     expect(row(dodge)).toMatchObject({ laborPlan: 180, planPendingDays: [] });
-    expect(row(bellevue), "Dec 12 is blank in the file").toMatchObject({ laborPlan: null, actualPctOfPlan: null, laborPlanGap: PLAN_GAP.day_pending, planPendingDays: ["2026-12-12"] });
+    expect(row(bellevue), "Dec 12 is blank in the file").toMatchObject({ laborPlan: null, actualPctOfPlan: null, laborPlanGap: planPendingGap(["2026-12-12"]), planPendingDays: ["2026-12-12"] });
     expect(row(kearney).planPendingDays, "no daily rows for Kearney: every day pending, not the weekly plan").toHaveLength(6);
-    expect(PLAN_GAP.day_pending.label).toBe("Plan pending");
-    expect(view.labor.totals).toMatchObject({ laborPlan: null, actualPctOfPlan: null, laborPlanGap: PLAN_GAP.day_pending });
-    expect(view.labor.cards.find((entry) => entry.id === "labor-plan")).toMatchObject({ value: null, pendingLabel: "Plan pending" });
+    // Was "Plan pending" (15 Dec 2026, PR 1308); the label is now "Pending" with the dates in the note.
+    expect(PLAN_GAP.pending.label).toBe("Pending");
+    expect(view.labor.totals).toMatchObject({ laborPlan: null, actualPctOfPlan: null, laborPlanGap: planPendingGap(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"]) });
+    expect(view.labor.cards.find((entry) => entry.id === "labor-plan")).toMatchObject({ value: null, pendingLabel: "Pending" });
     expect(view.labor.days.find((day) => day.date === "2026-12-11")?.laborPlan, "Kearney has no plan that day either").toBeNull();
-    expect(view.summary.points.join(" ")).toMatch(/daily Labor Plan has no plan yet for Kearney, Bellevue on 6 days, Dec 7 – Dec 12, 2026, so the Labor Plan and Actual % of plan are pending/);
+    expect(view.summary.points.join(" ")).toMatch(/daily Labor Plan has no plan yet for Kearney, Bellevue on Dec 7 – Dec 12, 2026, so the Labor Plan and Actual % of plan are pending/);
     expect(JSON.stringify(view.labor.totals)).not.toMatch(/"laborPlan":\d/);
   });
 
-  it("falls back to the full-week logic only when no daily rows exist (for the stores in scope)", () => {
-    const weekly = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "day" }, [dodge]);
-    expect(weekly.labor.planBasis).toBe("weekly");
-    expect(weekly.labor.totals).toMatchObject({ laborPlan: null, laborPlanGap: PLAN_GAP.no_complete_week });
-    const week = buildStorePerformanceView(syntheticSources(), { tab: "labor", window: "week" }, [dodge]);
-    expect(week.labor.totals).toMatchObject({ laborPlan: 200, planWorkedHours: 215 });
-    // Daily rows for other stores only: Kearney's manager still gets the weekly plan.
-    const kearneyOnly = buildStorePerformanceView(syntheticSourcesWithDailyPlan(), { tab: "labor", window: "ptd" }, [kearney]);
-    expect(kearneyOnly.labor.planBasis).toBe("weekly");
-    expect(kearneyOnly.labor.planWeeks).toEqual(["2026-11-23", "2026-11-30"]);
+  // Was "falls back to the full-week logic only when no daily rows exist" (PR 1308). There is no fallback since
+  // 15 Dec 2026: a store with no daily rows is Pending, whatever weekly plan exists.
+  it("never falls back to a weekly plan: a store with no daily rows is Pending for every day", () => {
+    const kearneyOnly = buildStorePerformanceView(syntheticSourcesWithDailyPlan(), { tab: "labor", window: "wtd" }, [kearney]);
+    expect(kearneyOnly.labor.totals).toMatchObject({ laborPlan: null, actualPctOfPlan: null, planPendingDays: ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"] });
+    expect(kearneyOnly.labor.totals?.laborPlanGap?.label).toBe("Pending");
   });
 
-  it("the AI reads the daily plan, the days it covers, and \"Plan pending\" with the days", () => {
+  it("the AI reads the daily plan, the days it covers, and \"Pending\" with the days", () => {
     const one = storePerformanceForModel(buildStorePerformanceView(syntheticSourcesWithDailyPlan(), { tab: "labor", window: "day" }, [dodge]));
     const dodgeRow = (one.by_store as Record<string, string>[])[0];
     expect(dodgeRow).toMatchObject({ labor_plan: "30.0 h", hours_worked_revel_same_days_as_plan: "6.0 h", actual_pct_of_plan: "20.0%" });
@@ -453,8 +414,62 @@ describe(DAILY_PLAN_REPORT, () => {
     expect(one.labor_plan_weeks).toBeUndefined();
     const all = storePerformanceForModel(buildStorePerformanceView(syntheticSourcesWithDailyPlan(), { tab: "labor", window: "wtd" }, [dodge, bellevue]));
     const bellevueRow = (all.by_store as Record<string, unknown>[]).find((entry) => /Bellevue/.test(String(entry.store)))!;
-    expect(bellevueRow.labor_plan).toMatch(/^Plan pending: /);
+    expect(bellevueRow.labor_plan).toBe("Pending: No daily Labor Plan from Woven yet for Dec 12. A missing day is never estimated.");
     expect(bellevueRow.labor_plan_days_with_no_plan_yet).toEqual(["Dec 12"]);
-    expect(String(all.note)).toMatch(/Plan pending:/);
+    expect(String(all.note)).toMatch(/starting "Pending:" means Woven's daily Labor Plan has no plan yet/);
+  });
+});
+
+const DAILY_ONLY_REPORT =
+  'Pau, 15 Dec 2026: "Day and Week to date must show a real Labor Plan and Actual % of plan instead of \\"No full week\\". Marissa confirmed the windows stay as they are: Week to date, Period to date and Year to date, on Buff\'s 4-4-5 fiscal calendar (weeks run Sunday to Saturday). … The Labor Plan for any window = the sum of Woven\'s DAILY plan hours for exactly the days in that window, per store. … Never estimate. If any day in the window has no daily plan for a store, show that store\'s Labor Plan and Actual % of plan as \\"Pending\\", with a short note naming the missing dates. Don\'t fall back to splitting a weekly plan across days."';
+
+describe(DAILY_ONLY_REPORT, () => {
+  const { dodge } = SYNTHETIC_STORES;
+  /** Sun Dec 6 – Sat Dec 12, 2026; Dodge's plan 10 h … 16 h those days, 99 h the day either side (`synthetic-fixture.ts`). */
+  const sundayWeek = syntheticSourcesSundayWeek;
+
+  it("a week to date that starts on a Sunday: the plan for exactly Sun Dec 6 – Sat Dec 12, not \"No full week\"", () => {
+    expect(new Date("2026-12-06T12:00:00Z").getUTCDay(), "Dec 6, 2026 is a Sunday").toBe(0);
+    const view = buildStorePerformanceView(sundayWeek(), { tab: "labor", window: "wtd" }, [dodge]);
+    expect(view.labor.planDays).toEqual({ start: "2026-12-06", end: "2026-12-12", count: 7 });
+    // 10 + 11 + … + 16 = 91 h; the 99 h days either side of the week are not in it. Revel: 7 days × 6 h = 42 h.
+    expect(view.labor.totals).toMatchObject({ laborPlan: 91, planWorkedHours: 42, planPendingDays: [], laborPlanGap: null, actualPctGap: null });
+    expect(view.labor.totals?.actualPctOfPlan).toBeCloseTo(42 / 91, 10);
+    const card = (id: string) => view.labor.cards.find((entry) => entry.id === id)!;
+    expect(card("labor-plan")).toMatchObject({ value: "91.0 h" });
+    expect(card("labor-plan").pendingLabel).toBeUndefined();
+    expect(card("pct-of-plan").value).toBe("46.2%");
+    expect(JSON.stringify(view)).not.toContain("No full week");
+    const out = storePerformanceForModel(view) as { by_store: Record<string, string>[]; labor_plan_days: string };
+    expect(out.by_store[0]).toMatchObject({ labor_plan: "91.0 h", hours_worked_revel_same_days_as_plan: "42.0 h", actual_pct_of_plan: "46.2%" });
+    expect(out.labor_plan_days).toMatch(/exactly the 7 day\(s\) of this window, Dec 6 – Dec 12, 2026/);
+  });
+
+  it("the Day window: the day's own plan", () => {
+    const view = buildStorePerformanceView(sundayWeek(), { tab: "labor", window: "day" }, [dodge]);
+    expect(view.labor.totals).toMatchObject({ laborPlan: 16, planWorkedHours: 6, actualPctOfPlan: 6 / 16, laborPlanGap: null });
+  });
+
+  it("a window missing one day is Pending for the plan and Actual % of plan, naming the date — never estimated", () => {
+    const view = buildStorePerformanceView(sundayWeek("2026-12-09"), { tab: "labor", window: "wtd" }, [dodge]);
+    const note = "No daily Labor Plan from Woven yet for Dec 9. A missing day is never estimated.";
+    expect(view.labor.rows[0]).toMatchObject({ laborPlan: null, actualPctOfPlan: null, planPendingDays: ["2026-12-09"], laborPlanGap: { label: "Pending", reason: note }, actualPctGap: { label: "Pending", reason: note } });
+    expect(view.labor.totals).toMatchObject({ laborPlan: null, actualPctOfPlan: null, laborPlanGap: { label: "Pending", reason: note } });
+    const card = (id: string) => view.labor.cards.find((entry) => entry.id === id)!;
+    expect(card("labor-plan")).toMatchObject({ value: null, pendingLabel: "Pending", pendingReason: note });
+    expect(card("pct-of-plan")).toMatchObject({ value: null, pendingLabel: "Pending", pendingReason: note });
+    expect(view.labor.days.find((day) => day.date === "2026-12-09")?.laborPlan).toBeNull();
+    expect(view.labor.days.find((day) => day.date === "2026-12-08")?.laborPlan, "the other days keep their own plan").toBe(12);
+    // Never 6 known days scaled up, nor a weekly plan split across days.
+    expect(JSON.stringify(view.labor.totals)).not.toMatch(/"laborPlan":\d/);
+    const out = storePerformanceForModel(view) as { by_store: Record<string, unknown>[] };
+    expect(out.by_store[0]).toMatchObject({ labor_plan: `Pending: ${note}`, actual_pct_of_plan: `Pending: ${note}`, labor_plan_days_with_no_plan_yet: ["Dec 9"] });
+  });
+
+  it("the note stays short: consecutive missing days read as a range, and more than four runs are counted", () => {
+    expect(fmtDayRuns(["2026-12-09"])).toBe("Dec 9");
+    expect(fmtDayRuns(["2026-12-09", "2026-12-11"])).toBe("Dec 9, Dec 11");
+    expect(fmtDayRuns(["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-12"])).toBe("Dec 8 – Dec 10, 2026, Dec 12");
+    expect(fmtDayRuns(["2026-01-01", "2026-01-03", "2026-01-05", "2026-01-07", "2026-01-09", "2026-01-10", "2026-01-11"])).toBe("Jan 1, Jan 3, Jan 5, Jan 7 and 3 more days");
   });
 });
