@@ -11,7 +11,7 @@ import type { AccessScope } from "@/types";
  * The owner: "bubble ai meeting etc all bubble ai and leadership hub ai to be able to read bubble reporting all of it".
  * The Hub's SERVER signs each request with the same secret and signature as `/api/partner/hub-reviews`
  * (HUB_REVIEWS_SECRET, `lib/partner/hub-reviews-signature.ts`), so no new setting is needed. The Hub decides which of its
- * people may ask (its Financials rule: hub admins and reporting viewers) before it signs anything.
+ * people may ask (Hub admins only: the owner, "admin only for financials") before it signs anything.
  *
  * The body must name `report: "store-performance"`: a signed Google reviews body (which has no `report`) is refused here,
  * so a request signed for one route cannot be replayed to read the other.
