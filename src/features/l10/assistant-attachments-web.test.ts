@@ -95,7 +95,8 @@ describe("the same assistant as the Hub's", () => {
     const res = await POST(post(ask([{ type: "text", text: "What changed in store labour law this year?" }])));
     const tools = state.streamCalls[0].tools as Record<string, { id?: string; args?: Record<string, unknown> }>;
     // Changed on purpose 18 Nov 2026: Ask Bubbles' own Google reviews and Forms Register reads come after the Hub's tools.
-    expect(Object.keys(tools)).toEqual(["web_search", "web_fetch", "getMeeting", "getMeetingRecaps", "read_reviews", "read_forms_on_file"]);
+    // Changed on purpose 16 Dec 2026: and Store Performance (the owner: "bubble ai meeting ... read bubble reporting all of it").
+    expect(Object.keys(tools)).toEqual(["web_search", "web_fetch", "getMeeting", "getMeetingRecaps", "read_reviews", "read_store_performance", "read_forms_on_file"]);
     // 20260209: the newest version in the newest @ai-sdk/anthropic for AI SDK 6 (the Hub runs 20260318; see PARITY.md).
     expect(tools.web_search).toMatchObject({ id: "anthropic.web_search_20260209", args: { maxUses: 5 } });
     expect(tools.web_fetch).toMatchObject({ id: "anthropic.web_fetch_20260209", args: { maxUses: 3, citations: { enabled: true } } });
@@ -109,7 +110,7 @@ describe("the same assistant as the Hub's", () => {
     state.hubConfig = { ...HUB, webTools: undefined };
     const { POST } = await import("@/app/api/l10/assistant/route");
     await POST(post(ask([{ type: "text", text: "Hi" }])));
-    expect(Object.keys(state.streamCalls[0].tools as object)).toEqual(["getMeeting", "getMeetingRecaps", "read_reviews", "read_forms_on_file"]);
+    expect(Object.keys(state.streamCalls[0].tools as object)).toEqual(["getMeeting", "getMeetingRecaps", "read_reviews", "read_store_performance", "read_forms_on_file"]);
   });
 });
 
