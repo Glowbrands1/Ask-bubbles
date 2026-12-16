@@ -122,6 +122,7 @@ import { formAskedOutsideLibrary, formsYouCanCreate, libraryFormsNamed } from "@
 import { accountKey, personKey, replyTurns, shownTextKey, type CardRecord, type ExitOfferRecord, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
 import { TEAM_SUBJECT_LABEL } from "@/lib/forms/team-subject";
 import { withHr } from "@/lib/forms/prior-forms-lines";
+import { withSaveRetry } from "@/lib/forms/save-retry";
 
 /**
  * ============================================================================
@@ -3602,7 +3603,8 @@ export interface PriorsOnFileRead {
  */
 async function formsOnFileRows(actor: FormsActor, nameWords: readonly string[], reader: string): Promise<Awaited<ReturnType<typeof listInstances>> | null> {
   try {
-    return await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: [...nameWords] });
+    // Tried again on a passing failure (`save-retry.ts`, Pau 16 Dec 2026); null only when every try failed.
+    return await withSaveRetry(() => listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: [...nameWords] }));
   } catch (error) {
     formsOnFileReadFailed(reader, error);
     return null;

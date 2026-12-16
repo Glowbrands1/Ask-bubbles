@@ -106,6 +106,7 @@ import { historySaysDifferentIncident } from "@/lib/forms/draft-actions";
 import { newRequestSinceDraft } from "@/lib/forms/new-request-turns";
 import type { Permission } from "@/types";
 import { privateAwareLimit, privateCreatorsActive } from "@/lib/forms/private-creators";
+import { withSaveRetry } from "@/lib/forms/save-retry";
 
 /**
  * GET    /api/forms/instances   Form Monitoring's history, and what a demo
@@ -754,7 +755,7 @@ export async function POST(request: Request) {
           lastTurnId: same.lastTurnId,
           today: businessToday(),
         }).catch(notAdded("turns_since_draft"));
-        await applyCardFacts(String(same.instance.id)).catch(notAdded("card_facts"));
+        await withSaveRetry(() => applyCardFacts(String(same.instance.id))).catch(notAdded("card_facts"));
         const updated = await loadInstance(String(same.instance.id)).catch(() => null);
         return reused(updated?.instance ?? same.instance, factsNotAdded);
       }
@@ -874,7 +875,8 @@ export async function POST(request: Request) {
      * the draft is returned and drafted as usual, the card says to check the form (`createdFactsNotAdded`), and it is logged.
      */
     let createdFactsNotAdded = Boolean(incomplete?.length);
-    await applyCardFacts(String(instance.id)).catch((error: unknown) => {
+    // Tried again on a passing failure (`save-retry.ts`): the card's answers are saved, not only said to be missing.
+    await withSaveRetry(() => applyCardFacts(String(instance.id))).catch((error: unknown) => {
       createdFactsNotAdded = true;
       console.error(JSON.stringify({ event: "forms.create.incomplete", level: "error", step: "card_facts", instanceId: String(instance.id), reason: error instanceof Error ? error.message : String(error) }));
     });
