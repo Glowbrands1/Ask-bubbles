@@ -26,9 +26,9 @@ afterEach(() => {
 const report = REPORTS.find((entry) => entry.key === STORE_PERFORMANCE_REPORT_ID)!;
 const view = buildStorePerformanceView(syntheticSources(), {}, REPORT_STORES.map((store) => store.id));
 
-function show(params: Record<string, string | undefined>, canImport: boolean) {
+function show(params: Record<string, string | undefined>, canImport: boolean, canSeeDataStatus = canImport) {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ status: "ok", view: { latest: null, running: null, notReported: null, recent: [] }, now: "2026-12-15T06:00:00Z" }))));
-  render(<StorePerformanceReport report={report} view={view} params={params} basePath={report.path} scopeNotice={null} canImport={canImport} />);
+  render(<StorePerformanceReport report={report} view={view} params={params} basePath={report.path} scopeNotice={null} canImport={canImport} canSeeDataStatus={canSeeDataStatus} />);
 }
 
 describe("the Data status tab", () => {
@@ -51,6 +51,14 @@ describe("the Data status tab", () => {
     show({ tab: "data-status" }, false);
     expect(screen.queryByRole("link", { name: "Data status" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Data status" })).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  // Pau, 17 Dec 2026: "can you make sure only [four named people] can see this view".
+  it("an administrator who is not one of the named people has no Data status tab, but keeps the import", () => {
+    show({ tab: "data-status" }, true, false);
+    expect(screen.queryByRole("link", { name: "Data status" })).toBeNull();
+    expect(screen.getByText("Import newer files")).toBeTruthy();
     expect(fetch).not.toHaveBeenCalled();
   });
 });

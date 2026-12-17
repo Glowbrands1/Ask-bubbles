@@ -1054,12 +1054,14 @@ export async function readWhatsNew(context: DataToolContext, input: { since?: un
 export const STORE_PERFORMANCE_SOURCE = "Reports > Store Performance";
 
 /**
- * The Data status panel (administrators only, the panel's own check: Manage integrations): the BCS reporting server's
+ * The Data status panel (the panel's own check, `mayViewBcsDataStatus`: the people on BCS_DATA_STATUS_EMAILS, or
+ * administrators when it is unset; Pau, 17 Dec 2026): the BCS reporting server's
  * latest run, its steps and the last 7 runs, the same view the panel shows (`buildDataStatusView`). Undefined for anyone
  * else, so the status never reaches a manager's chat.
  */
 async function dataStatusFor(context: DataToolContext, deps: DataToolDeps): Promise<Record<string, unknown> | undefined> {
-  if (!hasPermission(activePermissionMatrix(), context.actor.role, "manage_integrations")) return undefined;
+  const { mayViewBcsDataStatus } = await import("@/lib/reporting/bcs-status/viewers");
+  if (!mayViewBcsDataStatus(context.actor)) return undefined;
   const now = context.now ?? new Date();
   try {
     const runs = await (deps.loadBcsRuns ?? DEFAULT_DATA_TOOL_DEPS.loadBcsRuns!)();

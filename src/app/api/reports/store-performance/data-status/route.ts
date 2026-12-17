@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server";
 
 import { errorResponse } from "@/lib/api/respond";
-import { authorizeRequest } from "@/lib/auth/server";
+import { authenticateRequest } from "@/lib/auth/server";
+import { AuthError } from "@/lib/auth/types";
 import { BcsStatusStoreError, listBcsRuns } from "@/lib/reporting/bcs-status/repository";
 import { buildDataStatusView } from "@/lib/reporting/bcs-status/view";
+import { mayViewBcsDataStatus } from "@/lib/reporting/bcs-status/viewers";
 
 /**
  * /api/reports/store-performance/data-status — THE DATA STATUS PANEL'S READ (Pau, 15 Dec 2026).
  *
  * GET: the BCS reporting server's latest run, its steps (with their log tails) and the last 7 runs
- * (`buildDataStatusView`). Administrators only: `manage_integrations`, the same check as the Store Performance
- * import. Anyone else is refused (403) and gets no status data. The panel polls this every 15 seconds while a run
+ * (`buildDataStatusView`). Only the people on BCS_DATA_STATUS_EMAILS (Pau, 17 Dec 2026; unset: administrators,
+ * `manage_integrations`), `mayViewBcsDataStatus`. Anyone else is refused (403) and gets no status data. The panel polls this every 15 seconds while a run
  * is RUNNING.
  */
 export const runtime = "nodejs";
@@ -20,7 +22,8 @@ const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function GET(request: Request) {
   try {
-    await authorizeRequest(request, "manage_integrations");
+    const { identity } = await authenticateRequest(request);
+    if (!mayViewBcsDataStatus(identity)) throw new AuthError("forbidden", "The Data status tab is limited to named people.");
     const now = new Date();
     try {
       const runs = await listBcsRuns();
