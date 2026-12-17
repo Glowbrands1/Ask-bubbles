@@ -2,6 +2,7 @@ import { expect, vi } from "vitest";
 
 import { STAFF, WEST_DODGE, type ReplayCase, type ReplayContext } from "./cases";
 import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loop-stand-in";
+import { LOOP_OZREN } from "./loop-roster";
 
 /**
  * ============================================================================
@@ -21,13 +22,13 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView
  * spelling the manager confirmed in this chat's own Did-you-mean names <P>, as a recorded name correction does.
  *
  * The manager's words are kept, typos included; the people are invented (the pack's roster: <P> Rowan Kestrel typed
- * "Rowan Kestral", <D> Juno Paxton). The resignation type is ticked by Create here, as the sibling app's production log
+ * "Rowan Kestral", <D> Ozren Brack from the loop roster). The resignation type is ticked by Create here, as the sibling app's production log
  * shows it was there. This app has the same code; its own scan has not reported the chat yet.
  */
 
 const FLAG = "CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED";
 const REPORT = "Port of Ask Sunny (its scan, 17 Dec 2026): \"No payroll deducation.\" in the first message, then \"Payroll deduct isn't set on the card — can you confirm \"no payroll deduct\" again so I can add it?\"";
-const T1 = "I need an exit form for Rowan Kestral. Last day worked 12/13/2026. Verbal notice given Dec 2 to Assistant General Manager Juno Paxton. Transfer was approved, but was not scheduled at the other store due to management switch. Due to Rowan being back Janurary 17th she will be gone for over 30 days. Rowan is eligable for rehire when she is back. No payroll deducation.";
+const T1 = "I need an exit form for Rowan Kestral. Last day worked 12/13/2026. Verbal notice given Dec 2 to Assistant General Manager Ozren Brack. Transfer was approved, but was not scheduled at the other store due to management switch. Due to Rowan being back Janurary 17th she will be gone for over 30 days. Rowan is eligable for rehire when she is back. No payroll deducation.";
 const T2 = "Yes";
 const T3 = "terminated due to not approved transfer.";
 const ASK_TYPE = "Thanks — confirmed as **Rowan Kestrel**.\n\nDid **Rowan Kestrel** resign, or was Rowan Kestrel terminated? I can start the Resignation/Exit Form or a Corrective Action Form with Termination.";
@@ -65,7 +66,7 @@ function exitModel(payroll: boolean) {
 async function theChat(t: ReplayContext, payroll: boolean) {
   /* The sibling chat's time: 16 Dec 2026, 11:28 AM Central. */
   vi.setSystemTime(new Date("2026-12-16T17:28:00Z"));
-  t.directory([...STAFF]);
+  t.directory([...STAFF, LOOP_OZREN]);
   t.as("location_manager", WEST_DODGE);
   const model = exitModel(payroll);
   t.loopModel!(model);
@@ -120,7 +121,7 @@ export const DEC17_AGENT_LOOP_EXIT_PAYROLL_SAID_BEFORE_NAME_QUESTION_CASES: Repl
     async run(t) {
       if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
       vi.setSystemTime(new Date("2026-12-16T17:28:00Z"));
-      t.directory([...STAFF]);
+      t.directory([...STAFF, LOOP_OZREN]);
       t.as("location_manager", WEST_DODGE);
       t.loopModel!(loopStandIn((view): LoopDecision => {
         const card = lastResult(view, "propose_form") as CardOut;
