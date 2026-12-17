@@ -12,7 +12,7 @@ import { cardLines, historyReply, withoutAppNotes, withoutCardLines } from "./ca
 import "server-only";
 
 import { withFullOffRosterName, withOneInactiveLine } from "./off-roster-line";
-import { cardTurns, personKey, readLoopRecords, shownTextKey, replyTurns, type CardRecord, type CardSlot, type ExitOfferSlot, type NameQuestionSlot, type PersonAskedSlot, type SameIncidentSlot, type TeamConfirmSlot } from "./card-record";
+import { cardTurns, personKey, readLoopRecords, shownTextKey, replyTurns, withRecordsUnread, type CardRecord, type CardSlot, type ExitOfferSlot, type NameQuestionSlot, type PersonAskedSlot, type SameIncidentSlot, type TeamConfirmSlot } from "./card-record";
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
@@ -841,7 +841,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * that await, so a failed read fails there as before. Off, null: each runs where it is awaited, as before.
    */
   const early = parallelReadsEnabled() ? setupReads(input) : null;
-  const { cards: records, nameQuestions, personAsked, sameIncidents, exitOffers, teamConfirms, whichForms, turns: turnRecords } = await readLoopRecords(input.conversationId, input.actor.subject, input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id), {
+  const { cards: records, nameQuestions, personAsked, sameIncidents, exitOffers, teamConfirms, whichForms, turns: turnRecords, unread: recordsUnread } = await readLoopRecords(input.conversationId, input.actor.subject, input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id), {
     /* QA (23 Nov 2026, duplicate tab): only this tab's own records (`card-record.ts`, `ThisTab`). */
     messageIds: input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id!),
     questionKeys: input.history.filter((turn) => turn.role === "user").map((turn) => personKey(String(turn.content ?? ""))),
@@ -1162,7 +1162,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         }
       })()
     : null;
-  const dynamic = agentLoopSystem({
+  /* Silent-failure fix (15 Dec 2026): RECORDS_UNREAD_LINE only when this chat's records could not be read (`card-record.ts`). */
+  const dynamic = withRecordsUnread(agentLoopSystem({
     openFormState,
     ...(chatOpenForms.length > 0 ? { otherOpenForms: chatOpenForms } : {}),
     cardOpen: cardOpenAtStart,
@@ -1185,7 +1186,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
       : null,
     ...(input.answerMode && input.answerMode !== "standard" ? { answerMode: input.answerMode } : {}),
     ...(generalAdvice ? { generalAdvice: { topic: restrictedTopic(adviceWords, appConfig().brandName) } } : {}),
-  });
+  }), recordsUnread);
 
   /*
    * THE FILES ATTACHED TO THIS QUESTION (Pau, 26 Nov 2026), read once and put on the manager's message in every call of

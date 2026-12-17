@@ -106,6 +106,7 @@ import { historySaysDifferentIncident } from "@/lib/forms/draft-actions";
 import { newRequestSinceDraft } from "@/lib/forms/new-request-turns";
 import type { Permission } from "@/types";
 import { privateAwareLimit, privateCreatorsActive } from "@/lib/forms/private-creators";
+import { withSaveRetry } from "@/lib/forms/save-retry";
 
 /**
  * GET    /api/forms/instances   Form Monitoring's history, and what a demo
@@ -420,6 +421,18 @@ export async function POST(request: Request) {
         // What was said since the draft could not be added (audit, 29 Nov 2026): the card says so.
         ...(factsNotAdded ? { reusedFactsNotAdded: true } : {}),
       });
+    /*
+     * A GUARD THAT CANNOT READ IS NO GUARD, AND IS LOGGED (silent-failure check, 15 Dec 2026): the create still goes
+     * ahead, as before, but the failure is on the server log: it is how a second draft for the same card gets made.
+     */
+    const guardUnread = (guard: string) => (error: unknown) => {
+      console.warn(JSON.stringify({ event: "forms.create.guard_unread", level: "warn", guard, reason: error instanceof Error ? error.message : String(error) }));
+      return null;
+    };
+    /* The chat this draft belongs to could not be recorded: the next card in this chat will not find it to reuse. Logged. */
+    const chatNotNoted = (error: unknown) => {
+      console.warn(JSON.stringify({ event: "forms.create.chat_not_noted", level: "warn", reason: error instanceof Error ? error.message : String(error) }));
+    };
 
     /*
      * ONE DRAFT PER CARD. A press of a card whose create already succeeded —
@@ -716,7 +729,7 @@ export async function POST(request: Request) {
         conversationKey: draftChat,
         turns: chatTurns,
         ...(sameChatOnly && cardDate ? { formDate: cardDate } : {}),
-      }).catch(() => null);
+      }).catch(guardUnread("conversation_draft"));
       // DRAFT_REUSE_NEW_REQUEST_ENABLED: a new request for this person since that draft is its own draft.
       const newRequest =
         same !== null &&
@@ -742,7 +755,7 @@ export async function POST(request: Request) {
           lastTurnId: same.lastTurnId,
           today: businessToday(),
         }).catch(notAdded("turns_since_draft"));
-        await applyCardFacts(String(same.instance.id)).catch(notAdded("card_facts"));
+        await withSaveRetry(() => applyCardFacts(String(same.instance.id))).catch(notAdded("card_facts"));
         const updated = await loadInstance(String(same.instance.id)).catch(() => null);
         return reused(updated?.instance ?? same.instance, factsNotAdded);
       }
@@ -819,7 +832,7 @@ export async function POST(request: Request) {
       if (open && mine(open)) return reused(open);
     }
 
-    const instance = await createInstance({
+    const { incomplete, ...instance } = await createInstance({
       templateKey: body.templateKey,
       variantKey: body.variantKey ?? null,
       employeeName: body.employeeName.trim().slice(0, 120),
@@ -838,11 +851,11 @@ export async function POST(request: Request) {
     /* A concurrent press of the same card: its row, as it already is. See `cardInstanceId`. */
     if (instance.reused) return reused(instance);
     if (draftChat) {
-      await noteConversationDraft(String(instance.id), draftChat, lastManagerTurnId(chatTurns)).catch(() => undefined);
+      await noteConversationDraft(String(instance.id), draftChat, lastManagerTurnId(chatTurns)).catch(chatNotNoted);
     } else if (chatKey) {
       // Same chat only: the draft records its chat even with CONVERSATION_DRAFT_REUSE_ENABLED off.
       const turns = Array.isArray(body.conversation) ? parseHistory(body.conversation) : [];
-      await noteConversationDraft(String(instance.id), chatKey, lastManagerTurnId(turns)).catch(() => undefined);
+      await noteConversationDraft(String(instance.id), chatKey, lastManagerTurnId(turns)).catch(chatNotNoted);
     }
 
     if (incidentKey) {
@@ -855,7 +868,18 @@ export async function POST(request: Request) {
       });
     }
 
-    await applyCardFacts(String(instance.id));
+    /*
+     * THE FORM EXISTS NOW, SO A STEP THAT FAILS FROM HERE IS SAID, NEVER A 500 (port from the sibling app, silent-failure
+     * check, 15 Dec 2026). A 500 here told the manager Create failed; their second press got this row back from the card's
+     * id as "your earlier draft", opened as it was (never drafted, the card's answers not on it), with nothing said. Now
+     * the draft is returned and drafted as usual, the card says to check the form (`createdFactsNotAdded`), and it is logged.
+     */
+    let createdFactsNotAdded = Boolean(incomplete?.length);
+    // Tried again on a passing failure (`save-retry.ts`): the card's answers are saved, not only said to be missing.
+    await withSaveRetry(() => applyCardFacts(String(instance.id))).catch((error: unknown) => {
+      createdFactsNotAdded = true;
+      console.error(JSON.stringify({ event: "forms.create.incomplete", level: "error", step: "card_facts", instanceId: String(instance.id), reason: error instanceof Error ? error.message : String(error) }));
+    });
 
     /*
      * Pau (20 Nov 2026, ported from the sibling app): a Corrective Action the agent loop creates gets its follow-up
@@ -876,6 +900,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       instance: followUp ? { ...instance, followUpDate: followUp.date } : instance,
       ...(followUp ? { followUpNotice: followUp.notice } : {}),
+      ...(createdFactsNotAdded ? { createdFactsNotAdded: true } : {}),
     });
   } catch (error) {
     return errorResponse(error, "forms/instances/create");
