@@ -59,7 +59,10 @@ jobs:
   unit-tests:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 45, not 30 (17 Dec 2026): the suite takes 28-30 minutes on every branch, and run 50052455730 (Ask Bubbles #1326)
+    # was cancelled at 30 minutes 3 s after Vitest reported every test passing. As flags-off-parity (#1129): the tests
+    # decide pass or fail, not this.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
