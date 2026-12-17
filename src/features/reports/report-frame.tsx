@@ -52,6 +52,7 @@ export function ReportFrame({
   action,
   provenance,
   filters,
+  note,
   children,
 }: {
   report: ReportRoute;
@@ -92,6 +93,11 @@ export function ReportFrame({
    * rather than pinning and eating a third of the screen.
    */
   filters?: ReactNode;
+  /**
+   * A short line under the description, in red, for something the reader must
+   * know before trusting the figures (e.g. when the data is refreshed).
+   */
+  note?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -99,6 +105,7 @@ export function ReportFrame({
       <ReportBand
         title={report.label}
         description={report.summary}
+        note={note}
         provenance={provenance}
         action={action}
       />
@@ -134,12 +141,14 @@ export function ReportFrame({
 export function ReportBand({
   title,
   description,
+  note,
   provenance,
   action,
   className,
 }: {
   title: string;
   description?: string;
+  note?: ReactNode;
   provenance?: ReactNode;
   action?: ReactNode;
   className?: string;
@@ -174,6 +183,8 @@ export function ReportBand({
               {description}
             </p>
           ) : null}
+          {/* Deep red (#8b0000) is 5.1:1 on the Tokyo Green band; a brighter red would fail contrast. */}
+          {note ? <p className="mt-1 text-[13px] leading-snug font-semibold text-[#8b0000]">{note}</p> : null}
         </div>
         {provenance}
         <BuffCitySoapLogo tone="white" className="ml-auto hidden h-18 self-start lg:block" />
