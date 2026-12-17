@@ -90,6 +90,7 @@ export function StorePerformanceReport({
   return (
     <ReportFrame
       report={report}
+      note="Daily reports are added every day at 6:50 AM CT and refreshed at 6:00 PM CT to catch any timecard edits managers made that day."
       provenance={<Provenance view={view} />}
       filters={
         <div className="flex w-full min-w-0 flex-col gap-3">
