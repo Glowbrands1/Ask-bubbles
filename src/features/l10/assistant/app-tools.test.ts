@@ -63,6 +63,13 @@ describe("the DM / GM L10 assistant reads Ask Bubbles' Google reviews and forms 
     expect(JSON.stringify(result)).toContain("$12,345");
   });
 
+  /* Pau, 17 Dec 2026: "can you make sure only [four named people] can see this view": the Data status check needs the email. */
+  it("passes the signed-in email to Store Performance, so a named person still gets the Data status", async () => {
+    await (appTools({ ...viewer, email: "named.person@example.test" }, "did last night's run pass")["read_store_performance"]!.execute as (a: Record<string, unknown>, o: unknown) => Promise<unknown>)({}, { toolCallId: "t", messages: [] });
+    const [context] = calls.store[0] as [{ actor: { email?: string } }];
+    expect(context.actor.email).toBe("named.person@example.test");
+  });
+
   it("reads the Google Reviews page as this person, for the store named", async () => {
     const result = await run("read_reviews", { store: "Bellevue" }, "how is bellevue doing");
     expect(calls.reviews[0]).toMatchObject({ role: "district_manager", scope: SCOPE });
