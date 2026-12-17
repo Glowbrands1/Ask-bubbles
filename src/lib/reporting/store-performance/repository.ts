@@ -279,6 +279,19 @@ async function laborPlanDays(storeIds: readonly string[]): Promise<{ days: Labor
   return { days, source: days.length ? latest : null };
 }
 
+/**
+ * The `store_schedule_days` date ranges to read: this year from `from` through `to` (the end of the period), the
+ * same fiscal days last year (364 days earlier, through the end of the period too, so the future days of the
+ * period have their "Scheduled LY (same weekday)"), and the week asked for with its week last year.
+ */
+export function scheduleRanges(input: { from: string | null; to: string | null; week: string | null }): [string, string][] {
+  const { from, to, week } = input;
+  const ranges: [string, string][] = from && to ? [[from, to], [addDays(from, -364), addDays(to, -364)]] : [];
+  // The Week window: the week asked for and the same fiscal week last year (weeks of this fiscal year are in the ranges above).
+  if (week) ranges.push([week, addDays(week, 6)], [addDays(week, -364), addDays(week, -358)]);
+  return ranges;
+}
+
 /** Everything the view needs for one report date, for the stores the viewer may see. */
 export async function loadStorePerformanceSources(input: {
   reportDate: string | null;
@@ -306,9 +319,7 @@ export async function loadStorePerformanceSources(input: {
   const asOf = summary?.asOf ?? consolidated?.payload.asOf ?? laborReview?.payload.asOf ?? reportDate;
   const from = summary?.windows.ytd?.start ?? summary?.windows.ptd?.start ?? (asOf ? addDays(asOf, -62) : null);
   const to = consolidated?.payload.periodEnd ?? (asOf ? addDays(asOf, 42) : null);
-  const ranges: [string, string][] = from && to ? [[from, to], [addDays(from, -364), addDays(asOf ?? to, -364)]] : [];
-  // The Week window: the week asked for and the same fiscal week last year (weeks of this fiscal year are in the ranges above).
-  if (input.week) ranges.push([input.week, addDays(input.week, 6)], [addDays(input.week, -364), addDays(input.week, -358)]);
+  const ranges = scheduleRanges({ from, to, week: input.week ?? null });
   const schedule = input.storeIds.length > 0 && ranges.length > 0 ? await scheduleBetween(input.storeIds, ranges) : [];
 
   // Ranges can overlap: keep one row per store-day.
