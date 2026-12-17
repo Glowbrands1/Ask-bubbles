@@ -25,6 +25,10 @@
     {
       "path": "/api/forms/hr-approval/cron",
       "schedule": "5 11,12 * * 1-5"
+    },
+    {
+      "path": "/api/reports/store-performance/source-files/cron",
+      "schedule": "47 9 * * *"
     }
   ]
 }

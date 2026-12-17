@@ -68,6 +68,7 @@ export function StorePerformanceReport({
   basePath,
   scopeNotice,
   canImport,
+  sourceDownloads = null,
 }: {
   report: ReportRoute;
   view: StorePerformanceView;
@@ -75,6 +76,8 @@ export function StorePerformanceReport({
   basePath: string;
   scopeNotice: string | null;
   canImport: boolean;
+  /** Administrators only: the kept original file's id per source kind (`source-files.ts`); null hides the downloads. */
+  sourceDownloads?: Readonly<Record<string, string>> | null;
 }) {
   const href = (change: Params) => {
     const next = new URLSearchParams();
@@ -120,7 +123,7 @@ export function StorePerformanceReport({
           {tab === "sales" ? <SalesTab view={view} /> : null}
           {tab === "labor" ? <LaborTab view={view} /> : null}
           {tab === "production" ? <ProductionTab view={view} /> : null}
-          <Sources view={view} />
+          <Sources view={view} downloads={sourceDownloads} />
         </>
       )}
 
@@ -754,18 +757,58 @@ function ParValue({ row }: { row: ProductionRow }) {
 
 /* ------------------------------------------------------------- sources --- */
 
-function Sources({ view }: { view: StorePerformanceView }) {
+const SOURCE_FILES_API = "/api/reports/store-performance/source-files";
+
+/**
+ * The files the figures were read from. Administrators also get each original file to download, and all of them as
+ * one zip (Pau, 17 Dec 2026: "can you add a download each or download all button here"). Files are kept 90 days
+ * after their import; an older one, or one imported before files were kept, says so instead.
+ */
+function Sources({ view, downloads }: { view: StorePerformanceView; downloads: Readonly<Record<string, string>> | null }) {
   if (view.sources.length === 0) return null;
+  const ids = downloads ? view.sources.map((source) => downloads[source.kind]).filter((id): id is string => !!id) : [];
+  const allHref = ids.length > 0 ? `${SOURCE_FILES_API}/all?${ids.map((id) => `id=${encodeURIComponent(id)}`).join("&")}` : null;
   return (
     <details className="rounded-[var(--radius-lg)] border border-border bg-surface px-5 py-3.5">
       <summary className="cursor-pointer text-[12.5px] font-semibold text-foreground">Where these figures come from</summary>
+      {allHref ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <a
+            href={allHref}
+            download
+            className="inline-flex items-center rounded-[var(--radius-md)] border border-border px-2.5 py-1 text-[12px] font-semibold text-foreground hover:bg-surface-muted"
+          >
+            Download all ({ids.length}, .zip)
+          </a>
+          <span className="text-[11.5px] text-muted-foreground">Original files are kept for 90 days after they are imported.</span>
+        </div>
+      ) : null}
       <ul className="mt-2.5 space-y-1">
-        {view.sources.map((source) => (
-          <li key={source.kind} className="text-[12px] leading-snug text-muted-foreground">
-            <span className="font-semibold text-foreground">{source.label}</span>: {source.fileName}
-            {source.asOf ? `, through ${fmtDate(source.asOf)}` : ""}; imported {fmtDate(source.importedAt.slice(0, 10))}.
-          </li>
-        ))}
+        {view.sources.map((source) => {
+          const id = downloads?.[source.kind];
+          return (
+            <li key={source.kind} className="text-[12px] leading-snug text-muted-foreground">
+              <span className="font-semibold text-foreground">{source.label}</span>: {source.fileName}
+              {source.asOf ? `, through ${fmtDate(source.asOf)}` : ""}; imported {fmtDate(source.importedAt.slice(0, 10))}.
+              {downloads ? (
+                id ? (
+                  <>
+                    {" "}
+                    <a
+                      href={`${SOURCE_FILES_API}/${encodeURIComponent(id)}`}
+                      className="font-semibold text-foreground underline underline-offset-2"
+                      aria-label={`Download ${source.fileName}`}
+                    >
+                      Download
+                    </a>
+                  </>
+                ) : (
+                  <span className="text-[11.5px]"> Original not kept (re-import it to download).</span>
+                )
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
     </details>
   );
