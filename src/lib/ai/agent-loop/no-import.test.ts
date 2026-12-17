@@ -36,6 +36,13 @@ const REVIEWED = new Set([
    */
   "lib/ai/coaching-how-to.ts → @/lib/ai/agent-loop/advice-not-form",
   "lib/ai/coaching-how-to.ts → @/lib/ai/agent-loop/evidence",
+  /*
+   * Added on purpose (the owner, 16 Dec 2026: "bubble ai meeting etc all bubble ai and leadership hub ai to be able to read
+   * bubble reporting all of it"): the L10 meeting assistant and the Hub's signed read call the chat's own
+   * `readStorePerformance`, so all three read Store Performance the same way. Read only; nothing else of the loop.
+   */
+  "features/l10/assistant/app-tools.server.ts → @/lib/ai/agent-loop/data-tools",
+  "app/api/partner/hub-reports/route.ts → @/lib/ai/agent-loop/data-tools",
 ]);
 /* Test code: test files, and the replay pack (its stand-in model and cases read the loop, as in the sibling app). */
 const isTest = (path: string) => /\.test\.tsx?$/.test(path) || path.startsWith("app/api/chat/replay-pack/");

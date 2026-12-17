@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const calls = vi.hoisted(() => ({ reviews: [] as unknown[], forms: [] as unknown[], formsBlock: "FORMS ON FILE (FORMS REGISTER)\n- Wren Halvorsen: Separation Notice (terminated), 11/10/2026" as string | null }));
+const calls = vi.hoisted(() => ({ store: [] as unknown[][], reviews: [] as unknown[], forms: [] as unknown[], formsBlock: "FORMS ON FILE (FORMS REGISTER)\n- Wren Halvorsen: Separation Notice (terminated), 11/10/2026" as string | null }));
 vi.mock("@/lib/ai/google-reviews-chat-read", () => ({
   loadGoogleReviewsChatBlock: async (input: { question: string }) => {
     calls.reviews.push(input);
@@ -13,6 +13,13 @@ vi.mock("@/lib/forms/chat-form-records", async (importOriginal) => ({
   loadFormRecords: async (input: unknown) => {
     calls.forms.push(input);
     return calls.formsBlock === null ? null : { block: calls.formsBlock };
+  },
+}));
+
+vi.mock("@/lib/ai/agent-loop/data-tools", () => ({
+  readStorePerformance: async (context: unknown, input: unknown) => {
+    calls.store.push([context, input]);
+    return { source: "Reports > Store Performance", window: "Period to date", stores: [{ store: "Bellevue", net_sales: "$12,345" }] };
   },
 }));
 
@@ -32,16 +39,28 @@ const run = async (name: string, args: Record<string, unknown>, question = "q") 
   (appTools(viewer, question)[name]!.execute as (a: Record<string, unknown>, o: unknown) => Promise<Record<string, unknown>>)(args, { toolCallId: "t", messages: [] });
 
 afterEach(() => {
+  calls.store.length = 0;
   calls.reviews.length = 0;
   calls.forms.length = 0;
   calls.formsBlock = "x";
 });
 
 describe("the DM / GM L10 assistant reads Ask Bubbles' Google reviews and forms on file", () => {
-  it("has read_reviews and read_forms_on_file (no report tool: Ask Bubbles has no reports yet), and the prompt says so", () => {
-    expect(Object.keys(appTools(viewer, "q")).sort()).toEqual(["read_forms_on_file", "read_reviews"]);
-    expect(APP_TOOLS_NOTE).toMatch(/no sales or labor reports yet/);
+  /* The owner, 16 Dec 2026: "bubble ai meeting etc all bubble ai and leadership hub ai to be able to read bubble reporting all of it". */
+  it("has read_reviews, read_forms_on_file and read_store_performance, and the prompt says so", () => {
+    expect(Object.keys(appTools(viewer, "q")).sort()).toEqual(["read_forms_on_file", "read_reviews", "read_store_performance"]);
+    expect(APP_TOOLS_NOTE).toMatch(/read_store_performance: Reports > Store Performance/);
+    expect(APP_TOOLS_NOTE).not.toMatch(/no sales or labor reports yet/);
     expect(APP_TOOLS_NOTE).toMatch(/Never use web search for this company's own figures/);
+  });
+
+  it("reads Store Performance as this person (their role and stores), with the tab, window and store asked for", async () => {
+    const result = await run("read_store_performance", { tab: "labor", window: "wtd", store: "Bellevue" }, "how are bellevue's hours this week");
+    const [context, input] = calls.store[0] as [{ actor: { role: string; scope: unknown; verified: boolean }; question: string }, Record<string, unknown>];
+    expect(context.actor).toMatchObject({ role: "district_manager", scope: SCOPE, verified: true });
+    expect(context.question).toBe("how are bellevue's hours this week");
+    expect(input).toEqual({ tab: "labor", window: "wtd", store: "Bellevue" });
+    expect(JSON.stringify(result)).toContain("$12,345");
   });
 
   it("reads the Google Reviews page as this person, for the store named", async () => {
