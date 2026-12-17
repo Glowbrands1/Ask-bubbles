@@ -519,7 +519,7 @@ function Chat({ meetingKey, scope, deep, onDeepChange }: { meetingKey: string; s
           </div>
         </form>
         <VoiceNotice className="px-2 text-ink" />
-        <p className="m-0 px-1 text-center text-[11px] text-muted">Can&apos;t change data. Reads this meeting from the Leadership Hub, and your Ask Bubbles Google reviews and forms on file. Check important answers.</p>
+        <p className="m-0 px-1 text-center text-[11px] text-muted">Can&apos;t change data. Reads this meeting from the Leadership Hub, and your Ask Bubbles Store Performance report, Google reviews and forms on file. Check important answers.</p>
       </div>
       </VoiceControl>
     </div>
