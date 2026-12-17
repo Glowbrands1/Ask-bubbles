@@ -6,7 +6,7 @@ import { LOOP_OZREN } from "./loop-roster";
 
 /**
  * ============================================================================
- * A CONFIRMED SPELLING NAMES THIS PERSON (port of Ask Sunny: its scan of a manager's exit chat, 16–17 Dec 2026)
+ * A CONFIRMED SPELLING NAMES THIS PERSON (port from the sibling app: its scan of a manager's exit chat, 16–17 Dec 2026)
  * ============================================================================
  *
  * The manager's first message: "I need an exit form for <P'>. Last day worked 12/13/2026. Verbal notice given Dec 2 to
@@ -27,7 +27,7 @@ import { LOOP_OZREN } from "./loop-roster";
  */
 
 const FLAG = "CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED";
-const REPORT = "Port of Ask Sunny (its scan, 17 Dec 2026): \"No payroll deducation.\" in the first message, then \"Payroll deduct isn't set on the card — can you confirm \"no payroll deduct\" again so I can add it?\"";
+const REPORT = "Port from the sibling app (its scan, 17 Dec 2026): \"No payroll deducation.\" in the first message, then \"Payroll deduct isn't set on the card — can you confirm \"no payroll deduct\" again so I can add it?\"";
 const T1 = "I need an exit form for Rowan Kestral. Last day worked 12/13/2026. Verbal notice given Dec 2 to Assistant General Manager Ozren Brack. Transfer was approved, but was not scheduled at the other store due to management switch. Due to Rowan being back Janurary 17th she will be gone for over 30 days. Rowan is eligable for rehire when she is back. No payroll deducation.";
 const T2 = "Yes";
 const T3 = "terminated due to not approved transfer.";

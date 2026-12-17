@@ -717,7 +717,7 @@ export function requestTurns(
     const allWords = clean.match(/\p{L}+/gu) ?? [];
     const holdsConfirmedSpelling = allWords.some((word, at) => at > 0 && confirmedTypedKeys.includes(personKey(`${allWords[at - 1]} ${word}`)));
     /*
-     * CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED (port of Ask Sunny, 16–17 Dec 2026): the manager confirmed this spelling as
+     * CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED (port from the sibling app, 16–17 Dec 2026): the manager confirmed this spelling as
      * this person in the chat's own Did-you-mean, so it names them even when they never typed the roster spelling in full
      * (limit (a) is about guessing from a near first name; a confirmed spelling is no guess). Off, as before.
      */
@@ -5330,7 +5330,7 @@ export async function proposeForm(
    */
   const ownRow = employee.id && read.kind === "read" ? read.roster.find((row) => row.id === employee.id) : undefined;
   /*
-   * CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED (port of Ask Sunny, 16–17 Dec 2026): a spelling the manager confirmed as this
+   * CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED (port from the sibling app, 16–17 Dec 2026): a spelling the manager confirmed as this
    * person in this chat's own Did-you-mean ("Did you mean <P>?" → "Yes") is this person's name as a recorded correction
    * is: the turn that typed it, and named the manager herself as the one notice was given to, is this person's request,
    * so its payroll answer, dates and rehire answer reach the card. Off, as before.

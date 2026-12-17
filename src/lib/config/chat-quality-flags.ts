@@ -6732,7 +6732,7 @@ export function followUpAnswerKeepsCreateEnabled(): boolean {
 }
 
 /**
- * CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED (port of Ask Sunny: its scan of a manager's exit-form chat, 16–17 Dec 2026;
+ * CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED (port from the sibling app: its scan of a manager's exit-form chat, 16–17 Dec 2026;
  * default off; QA flips it; same flag in both apps). The manager's first message typed the person's surname one letter
  * off, gave every fact (last day, notice, rehire, "No payroll deducation.") and named herself, a roster person, as the one
  * notice was given to. The app asked "Did you mean <P>?", she said "Yes", and the card that followed had no payroll
