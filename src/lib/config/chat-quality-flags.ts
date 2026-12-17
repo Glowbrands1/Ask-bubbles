@@ -6730,3 +6730,19 @@ export function googleReviewsClosedMonthChangesEnabled(): boolean {
 export function followUpAnswerKeepsCreateEnabled(): boolean {
   return envFlag("FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED");
 }
+
+/**
+ * CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED (port of Ask Sunny: its scan of a manager's exit-form chat, 16–17 Dec 2026;
+ * default off; QA flips it; same flag in both apps). The manager's first message typed the person's surname one letter
+ * off, gave every fact (last day, notice, rehire, "No payroll deducation.") and named herself, a roster person, as the one
+ * notice was given to. The app asked "Did you mean <P>?", she said "Yes", and the card that followed had no payroll
+ * answer, no last day and no rehire line: the first message was read as the other roster person's turn, because the
+ * confirmed spelling was not taken as naming <P> there (the request's own turns, request_evidence and the payroll/level
+ * evidence checks). The chat then asked her to say "no payroll deduct" again. On: a spelling the manager confirmed as this
+ * roster person in this chat's own Did-you-mean names this person in every one of those checks, as a recorded name
+ * correction already does (`agent-loop/tools.ts`). Another roster person named in that turn is a party to it, not its
+ * owner. Off, as before.
+ */
+export function confirmedSpellingIsThisPersonEnabled(): boolean {
+  return envFlag("CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED");
+}
