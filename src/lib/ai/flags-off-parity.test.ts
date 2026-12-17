@@ -227,6 +227,10 @@ const ALLOWED_UI = [
   // No chat or form behaviour changes.
   "src/app/(app)/reports/",
   "src/features/reports/store-performance/",
+  // CHANGED ON PURPOSE (Pau, 17 Dec 2026, "add a note here ... make it red", asked to make it live): the report band
+  // gains an optional red `note` line under the description, which only Store Performance passes. A report that passes
+  // no note renders exactly as before; no chat or form behaviour changes, no flag involved.
+  "src/features/reports/report-frame.tsx",
   // WHAT'S NEW and the AI-READABLE PAGES list (Paulyne, 26 Nov 2026, both apps; QA, 24 Nov 2026, could not find the list
   // of pages the AI can read): two new pages and their screens only, with one rail entry each (navigation.ts, listed
   // below). Read-only lists from typed config; no existing page, chat or form behaviour changes, no flag involved.
