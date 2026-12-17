@@ -662,6 +662,24 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
   );
 }
 
+/**
+ * A day's vs LY. On a holiday the stores are closed and the zeros are real, so a change that cannot be worked out
+ * says the holiday instead of Pending (Pau, 17 Dec 2026: "instead of saying pending here, say thanksgiving").
+ */
+function DayDelta({ day, m }: { day: DayRow; m: boolean }) {
+  const value = change(day.scheduledHours, day.scheduledHoursLy);
+  const holiday = day.holiday ?? (day.holidayLy ? `${day.holidayLy} LY` : null);
+  if (value !== null || !holiday) return <Delta m={m} value={value} />;
+  return (
+    <span
+      title={day.holiday ? `Stores closed for ${day.holiday}.` : `Stores were closed for ${day.holidayLy} on the same weekday last year.`}
+      className="inline-flex items-center whitespace-nowrap rounded-full border border-border bg-surface-muted px-2 py-0.5 text-[10.5px] font-semibold tracking-wide text-muted-foreground uppercase"
+    >
+      {holiday}
+    </span>
+  );
+}
+
 function DayTable({ days, upcoming = false, m, plan = false }: { days: readonly DayRow[]; upcoming?: boolean; m: boolean; plan?: boolean }) {
   const columns: Column<DayRow>[] = [
     { key: "date", label: "Date", render: (day) => <span className="font-medium text-foreground">{fmtDay(day.date)}</span> },
@@ -681,7 +699,7 @@ function DayTable({ days, upcoming = false, m, plan = false }: { days: readonly 
         ),
     },
     { key: "ly", label: "Scheduled LY", hint: "Same weekday", align: "right", render: (day) => <OrPending m={m} value={fmtHours(day.scheduledHoursLy)} reason={PENDING_REASON.schedule_missing} /> },
-    { key: "vs", label: "vs LY", align: "right", render: (day) => <Delta m={m} value={change(day.scheduledHours, day.scheduledHoursLy)} /> },
+    { key: "vs", label: "vs LY", align: "right", render: (day) => <DayDelta day={day} m={m} /> },
     ...(upcoming
       ? []
       : [
