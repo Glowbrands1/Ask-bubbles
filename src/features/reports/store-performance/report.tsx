@@ -68,6 +68,7 @@ export function StorePerformanceReport({
   basePath,
   scopeNotice,
   canImport,
+  canSeeDataStatus = false,
   sourceDownloads = null,
 }: {
   report: ReportRoute;
@@ -76,6 +77,8 @@ export function StorePerformanceReport({
   basePath: string;
   scopeNotice: string | null;
   canImport: boolean;
+  /** The Data status tab: only the people on BCS_DATA_STATUS_EMAILS (Pau, 17 Dec 2026), `mayViewBcsDataStatus`. */
+  canSeeDataStatus?: boolean;
   /** Administrators only: the kept original file's id per source kind (`source-files.ts`); null hides the downloads. */
   sourceDownloads?: Readonly<Record<string, string>> | null;
 }) {
@@ -86,9 +89,9 @@ export function StorePerformanceReport({
     return query ? `${basePath}?${query}` : basePath;
   };
   const { tab } = view.filters;
-  // Data status is its own tab, for administrators only (Pau, 15 Dec 2026: "should be a separate tab"). Anyone else
-  // asking for it gets the report's default view.
-  const dataStatusTab = canImport && params.tab === DATA_STATUS_TAB;
+  // Data status is its own tab (Pau, 15 Dec 2026: "should be a separate tab"), for the named people only (Pau, 17 Dec
+  // 2026: "make sure only [four people] can see this view"). Anyone else asking for it gets the report's default view.
+  const dataStatusTab = canSeeDataStatus && params.tab === DATA_STATUS_TAB;
 
   return (
     <ReportFrame
@@ -97,7 +100,7 @@ export function StorePerformanceReport({
       provenance={<Provenance view={view} />}
       filters={
         <div className="flex w-full min-w-0 flex-col gap-3">
-          <ViewTabs active={dataStatusTab ? DATA_STATUS_TAB : tab} href={href} withDataStatus={canImport} />
+          <ViewTabs active={dataStatusTab ? DATA_STATUS_TAB : tab} href={href} withDataStatus={canSeeDataStatus} />
           {!dataStatusTab && view.hasData && view.storeChoices.length > 0 ? <Filters view={view} href={href} /> : null}
         </div>
       }

@@ -1,26 +1,26 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
- * THE DATA STATUS PANEL'S READ (Pau, 15 Dec 2026): administrators only (Manage integrations, the Store Performance
- * import's own check). A non-administrator is refused and receives no status data. Auth and the table are replaced.
+ * THE DATA STATUS PANEL'S READ (Pau, 15 Dec 2026; named people only, 17 Dec 2026): the people on BCS_DATA_STATUS_EMAILS,
+ * or administrators when it is unset. Anyone else is refused and receives no status data. Auth and the table are replaced.
  */
 
 afterEach(() => {
   for (const mod of ["@/lib/auth/server", "@/lib/reporting/bcs-status/repository"]) vi.doUnmock(mod);
 });
 
-async function load(permitted: boolean) {
+type Caller = { email: string; role: string; verified?: boolean } | null;
+
+async function load(caller: Caller) {
   vi.resetModules();
-  const asked: string[] = [];
   let reads = 0;
   vi.doMock("@/lib/auth/server", () => ({
-    authorizeRequest: async (_request: Request, permission: string) => {
-      asked.push(permission);
-      if (!permitted) {
+    authenticateRequest: async () => {
+      if (!caller) {
         const { AuthError } = await import("@/lib/auth/types");
-        throw new AuthError("forbidden", "Your role does not have permission to do that.");
+        throw new AuthError("unauthenticated", "Sign in first.");
       }
-      return { identity: { subject: "admin-1", email: "admin@example.test", role: "admin" } };
+      return { identity: { subject: caller.email, verified: true, ...caller } };
     },
   }));
   vi.doMock("@/lib/reporting/bcs-status/repository", () => ({
@@ -45,29 +45,70 @@ async function load(permitted: boolean) {
     },
   }));
   const route = await import("./route");
-  return { route, asked, reads: () => reads };
+  return { route, reads: () => reads };
 }
 
 const get = () => new Request("https://askbubbles.example/api/reports/store-performance/data-status");
 
+const ADMIN = { email: "admin@example.test", role: "admin" };
+const NAMED = { email: "Named.Person@Example.test", role: "admin" };
+
+function withList(list: string | undefined) {
+  if (list === undefined) vi.stubEnv("BCS_DATA_STATUS_EMAILS", "");
+  else vi.stubEnv("BCS_DATA_STATUS_EMAILS", list);
+}
+
+afterEach(() => vi.unstubAllEnvs());
+
+async function refused(caller: Caller, status = 403) {
+  const { route, reads } = await load(caller);
+  const response = await route.GET(get());
+  expect(response.status).toBe(status);
+  const text = await response.text();
+  expect(text).not.toContain("2026-12-15_1716");
+  expect(text).not.toContain("rc=2");
+  expect(reads()).toBe(0);
+}
+
 describe("GET /api/reports/store-performance/data-status", () => {
-  it("gives an administrator the latest run, its steps and log tails", async () => {
-    const { route, asked } = await load(true);
+  it("no list set: gives an administrator the latest run, its steps and log tails", async () => {
+    withList(undefined);
+    const { route } = await load(ADMIN);
     const response = await route.GET(get());
     expect(response.status).toBe(200);
-    expect(asked).toEqual(["manage_integrations"]);
     const body = await response.json();
     expect(body.view.latest).toMatchObject({ runId: "2026-12-15_1716", status: "FAIL", asOf: "2026-12-13" });
     expect(body.view.latest.steps[0]).toMatchObject({ label: "Domo", result: "FAIL", log_tail: "rc=2" });
   });
 
-  it("refuses anyone else and never reads or returns the status", async () => {
-    const { route, reads } = await load(false);
-    const response = await route.GET(get());
-    expect(response.status).toBe(403);
-    const text = await response.text();
-    expect(text).not.toContain("2026-12-15_1716");
-    expect(text).not.toContain("rc=2");
-    expect(reads()).toBe(0);
+  it("no list set: refuses a non-administrator and never reads or returns the status", async () => {
+    withList(undefined);
+    await refused({ email: "manager@example.test", role: "location_manager" });
+  });
+
+  it("refuses a caller who is not signed in", async () => {
+    withList("named.person@example.test");
+    await refused(null, 401);
+  });
+
+  // Pau, 17 Dec 2026: "can you make sure only [four named people] can see this view".
+  it("list set: a named person reads it (any case), whatever their role", async () => {
+    withList("other@example.test; named.person@example.test");
+    for (const caller of [NAMED, { ...NAMED, role: "district_manager" }]) {
+      const { route } = await load(caller);
+      const response = await route.GET(get());
+      expect(response.status).toBe(200);
+      expect((await response.json()).view.latest.runId).toBe("2026-12-15_1716");
+    }
+  });
+
+  it("list set: an administrator who is not on it is refused", async () => {
+    withList("named.person@example.test");
+    await refused(ADMIN);
+  });
+
+  it("list set: an unverified sign-in with a listed email is refused", async () => {
+    withList("named.person@example.test");
+    await refused({ ...NAMED, verified: false });
   });
 });

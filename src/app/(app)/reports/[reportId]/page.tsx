@@ -9,7 +9,7 @@ import { REPORTS } from "@/features/reports/reports-routes";
 import { DataStatusPanel } from "@/features/reports/store-performance/data-status-panel";
 import { StorePerformanceReport } from "@/features/reports/store-performance/report";
 import { STORE_PERFORMANCE_REPORT_ID } from "@/config/company/reports";
-import { pageCan, requirePagePermission } from "@/lib/auth/page";
+import { pageCan, pageMayViewBcsDataStatus, requirePagePermission } from "@/lib/auth/page";
 import { resolveReportingScope } from "@/lib/reporting/scope/server";
 import { scopeNoticeSentence } from "@/lib/reporting/scope/authorized-locations";
 import { loadStorePerformanceView } from "@/lib/reporting/store-performance/load-view";
@@ -63,7 +63,11 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   }
 
   const query = firstValues(await searchParams);
-  const [loaded, canImport] = await Promise.all([loadStorePerformanceView(scope, query), pageCan("manage_integrations")]);
+  const [loaded, canImport, canSeeDataStatus] = await Promise.all([
+    loadStorePerformanceView(scope, query),
+    pageCan("manage_integrations"),
+    pageMayViewBcsDataStatus(),
+  ]);
   // The original files behind "Where these figures come from", for administrators to download (Pau, 17 Dec 2026).
   const keptFiles = canImport && loaded.status === "ok" ? await listKeptSourceFiles() : [];
   const sourceDownloads = canImport && loaded.status === "ok"
@@ -85,6 +89,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           basePath={report.path}
           scopeNotice={scopeNotice}
           canImport={canImport}
+          canSeeDataStatus={canSeeDataStatus}
           sourceDownloads={sourceDownloads}
         />
       ) : (
@@ -94,7 +99,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
               ? "Its tables have not been created in the database yet. No figures are shown until they are and the report files are imported."
               : loaded.message}
           </Notice>
-          {canImport ? <DataStatusPanel /> : null}
+          {canSeeDataStatus ? <DataStatusPanel /> : null}
         </ReportFrame>
       )}
     </PermissionGate>

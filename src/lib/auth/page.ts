@@ -212,6 +212,20 @@ export function pageGuardsAreAdvisoryOnly(): boolean {
  * role. Returning false instead would hide a screen from a presenter who had
  * just switched into the role that owns it.
  */
+/**
+ * Whether the caller may see Reports > Store Performance > Data status (`mayViewBcsDataStatus`: the people on
+ * BCS_DATA_STATUS_EMAILS, or administrators when it is unset; Pau, 17 Dec 2026). Like `pageCan`, not a boundary: the
+ * panel's API route checks the same rule. True when guards do not enforce (demo mode), as `pageCan` is.
+ */
+export async function pageMayViewBcsDataStatus(): Promise<boolean> {
+  if (!pageAuthorizationEnforced()) return true;
+  await ensurePermissionsLoaded();
+  const identity = await pageIdentity();
+  if (!identity || !identity.verified) return false;
+  const { mayViewBcsDataStatus } = await import("@/lib/reporting/bcs-status/viewers");
+  return mayViewBcsDataStatus(identity);
+}
+
 export async function pageCan(permission: Permission): Promise<boolean> {
   if (!pageAuthorizationEnforced()) return true;
 
