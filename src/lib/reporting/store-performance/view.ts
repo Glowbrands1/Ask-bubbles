@@ -1,3 +1,4 @@
+import { storeHoliday } from "./holidays";
 import { addDays, daysBetween, sumAll } from "./sheet-kit";
 import { REPORT_STORES, type ReportStore } from "./stores";
 import { change, fmtChange, fmtDate, fmtHours, fmtMoney, fmtPct, fmtRange, ratio } from "./format";
@@ -206,6 +207,10 @@ export interface DayRow {
   readonly wovenActualHours: number | null;
   /** Woven's daily Labor Plan for the day, all stores in scope; null when a store has no plan for it. */
   readonly laborPlan: number | null;
+  /** The holiday the stores are closed for on this day ("Thanksgiving"), else null (`holidays.ts`). */
+  readonly holiday: string | null;
+  /** The holiday on the same weekday last year, else null. */
+  readonly holidayLy: string | null;
 }
 
 export interface ProductionRow {
@@ -939,6 +944,8 @@ function buildLabor(
       revelHours: salesDays.length === ids.length ? sumAll(salesDays.map((day) => day.clockedHours)) : null,
       wovenActualHours: ids.length ? sumAll(ids.map((id) => schedule.get(`${id}|${date}`)?.actualHours ?? null)) : null,
       laborPlan: ids.length ? sumAll(ids.map((id) => dayPlanByKey.get(`${id}|${date}`)?.plannedHours ?? null)) : null,
+      holiday: storeHoliday(date),
+      holidayLy: storeHoliday(lyDate),
     };
   };
 

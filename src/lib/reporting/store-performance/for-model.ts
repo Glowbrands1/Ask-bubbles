@@ -116,6 +116,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       })),
       upcoming_schedule: labor.upcoming.map((day) => ({
         date: fmtDate(day.date),
+        ...(day.holiday ? { stores_closed_for: day.holiday } : {}),
         scheduled_hours: day.scheduledHours === null ? missing(PENDING_REASON.not_published) : fmtHours(day.scheduledHours),
         ...(day.unpublishedStores > 0 && day.scheduledHours !== null ? { stores_not_published: day.unpublishedStores } : {}),
         scheduled_hours_last_year: or(fmtHours(day.scheduledHoursLy), PENDING_REASON.schedule_missing),
