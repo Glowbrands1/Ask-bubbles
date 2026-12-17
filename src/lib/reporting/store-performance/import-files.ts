@@ -4,6 +4,7 @@ import { isReportParseError } from "@/lib/reporting/errors";
 
 import { MAX_IMPORT_BYTES, parseImportFile, summarizeImport } from "./parse-file";
 import { StorePerformanceStoreError, saveImport, sha256Of } from "./repository";
+import { keepSourceFile } from "./source-files";
 
 /**
  * ONE BATCH OF STORE PERFORMANCE FILES: each recognised, read and saved, one result per file (what it was, its
@@ -18,6 +19,8 @@ export interface ImportFileResult {
   readonly ok: boolean;
   readonly error?: string;
   readonly replaced?: boolean;
+  /** The file itself was kept for download (90 days); false when only its figures were saved. */
+  readonly kept?: boolean;
   readonly summary?: ReturnType<typeof summarizeImport>;
 }
 
@@ -39,8 +42,12 @@ export async function importFiles(files: readonly File[], by: string | null): Pr
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const payload = await parseImportFile(file.name, bytes);
-      const saved = await saveImport(payload, { fileName: file.name, sha256: sha256Of(bytes), by });
-      results.push({ fileName: file.name, ok: true, replaced: saved.replaced, summary: summarizeImport(payload) });
+      const sha256 = sha256Of(bytes);
+      const saved = await saveImport(payload, { fileName: file.name, sha256, by });
+      // The figures are saved; the file is kept for download too (Pau, 17 Dec 2026). A file that could not be kept
+      // does not undo the import.
+      const kept = await keepSourceFile({ kind: payload.kind, fileName: file.name, sha256, bytes, by });
+      results.push({ fileName: file.name, ok: true, replaced: saved.replaced, kept, summary: summarizeImport(payload) });
     } catch (error) {
       if (isReportParseError(error)) {
         results.push({ fileName: file.name, ok: false, error: `${error.message} Nothing was imported from it.` });

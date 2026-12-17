@@ -13,6 +13,7 @@ import { pageCan, requirePagePermission } from "@/lib/auth/page";
 import { resolveReportingScope } from "@/lib/reporting/scope/server";
 import { scopeNoticeSentence } from "@/lib/reporting/scope/authorized-locations";
 import { loadStorePerformanceView } from "@/lib/reporting/store-performance/load-view";
+import { keptFileFor, listKeptSourceFiles } from "@/lib/reporting/store-performance/source-files";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +64,16 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
 
   const query = firstValues(await searchParams);
   const [loaded, canImport] = await Promise.all([loadStorePerformanceView(scope, query), pageCan("manage_integrations")]);
+  // The original files behind "Where these figures come from", for administrators to download (Pau, 17 Dec 2026).
+  const keptFiles = canImport && loaded.status === "ok" ? await listKeptSourceFiles() : [];
+  const sourceDownloads = canImport && loaded.status === "ok"
+    ? Object.fromEntries(
+        loaded.view.sources.flatMap((source) => {
+          const file = keptFileFor(keptFiles, source.kind, source.fileName);
+          return file ? [[source.kind, file.id] as const] : [];
+        }),
+      )
+    : null;
 
   return (
     <PermissionGate permission="view_reports">
@@ -74,6 +85,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           basePath={report.path}
           scopeNotice={scopeNotice}
           canImport={canImport}
+          sourceDownloads={sourceDownloads}
         />
       ) : (
         <ReportFrame report={report}>
