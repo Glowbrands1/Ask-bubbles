@@ -71,7 +71,7 @@ export const DEC18_DIRECT_POLICY_CUT_OFF_CASES: ReplayCase[] = [
     id: "dec18-direct-policy-standards-of-conduct-not-cut-off",
     title: "A loop card citing the Standards of Conduct for a deep clean not completed: Direct policy quotes the rule and its closing, never ending inside the list",
     report: REPORT,
-    status: { open: `${FLAG} is off in production` },
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || !offline) return;
