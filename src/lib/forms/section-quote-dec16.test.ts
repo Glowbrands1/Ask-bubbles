@@ -80,7 +80,7 @@ describe("POLICY_SECTION_WHOLE_ENABLED on", () => {
     expect(sectionQuote("Keep a neat, clean, professional appearance.")).toBe("Keep a neat, clean, professional appearance.");
   });
 
-  it("control: a heading printed as a list title keeps accountPassage", () => {
+  it("control: a heading printed as a list title is left to sectionWording", () => {
     const dress = CHUNKS.find((chunk) => /All Locations Dress Code:/.test(chunk.content))!;
     expect(cardSectionQuote(CHUNKS, { heading: "All Locations Dress Code", chunkIndex: dress.chunkIndex }, "wearing a mini skirt", NAME)).toBeNull();
   });
@@ -113,5 +113,21 @@ describe("POLICY_SECTION_WHOLE_ENABLED on: an older indexed manual with only eac
     expect(text).toMatch(OPENING);
     expect(text).toMatch(CLOSING);
     expect(text).not.toMatch(/Disciplinary Action/);
+  });
+});
+
+describe("POLICY_SECTION_WHOLE_ENABLED on: Codex review (18 Dec 2026)", () => {
+  it("a chunk with neither a `sections` list nor a `section` label ends the section (Attendance never runs into Late Opening)", () => {
+    const BARE: ManualChunk[] = CHUNKS.map((chunk) => ({ ...chunk, sections: undefined, section: null }));
+    const attendance = BARE.find((chunk) => /^Attendance\n/.test(chunk.content))!;
+    const text = wholeSectionText(BARE, { heading: "Attendance", chunkIndex: attendance.chunkIndex })!;
+    expect(text).toMatch(/^It is the responsibility of each employee/);
+    expect(text).not.toMatch(/reimburse|Late Opening/);
+  });
+
+  it("a list too long to quote whole or fitted leaves a loop card to sectionWording (Harassment)", () => {
+    const harassment = CHUNKS.find((chunk) => /^Sexual and Other Forms of Harassment\n/.test(chunk.content))!;
+    const section = { heading: "Sexual and Other Forms of Harassment", chunkIndex: harassment.chunkIndex };
+    expect(cardSectionQuote(CHUNKS, section, "Corvina engaged in hostile physical conduct", NAME)).toBeNull();
   });
 });
