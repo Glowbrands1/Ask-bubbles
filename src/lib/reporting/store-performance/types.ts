@@ -76,6 +76,12 @@ export interface WindowFigures {
   readonly lyNet: number | null;
   readonly laborCost: number | null;
   readonly laborCostLy: number | null;
+  /**
+   * Why laborCostLy is missing when the file withholds it on purpose: the Labor 2025 cell says "No 2025 data"
+   * because of a Revel source data error, explained in the cell's comment (Dec 2026). Absent otherwise, and on
+   * payloads imported before it was read.
+   */
+  readonly laborCostLyReason?: LaborLyWithheld | null;
   /** The file's labor %, a fraction. */
   readonly laborPct: number | null;
   readonly transactionsInStore: number | null;
@@ -84,6 +90,18 @@ export interface WindowFigures {
   readonly itemsSold: number | null;
   readonly addOnSales: number | null;
   readonly laundrySales: number | null;
+}
+
+/**
+ * LABOR $ LY WITHHELD (Dec 2026). Where Revel's 2025 Labor export has a wage-rate typo (over $100/hr) on a
+ * store-day, the BCS Daily Summary writes "No 2025 data" in Labor 2025 and says why in an Excel comment. The
+ * figure is not missing: it is held back until Revel fixes those entries.
+ */
+export interface LaborLyWithheld {
+  /** The cell's comment, as written; null when the cell has none. */
+  readonly comment: string | null;
+  /** The store-days the comment names, as written: "NE Kearney 12/18/2025", "NE Omaha Dodge 11/10/2025-11/12/2025". */
+  readonly affected: readonly string[];
 }
 
 export interface DailySummaryStore {
@@ -102,6 +120,8 @@ export interface DailySummaryPayload {
   readonly stores: readonly DailySummaryStore[];
   /** Earlier periods' net sales by store (the LTP tab), newest first. */
   readonly priorPeriods: readonly { readonly label: string; readonly byStore: Readonly<Record<string, number | null>> }[];
+  /** The Total row's own Labor 2025 reason, by window, when the file withholds the total (its own comment). */
+  readonly totalLaborCostLyReason?: Partial<Record<WindowKey, LaborLyWithheld>>;
   /** Store names in the file that are not one of the seven, dropped. */
   readonly excluded: readonly string[];
 }

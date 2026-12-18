@@ -91,7 +91,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       hours_worked_revel_same_days_as_plan: or(fmtHours(r.planWorkedHours), PENDING_REASON.day_plan_worked_missing),
       actual_pct_of_plan: fmtPct(r.actualPctOfPlan) ?? gap(r.actualPctGap),
       labor_cost: or(fmtMoney(r.laborCost)),
-      labor_cost_last_year: or(fmtMoney(r.laborCostLy), lyReason),
+      labor_cost_last_year: or(fmtMoney(r.laborCostLy), r.laborCostLyReason ?? lyReason),
       labor_pct_of_sales: or(fmtPct(r.laborPct)),
     });
     return {
@@ -104,6 +104,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       headline: cards(labor.cards),
       by_store: labor.rows.map(row),
       ...(labor.totals && labor.rows.length > 1 ? { total: row(labor.totals) } : {}),
+      ...(labor.laborCostLyNote ? { labor_cost_last_year_note: labor.laborCostLyNote } : {}),
       weeks: labor.weeks.map((week) => ({
         week: week.label,
         dates: fmtRange(week.start, week.end),
@@ -184,6 +185,8 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
     in_store_net_sales: or(fmtMoney(r.inStoreNet)),
     last_year: or(fmtMoney(r.lyNet), lyReason),
     vs_last_year: delta(r.vsLy, lyReason),
+    ship_from_store_net_sales: or(fmtMoney(r.sfsNet), isWeek ? PENDING_REASON.week_sfs : "no ship-from-store figure for this window"),
+    bopis_net_sales: or(fmtMoney(r.bopisNet), isWeek ? PENDING_REASON.week_sfs : "no BOPIS figure for this window"),
     total_net_sales: or(fmtMoney(r.totalNet)),
     transactions: or(fmtCount(r.transactions)),
     transactions_vs_last_year: delta(r.transactionsVsLy, lyReason),
@@ -207,6 +210,19 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
             period: period.label,
             by_store: Object.fromEntries(view.stores.map((store) => [storeName(store), or(fmtMoney(period.byStore[store.id] ?? null))])),
           })),
+        }
+      : {}),
+    ...(sales.priorPeriods.length > 0
+      ? {
+          ltp_prior_periods_net_sales: {
+            source: "The BCS Daily Summary's LTP tab, newest period first. P7-26 onward is in-store + SFS + BOPIS; P6-26 and older is in-store only. \"blank\" means the file has no figure for that store and period: never read it as $0.",
+            periods: sales.priorPeriods.map((period) => ({
+              period: period.label,
+              covers: period.basis,
+              by_store: Object.fromEntries(view.stores.map((store) => [storeName(store), fmtMoney(period.byStore[store.id] ?? null) ?? "blank"])),
+              ...(view.stores.length > 1 ? { total: fmtMoney(period.total) ?? "blank" } : {}),
+            })),
+          },
         }
       : {}),
     note: NOTE,

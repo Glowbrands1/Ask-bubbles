@@ -15,10 +15,11 @@ import {
   slashedDateIn,
   text,
 } from "./sheet-kit";
-import { resolveReportStore } from "./stores";
+import { resolveReportStore, type ReportStore } from "./stores";
 import type {
   DailySummaryPayload,
   DailySummaryStore,
+  LaborLyWithheld,
   WindowDates,
   WindowFigures,
   WindowKey,
@@ -152,7 +153,69 @@ function columnMap(sheet: SheetView, headerRow: number): ColumnMap {
   };
 }
 
-function figures(sheet: SheetView, row: number, columns: ColumnMap): WindowFigures {
+/*
+ * LABOR $ LY WITHHELD (Dec 2026). Where Revel's 2025 Labor export has a wage-rate typo on a store-day, the BCS
+ * Daily Summary writes "No 2025 data" in Labor 2025 and explains it in the cell's comment: 'LY Labor shows "No
+ * 2025 data" here because of a Revel source data error: … on NE Kearney 12/18/2025. …'. The page then says why
+ * the figure is pending instead of a bare Pending.
+ */
+const WITHHELD_TEXT = /^no \d{4} data$/i;
+const NOT_AVAILABLE_TEXT = /^#?n\/a$/i;
+const REVEL_SOURCE_ERROR = /revel source data error/i;
+
+const DATE = String.raw`\d{1,2}/\d{1,2}/\d{4}`;
+const DATE_RANGE = String.raw`${DATE}(?:\s*[-–]\s*${DATE})?`;
+const DATE_LIST = String.raw`${DATE_RANGE}(?:(?:,\s*(?:and\s+)?|\s+and\s+)${DATE_RANGE})*`;
+/** "NE Kearney", "SD Sioux Falls", "SD Dawley farms": a state code and the words up to the dates. */
+const STORE_NAME = String.raw`[A-Z]{2}(?: (?!(?:on|and|at|for|of|the|in|from|to)\b)[A-Za-z][A-Za-z'’.]*)+`;
+const STORE_DAYS = new RegExp(String.raw`\b(${STORE_NAME})\s+(${DATE_LIST})`, "g");
+
+/** The store-days a Revel source data error comment names, as written: "NE Kearney 12/18/2025". */
+export function affectedStoreDays(comment: string): string[] {
+  const found: string[] = [];
+  for (const match of comment.matchAll(STORE_DAYS)) {
+    const days = match[2].replace(/\s*[-–]\s*/g, "-").replace(/\s+/g, " ");
+    const entry = `${match[1]} ${days}`;
+    if (!found.includes(entry)) found.push(entry);
+  }
+  return found;
+}
+
+/**
+ * Why the Labor 2025 cell is empty, when the file withholds it: "No 2025 data" (with no comment, or a comment
+ * naming a Revel source data error), or "n/a" with such a comment. Null for any other cell, so every other
+ * missing last-year figure keeps the generic pending reason. With `store`, a comment listing several stores'
+ * days is narrowed to that store's, when it names that store at all.
+ */
+export function laborLyWithheld(sheet: SheetView, row: number, column: number | null, store?: ReportStore): LaborLyWithheld | null {
+  if (column === null) return null;
+  const shown = sheet.cell(row, column).text.trim();
+  const marker = WITHHELD_TEXT.test(shown);
+  if (!marker && !NOT_AVAILABLE_TEXT.test(shown)) return null;
+  const comment = sheet.comment?.(row, column) ?? null;
+  const revel = comment !== null && REVEL_SOURCE_ERROR.test(comment);
+  if (!revel && (!marker || comment !== null)) return null;
+  if (!revel) return { comment: null, affected: [] };
+  const affected = affectedStoreDays(comment);
+  const own = store ? affected.filter((entry) => resolveReportStore(entry.replace(/\s+\d.*$/, ""))?.id === store.id) : [];
+  return { comment, affected: own.length > 0 ? own : affected };
+}
+
+/** The window tab's Total row ("Bowen Total"), whichever row it is under the stores. */
+function totalRow(sheet: SheetView, headerRow: number, locationColumn: number): number | null {
+  let found: number | null = null;
+  for (let row = headerRow + 1; row <= Math.min(sheet.rowCount, headerRow + 60); row += 1) {
+    const name = sheet.cell(row, locationColumn).text;
+    if (!/\btotal\b/i.test(name)) continue;
+    if (/bowen/i.test(name)) return row;
+    found = row;
+  }
+  return found;
+}
+
+function figures(sheet: SheetView, row: number, columns: ColumnMap, store?: ReportStore): WindowFigures {
+  const laborCostLy = num(sheet, row, columns.laborLy);
+  const withheld = laborCostLy === null ? laborLyWithheld(sheet, row, columns.laborLy, store) : null;
   return {
     inStoreNet: num(sheet, row, columns.inStore),
     sfsNet: num(sheet, row, columns.sfs),
@@ -160,7 +223,8 @@ function figures(sheet: SheetView, row: number, columns: ColumnMap): WindowFigur
     totalNet: num(sheet, row, columns.total),
     lyNet: num(sheet, row, columns.ly),
     laborCost: num(sheet, row, columns.laborTy),
-    laborCostLy: num(sheet, row, columns.laborLy),
+    laborCostLy,
+    ...(withheld ? { laborCostLyReason: withheld } : {}),
     laborPct: num(sheet, row, columns.laborPct),
     transactionsInStore: num(sheet, row, columns.txInStore),
     transactionsTotal: num(sheet, row, columns.txTotal),
@@ -202,7 +266,10 @@ function findPeriodLabelColumn(sheet: SheetView): number | null {
   return null;
 }
 
-/** LTP: earlier periods' net sales by store, newest first. */
+/**
+ * LTP: earlier periods' net sales by store, newest first (P11-26 … P1-25). From P7-26 the figures are in-store +
+ * SFS + BOPIS; P6-26 and older are in-store only. An empty cell is null, never 0.
+ */
 function priorPeriods(workbook: WorkbookView, excluded: Set<string>): DailySummaryPayload["priorPeriods"] {
   const sheet = workbook.sheetNames.find((name) => name.trim().toLowerCase() === "ltp");
   const ltp = sheet ? workbook.sheet(sheet) : null;
@@ -228,7 +295,14 @@ function priorPeriods(workbook: WorkbookView, excluded: Set<string>): DailySumma
       byPeriod[index].byStore[store.id] = num(ltp, row, column);
     });
   }
-  return byPeriod.filter((period) => Object.values(period.byStore).some((value) => value !== null));
+  // Every period the tab heads stays, newest first, even one with no figures yet: the page shows its cells blank.
+  return byPeriod.sort((a, b) => periodOrder(b.label) - periodOrder(a.label));
+}
+
+/** "P11-26" -> 2611, for newest-first ordering. */
+function periodOrder(label: string): number {
+  const match = /^P(\d{1,2})-(\d{2})$/i.exec(label);
+  return match ? Number(match[2]) * 100 + Number(match[1]) : 0;
 }
 
 /** Reads every Daily Summary window tab the workbook has. Throws when none is readable. */
@@ -236,6 +310,7 @@ export function parseDailySummary(workbook: WorkbookView): DailySummaryPayload {
   const windows: Partial<Record<WindowKey, WindowDates>> = {};
   const stores = new Map<string, { sourceName: string; district: string | null; windows: Partial<Record<WindowKey, WindowFigures>> }>();
   const excluded = new Set<string>();
+  const totalLaborCostLyReason: Partial<Record<WindowKey, LaborLyWithheld>> = {};
   let periodLabel: string | null = null;
 
   for (const key of ["day", "wtd", "ptd", "ytd"] as const) {
@@ -256,9 +331,12 @@ export function parseDailySummary(workbook: WorkbookView): DailySummaryPayload {
         continue;
       }
       const entry = stores.get(store.id) ?? { sourceName: name, district: text(sheet, row, columns.district), windows: {} };
-      entry.windows[key] = figures(sheet, row, columns);
+      entry.windows[key] = figures(sheet, row, columns, store);
       stores.set(store.id, entry);
     }
+    const total = totalRow(sheet, headerRow, columns.location);
+    const totalWithheld = total !== null && num(sheet, total, columns.laborLy) === null ? laborLyWithheld(sheet, total, columns.laborLy) : null;
+    if (totalWithheld) totalLaborCostLyReason[key] = totalWithheld;
   }
 
   const asOf = windows.day?.end ?? windows.ptd?.end ?? windows.wtd?.end ?? windows.ytd?.end ?? null;
@@ -278,6 +356,7 @@ export function parseDailySummary(workbook: WorkbookView): DailySummaryPayload {
     windows,
     stores: [...stores.entries()].map(([storeId, entry]): DailySummaryStore => ({ storeId, ...entry })),
     priorPeriods: priorPeriods(workbook, excluded),
+    ...(Object.keys(totalLaborCostLyReason).length > 0 ? { totalLaborCostLyReason } : {}),
     excluded: [...excluded].sort(),
   };
 }
