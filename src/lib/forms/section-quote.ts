@@ -5,7 +5,7 @@ import type { ManualChunk, ManualSection } from "./official-policy-manual";
 
 /**
  * ============================================================================
- * DIRECT POLICY QUOTES THE WHOLE SECTION, NEVER A PIECE OF IT (ported from Ask Sunny, 18 Dec 2026)
+ * DIRECT POLICY QUOTES THE WHOLE SECTION, NEVER A PIECE OF IT (ported from the sibling app, 18 Dec 2026)
  * ============================================================================
  *
  * A manager's note to HR in the sibling app: the policy was cut off and they pasted it in themselves. The pinned manual

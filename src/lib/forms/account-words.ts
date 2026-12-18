@@ -1,7 +1,7 @@
 /**
  * The words two texts share, read from the texts themselves: words of four letters or more, by their first five letters,
  * English grammar words left out. Used to find the passage of a cited heading that fits a manager's account
- * (`section-quote.ts`). Ported from Ask Sunny, where `account-passage.ts` reads them too.
+ * (`section-quote.ts`). Ported from the sibling app, where `account-passage.ts` reads them too.
  */
 
 /*

@@ -7,7 +7,7 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision } from "./loop
 
 /**
  * ============================================================================
- * DIRECT POLICY IS NOT CUT OFF (ported from Ask Sunny, 18 Dec 2026)
+ * DIRECT POLICY IS NOT CUT OFF (ported from the sibling app, 18 Dec 2026)
  * ============================================================================
  *
  * A manager's note to HR in the sibling app (16 Dec 2026): the policy on a Corrective Action was cut off and they pasted
@@ -18,7 +18,7 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision } from "./loop
  */
 
 const FLAG = "POLICY_SECTION_WHOLE_ENABLED";
-const REPORT = "Ported from Ask Sunny (a manager's note to HR, 16 Dec 2026): Direct policy was cut off inside the Standards of Conduct's list";
+const REPORT = "Ported from the sibling app (a manager's note to HR, 16 Dec 2026): Direct policy was cut off inside the Standards of Conduct's list";
 const offline = process.env.AGENT_LOOP_LIVE !== "1";
 const NAME = "Corvina Ashgrove";
 const CORVINA: DirectoryRow = { id: "e-corvina-ashgrove", firstName: "Corvina", lastName: "Ashgrove", preferredFirstName: null, employmentStatus: "active", locationIds: ["loc-264"], positionName: "Team Member Part Time" };

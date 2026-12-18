@@ -2551,7 +2551,7 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
     );
 
     /*
-     * POLICY_SECTION_WHOLE_ENABLED (ported from Ask Sunny): on a loop card's Create, a plain heading is quoted across its
+     * POLICY_SECTION_WHOLE_ENABLED (ported from the sibling app): on a loop card's Create, a plain heading is quoted across its
      * chunks with the list items that fit the card's account (`section-quote.ts`). Off, or another Create, as before.
      */
     const wholeCardAccount = body.cardFromLoop === true ? (/^What happened:\s*(.+)$/im.exec(notes)?.[1]?.trim() ?? "") : "";
