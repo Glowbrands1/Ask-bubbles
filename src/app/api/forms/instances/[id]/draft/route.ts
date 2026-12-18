@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { readersLineBox } from "@/lib/forms/readers-line-headings";
 import { keptPlanSteps, withPlanSteps } from "@/lib/forms/stated-plan-steps";
-import { allFieldsRequiredEnabled, priorFormsUpToTodayEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
+import { allFieldsRequiredEnabled, policySectionWholeEnabled, priorFormsUpToTodayEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
+import { cardSectionQuote } from "@/lib/forms/section-quote";
 import { TERMINATION_OPTION, withTerminationPlan } from "@/lib/forms/termination-stated";
 import { salesResultsOffenseLine, withCaChosenRule } from "@/lib/ai/ca-sales-prompt-lines";
 import { noteSpendUser } from "@/lib/ai/spend-meter";
@@ -2549,6 +2550,19 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
       manual.ok ? manual.chunks : [],
     );
 
+    /*
+     * POLICY_SECTION_WHOLE_ENABLED (ported from Ask Sunny): on a loop card's Create, a plain heading is quoted across its
+     * chunks with the list items that fit the card's account (`section-quote.ts`). Off, or another Create, as before.
+     */
+    const wholeCardAccount = body.cardFromLoop === true ? (/^What happened:\s*(.+)$/im.exec(notes)?.[1]?.trim() ?? "") : "";
+    const cardWholeSections = <P extends { sectionTitle: string | null; policyText: string }>(policies: P[]): P[] =>
+      wholeCardAccount === "" || !manual.ok || !policySectionWholeEnabled()
+        ? policies
+        : policies.map((policy) => {
+            const section = manualSections.find((entry) => entry.heading === policy.sectionTitle);
+            const quote = section ? cardSectionQuote(manual.chunks, section, wholeCardAccount, loaded.instance.employeeName) : null;
+            return quote ? { ...policy, policyText: quote } : policy;
+          });
     const derivedPolicy = applyDerivedPolicyFields({
       document,
       variantKey,
@@ -2576,7 +2590,7 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
         manual.ok && manualSections.length > 0
           ? policyValueForDisplay(
               policyFieldValue(
-                withConductLineWording(manualGroundedPolicies(manual, manualSections), `${body.topic ?? ""} ${notes}`, manual.chunks),
+                withConductLineWording(cardWholeSections(manualGroundedPolicies(manual, manualSections)), `${body.topic ?? ""} ${notes}`, manual.chunks),
               ),
               manual.documentTitle,
             )
