@@ -43,6 +43,12 @@ export interface SheetView {
   /** Highest column index that holds anything. */
   readonly columnCount: number;
   cell(row: number, column: number): CellValue;
+  /**
+   * The cell's comment (Excel "note") text, whitespace-normalised, or null. Optional: views built from a grid or
+   * an .xlsb carry none. The BCS Daily Summary explains a withheld figure in one (Dec 2026: "No 2025 data" on
+   * Labor 2025 because of a Revel source data error).
+   */
+  comment?(row: number, column: number): string | null;
 }
 
 export interface WorkbookView {
@@ -169,9 +175,11 @@ class ExcelSheetView implements SheetView {
   readonly columnCount: number;
   private readonly sheet: ExcelJS.Worksheet;
   private readonly cache = new Map<string, CellValue>();
+  private readonly comments: ReadonlyMap<string, string>;
 
-  constructor(sheet: ExcelJS.Worksheet) {
+  constructor(sheet: ExcelJS.Worksheet, comments: ReadonlyMap<string, string> = new Map()) {
     this.sheet = sheet;
+    this.comments = comments;
     this.name = sheet.name;
     // `rowCount`/`columnCount` include trailing formatted-but-empty cells,
     // which is what we want for scanning: the parser decides what is padding.
@@ -188,16 +196,21 @@ class ExcelSheetView implements SheetView {
     this.cache.set(key, value);
     return value;
   }
+
+  comment(row: number, column: number): string | null {
+    if (row < 1 || column < 1) return null;
+    return this.comments.get(`${columnLetter(column)}${row}`) ?? null;
+  }
 }
 
 class ExcelWorkbookView implements WorkbookView {
   readonly sheetNames: string[];
   private readonly views = new Map<string, SheetView>();
 
-  constructor(workbook: ExcelJS.Workbook) {
+  constructor(workbook: ExcelJS.Workbook, comments: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map()) {
     this.sheetNames = workbook.worksheets.map((sheet) => sheet.name);
     for (const sheet of workbook.worksheets) {
-      this.views.set(sheet.name, new ExcelSheetView(sheet));
+      this.views.set(sheet.name, new ExcelSheetView(sheet, comments.get(sheet.name)));
     }
   }
 
@@ -242,7 +255,89 @@ export async function readWorkbook(buffer: Uint8Array): Promise<WorkbookView> {
   if (workbook.worksheets.length === 0) {
     throw new ReportParseError("workbook_unreadable", "The workbook contains no sheets.");
   }
-  return new ExcelWorkbookView(workbook);
+  // Comments are read from the package itself, wherever its relationships put them, so they survive the retry
+  // below (which must hide them from ExcelJS). A package whose comments cannot be read still loads, without them.
+  const comments = await readCellComments(bytes).catch(() => new Map<string, Map<string, string>>());
+  return new ExcelWorkbookView(workbook, comments);
+}
+
+const XML_ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+function decodeXml(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (match, entity: string) => {
+    if (entity[0] === "#") {
+      const code = entity[1] === "x" || entity[1] === "X" ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+    }
+    return XML_ENTITIES[entity.toLowerCase()] ?? match;
+  });
+}
+
+function xmlAttribute(tag: string, name: string): string | null {
+  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
+  return match ? decodeXml(match[1] ?? match[2] ?? "") : null;
+}
+
+/** A relationship target as a package path: absolute ("/xl/comments/comment1.xml") or relative to `baseDir`. */
+function resolvePartPath(baseDir: string, target: string): string {
+  const parts = target.startsWith("/") ? [] : baseDir.split("/").filter(Boolean);
+  for (const segment of target.replace(/^\//, "").split("/")) {
+    if (segment === "..") parts.pop();
+    else if (segment && segment !== ".") parts.push(segment);
+  }
+  return parts.join("/");
+}
+
+/** Id -> { type, target } of a `.rels` part, or an empty map when it is absent. */
+async function readRelationships(zip: JSZip, path: string): Promise<Map<string, { type: string; target: string }>> {
+  const relationships = new Map<string, { type: string; target: string }>();
+  const xml = await zip.file(path)?.async("string");
+  if (!xml) return relationships;
+  for (const tag of xml.match(/<(?:\w+:)?Relationship\b[^>]*>/g) ?? []) {
+    const id = xmlAttribute(tag, "Id");
+    const target = xmlAttribute(tag, "Target");
+    if (id && target) relationships.set(id, { type: xmlAttribute(tag, "Type") ?? "", target });
+  }
+  return relationships;
+}
+
+/**
+ * Every cell comment in an .xlsx package: sheet name -> cell reference ("T12") -> text. Follows the workbook's and
+ * each sheet's relationships, so comments are found at `xl/comments1.xml` (Excel) and at
+ * `xl/comments/comment1.xml` (the BCS reports) alike. The text is every run of the comment joined, whitespace
+ * normalised; an author prefix Excel adds stays in it.
+ */
+export async function readCellComments(bytes: ArrayBuffer): Promise<Map<string, Map<string, string>>> {
+  const zip = await JSZip.loadAsync(bytes);
+  const result = new Map<string, Map<string, string>>();
+  const workbookXml = await zip.file("xl/workbook.xml")?.async("string");
+  if (!workbookXml) return result;
+  const workbookRels = await readRelationships(zip, "xl/_rels/workbook.xml.rels");
+  for (const tag of workbookXml.match(/<(?:\w+:)?sheet\b[^>]*>/g) ?? []) {
+    const name = xmlAttribute(tag, "name");
+    const relId = xmlAttribute(tag, "r:id") ?? (/\s(?:\w+:)?id\s*=\s*"([^"]*)"/.exec(tag)?.[1] ?? null);
+    const target = relId ? workbookRels.get(relId)?.target : undefined;
+    if (!name || !target) continue;
+    const sheetPath = resolvePartPath("xl", target);
+    const sheetDir = sheetPath.split("/").slice(0, -1).join("/");
+    const sheetFile = sheetPath.split("/").at(-1)!;
+    const sheetRels = await readRelationships(zip, `${sheetDir}/_rels/${sheetFile}.rels`);
+    const comments = new Map<string, string>();
+    for (const relationship of sheetRels.values()) {
+      if (!/\/comments$/.test(relationship.type)) continue;
+      const xml = await zip.file(resolvePartPath(sheetDir, relationship.target))?.async("string");
+      if (!xml) continue;
+      for (const match of xml.matchAll(/<(?:\w+:)?comment\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?comment>/g)) {
+        const ref = xmlAttribute(match[1], "ref");
+        if (!ref) continue;
+        const runs = [...match[2].matchAll(/<(?:\w+:)?t\b[^>]*>([\s\S]*?)<\/(?:\w+:)?t>/g)].map((run) => decodeXml(run[1]));
+        const text = normalizeCellText(runs.join(""));
+        if (text) comments.set(ref.replace(/\$/g, "").toUpperCase(), text);
+      }
+    }
+    if (comments.size > 0) result.set(name, comments);
+  }
+  return result;
 }
 
 /**
@@ -251,7 +346,12 @@ export async function readWorkbook(buffer: Uint8Array): Promise<WorkbookView> {
  * every cell and value and removes only what no parser reads:
  *
  *   - CELL COMMENTS and their VML shapes: ExcelJS finds comments only at
- *     `xl/commentsN.xml`; these files keep them at `xl/comments/comment1.xml`;
+ *     `xl/commentsN.xml`; these files keep them at `xl/comments/comment1.xml`,
+ *     and a comments relationship ExcelJS cannot resolve fails the whole load.
+ *     The comments are NOT lost: `readWorkbook` reads them from the original
+ *     package (`readCellComments`) and every sheet view exposes them
+ *     (`SheetView.comment`). The Daily Summary explains a withheld Labor 2025
+ *     figure in one (Dec 2026);
  *   - PICTURES (the logo on the Overview tab): written with an unprefixed
  *     drawing namespace ExcelJS cannot parse;
  *
@@ -294,7 +394,11 @@ export async function relativizePartTargets(bytes: ArrayBuffer): Promise<ArrayBu
  * Builds a `SheetView` from a literal grid, for tests and for any future
  * non-Excel source. `grid[0]` is row 1.
  */
-export function sheetViewFromGrid(name: string, grid: (string | number | boolean | Date | null)[][]): SheetView {
+export function sheetViewFromGrid(
+  name: string,
+  grid: (string | number | boolean | Date | null)[][],
+  comments: Readonly<Record<string, string>> = {},
+): SheetView {
   const rowCount = grid.length;
   const columnCount = grid.reduce((widest, row) => Math.max(widest, row.length), 0);
   return {
@@ -305,6 +409,10 @@ export function sheetViewFromGrid(name: string, grid: (string | number | boolean
       const value = grid[row - 1]?.[column - 1];
       if (value === undefined) return EMPTY_CELL;
       return toCellValue(value as ExcelJS.CellValue);
+    },
+    comment(row: number, column: number): string | null {
+      if (row < 1 || column < 1) return null;
+      return comments[`${columnLetter(column)}${row}`] ?? null;
     },
   };
 }

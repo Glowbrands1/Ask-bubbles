@@ -477,6 +477,7 @@ function SalesTab({ view }: { view: StorePerformanceView }) {
         <Table caption="Sales by store" rows={sales.rows} columns={columns} rowKey={(row) => row.store.id} footer={sales.rows.length > 1 ? sales.totals : null} minWidth={1120} />
       </Panel>
       {sales.periods.length > 0 ? <PeriodTable view={view} /> : null}
+      {sales.priorPeriods.length > 0 ? <PriorPeriodTable view={view} /> : null}
     </>
   );
 }
@@ -562,6 +563,42 @@ function PeriodTable({ view }: { view: StorePerformanceView }) {
   );
 }
 
+/**
+ * LTP – PRIOR PERIODS NET SALES BY STORE (Dec 2026): the Daily Summary's LTP tab as it is, newest period first, one
+ * row per store in scope and a total. From P7-26 the figures are in-store + SFS + BOPIS; P6-26 and older in-store
+ * only. An empty cell stays blank, never $0.
+ */
+function PriorPeriodTable({ view }: { view: StorePerformanceView }) {
+  const { priorPeriods } = view.sales;
+  const rows = view.stores;
+  const blank = (value: number | null) => (value === null ? null : fmtMoney(value));
+  const columns: Column<ViewStore>[] = [
+    { key: "store", label: "Store", render: (store) => storeLabel(store) },
+    ...priorPeriods.map((period) => ({
+      key: period.label,
+      label: period.label,
+      hint: period.basis,
+      align: "right" as const,
+      render: (store: ViewStore) => blank(store.id === "total" ? period.total : (period.byStore[store.id] ?? null)),
+    })),
+  ];
+  return (
+    <Panel
+      title="LTP – prior periods net sales by store"
+      description="Net sales by fiscal period from the BCS Daily Summary's LTP tab, newest first. P7-26 onward is in-store + SFS + BOPIS; P6-26 and older is in-store only. A blank cell has no figure in the file."
+    >
+      <Table
+        caption="LTP – prior periods net sales by store"
+        rows={rows}
+        columns={columns}
+        rowKey={(store) => store.id}
+        footer={rows.length > 1 ? { id: "total", number: "", name: `${rows.length} stores`, district: null } : null}
+        minWidth={Math.max(1100, 160 + priorPeriods.length * 96)}
+      />
+    </Panel>
+  );
+}
+
 /** A fiscal period's dates, "Nov 23 – Jan 3", from the period before's last day; the first says only where it ends. */
 function periodSpan(previousEnd: string | null, end: string | null): string | undefined {
   if (!end) return undefined;
@@ -612,7 +649,13 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
     { key: "plan", label: "Labor Plan", hint: planHint, align: "right", render: (row) => planCell(fmtHours(row.laborPlan), row.laborPlanGap, row.planPendingDays) },
     { key: "pct-plan", label: "Actual % of Plan", hint: "Revel ÷ plan", align: "right", render: (row) => <OrPending m={m} value={fmtPct(row.actualPctOfPlan)} reason={row.actualPctGap?.reason} label={row.actualPctGap?.label} /> },
     { key: "cost", label: "Labor $", tooltip: LABOR_COST_NOTE, align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCost)} /> },
-    { key: "cost-ly", label: "Labor $ LY", tooltip: LABOR_COST_NOTE, align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.laborCostLy)} reason={m ? PENDING_REASON.week_ly : PENDING_REASON.ly} /> },
+    {
+      key: "cost-ly",
+      label: "Labor $ LY",
+      tooltip: LABOR_COST_NOTE,
+      align: "right",
+      render: (row) => <OrPending m={m} value={fmtMoney(row.laborCostLy)} reason={row.laborCostLyReason ?? (m ? PENDING_REASON.week_ly : PENDING_REASON.ly)} />,
+    },
   ];
 
   return (
@@ -624,6 +667,11 @@ function LaborTab({ view }: { view: StorePerformanceView }) {
       >
         <Table caption="Labor by store" rows={labor.rows} columns={columns} rowKey={(row) => row.store.id} footer={labor.rows.length > 1 ? labor.totals : null} minWidth={1400} />
         <p className="mt-3 text-[11.5px] leading-snug text-muted-foreground">{LABOR_COST_NOTE}</p>
+        {labor.laborCostLyNote ? (
+          <p className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground" data-testid="labor-ly-withheld-note">
+            {labor.laborCostLyNote}
+          </p>
+        ) : null}
       </Panel>
       {labor.weeks.length > 0 ? (
         <Panel title="Scheduled hours by week" description={"This period's weeks from the Labor Review; last year from the Woven CSV for the same fiscal days (364 days earlier). Labor Plan from Woven's daily Labor Plan, for each week's days."}>

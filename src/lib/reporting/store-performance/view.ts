@@ -10,6 +10,7 @@ import type {
   ImportKind,
   LaborPlanDay,
   ItemCostPayload,
+  LaborLyWithheld,
   LaborReviewPayload,
   LaborReviewWindow,
   ProductionPayload,
@@ -168,6 +169,11 @@ export interface LaborRow {
   readonly actualPctGap: PlanGap | null;
   readonly laborCost: number | null;
   readonly laborCostLy: number | null;
+  /**
+   * Why Labor $ LY is pending when the Daily Summary withholds it on purpose (a Revel 2025 wage-rate error,
+   * `laborLyWithheldReason`); null when it is present or missing for any other reason (the generic reason).
+   */
+  readonly laborCostLyReason: string | null;
   readonly laborPct: number | null;
 }
 
@@ -320,6 +326,8 @@ export interface StorePerformanceView {
     readonly strongest: readonly Mover[];
     readonly weakest: readonly Mover[];
     readonly periods: readonly { readonly label: string; readonly end: string | null; readonly byStore: Readonly<Record<string, number | null>> }[];
+    /** The Daily Summary's LTP tab: earlier periods' net sales by store in scope, newest first (`PriorPeriod`). */
+    readonly priorPeriods: readonly PriorPeriod[];
   };
   readonly labor: {
     readonly cards: readonly HeadlineCard[];
@@ -330,6 +338,8 @@ export interface StorePerformanceView {
     readonly days: readonly DayRow[];
     readonly upcoming: readonly DayRow[];
     readonly periodEnd: string | null;
+    /** Under the labor table when Labor $ LY is withheld for a Revel source data error, naming every store-day shown. */
+    readonly laborCostLyNote: string | null;
     /** The window's first and last day that Woven's daily Labor Plan is added up over; null when the window has no dates. */
     readonly planDays: { readonly start: string; readonly end: string; readonly count: number } | null;
   };
@@ -347,8 +357,22 @@ export interface StorePerformanceView {
   };
 }
 
+/** One earlier fiscal period of the LTP tab. */
+export interface PriorPeriod {
+  /** "P11-26". */
+  readonly label: string;
+  /** What the figure covers: from P7-26 in-store + SFS + BOPIS, before that in-store only. */
+  readonly basis: string;
+  /** Net sales by store in scope; null where the tab's cell is empty (shown blank, never 0). */
+  readonly byStore: Readonly<Record<string, number | null>>;
+  /** The stores in scope added up; null when any of them is empty. */
+  readonly total: number | null;
+}
+
 export const PENDING_REASON = {
   ly: "Last year's figure is not in the imported files yet.",
+  labor_ly_revel:
+    "Labor $ LY is withheld because of a Revel 2025 payroll wage-rate error on specific store-days, not a missing report or an Ask Bubbles issue.",
   plan_worked_missing: "Revel's hours worked are not in the files for every day of the plan.",
   day_plan_pending: "Woven's daily Labor Plan has no plan for at least one day of this window yet; a missing day is never estimated.",
   day_plan_worked_missing: "Revel's hours worked are not in the files for every day of the plan.",
@@ -367,6 +391,31 @@ export const PENDING_REASON = {
   store_no_par: "The display form has no par for this store.",
   item_no_cost: "MarketMan's cost export has no cost for this item.",
 } as const;
+
+/**
+ * Why Labor $ LY is pending when the Daily Summary withholds it (Dec 2026): a Revel 2025 wage-rate error on the
+ * store-days its comment names. Without a comment (or with none named), the shorter reason.
+ */
+export function laborLyWithheldReason(withheld: LaborLyWithheld): string {
+  if (!withheld.comment || withheld.affected.length === 0) return PENDING_REASON.labor_ly_revel;
+  return `Labor $ LY is withheld because of a Revel 2025 payroll wage-rate error on specific store-days (Revel source data error), not a missing report or an Ask Bubbles issue. Affected: ${withheld.affected.join("; ")}. It clears automatically once Revel corrects those entries.`;
+}
+
+/** Several withheld cells as one: every store-day named, once; a cell without a comment adds none. */
+function mergeWithheld(list: readonly LaborLyWithheld[]): LaborLyWithheld | null {
+  if (list.length === 0) return null;
+  const affected = [...new Set(list.flatMap((entry) => entry.affected))];
+  const comment = list.find((entry) => entry.comment)?.comment ?? null;
+  return { comment: affected.length > 0 ? comment : null, affected };
+}
+
+/** "P7-26" and later are in-store + SFS + BOPIS; earlier periods in-store only. */
+function priorPeriodBasis(label: string): string {
+  const match = /^P(\d{1,2})-(\d{2})$/i.exec(label);
+  const order = match ? Number(match[2]) * 100 + Number(match[1]) : null;
+  if (order === null) return "Net sales";
+  return order >= 2607 ? "In-store + SFS + BOPIS" : "In-store only";
+}
 
 const ALL_WINDOWS: readonly WindowKey[] = ["day", "wtd", "ptd", "ytd"];
 
@@ -704,7 +753,19 @@ function buildSales(
     byStore: Object.fromEntries(stores.map((store) => [store.id, period.byStore[store.id] ?? null])),
   }));
 
-  return { cards, rows, totals, strongest, weakest, periods };
+  // The LTP tab: the summary sheet's, else the Daily Summary workbook's (a Consolidated pack's summary has none).
+  const ltp = sheet?.priorPeriods.length ? sheet.priorPeriods : (sources.dailySummary?.payload.priorPeriods ?? []);
+  const priorPeriods: PriorPeriod[] = ltp.map((period) => {
+    const byStore = Object.fromEntries(stores.map((store) => [store.id, period.byStore[store.id] ?? null]));
+    return {
+      label: period.label,
+      basis: priorPeriodBasis(period.label),
+      byStore,
+      total: stores.length ? sumAll(stores.map((store) => byStore[store.id])) : null,
+    };
+  });
+
+  return { cards, rows, totals, strongest, weakest, periods, priorPeriods };
 }
 
 /* ------------------------------------------------------------------ labor --- */
@@ -820,6 +881,12 @@ function buildLabor(
     return tab?.stores.find((entry) => entry.storeId === storeId)?.revelHours ?? null;
   };
 
+  /** The store's Labor 2025 cell, when the file withholds it (and only while the figure is missing). */
+  const withheldOf = (storeId: string): LaborLyWithheld | null => {
+    const figures = context.figures(storeId);
+    return figures && figures.laborCostLy === null ? (figures.laborCostLyReason ?? null) : null;
+  };
+
   const rows: LaborRow[] = stores.map((store) => {
     const figures = context.figures(store.id);
     const review = reviewWindow?.stores.find((entry) => entry.storeId === store.id);
@@ -857,9 +924,23 @@ function buildLabor(
       actualPctGap: plan.gap ?? (planWorkedHours === null ? PLAN_GAP.worked_missing : null),
       laborCost: figures?.laborCost ?? null,
       laborCostLy: figures?.laborCostLy ?? null,
+      laborCostLyReason: withheldOf(store.id) ? laborLyWithheldReason(withheldOf(store.id)!) : null,
       laborPct: figures?.laborPct ?? ratio(figures?.laborCost, figures?.totalNet),
     };
   });
+
+  // Labor $ LY withheld for a Revel source data error (Dec 2026). The total over every store of the file takes
+  // the Total row's own comment; a total over fewer stores names the store-days of the stores in it.
+  const rowsWithheld = stores.map((store) => withheldOf(store.id)).filter((entry): entry is LaborLyWithheld => !!entry);
+  const missingLy = stores.filter((store) => (context.figures(store.id)?.laborCostLy ?? null) === null);
+  const coversFile = !!sheet && sheet.stores.length > 0 && sheet.stores.every((entry) => inScope.has(entry.storeId));
+  const fileTotal = coversFile && window !== "week" ? (sheet?.totalLaborCostLyReason?.[window] ?? null) : null;
+  const totalWithheld: LaborLyWithheld | null =
+    missingLy.length === 0
+      ? null
+      : fileTotal ?? (missingLy.every((store) => withheldOf(store.id)) ? mergeWithheld(missingLy.map((store) => withheldOf(store.id)!)) : null);
+  const noteWithheld = mergeWithheld([...(totalWithheld ? [totalWithheld] : []), ...rowsWithheld]);
+  const laborCostLyNote = noteWithheld ? laborLyWithheldReason(noteWithheld) : null;
 
   const totals: LaborRow | null =
     rows.length === 0
@@ -898,6 +979,7 @@ function buildLabor(
             actualPctGap: laborPlanGap ?? (planWorkedHours === null ? PLAN_GAP.worked_missing : null),
             laborCost: sum((row) => row.laborCost),
             laborCostLy: sum((row) => row.laborCostLy),
+            laborCostLyReason: totalWithheld ? laborLyWithheldReason(totalWithheld) : null,
             laborPct: null,
           };
         })();
@@ -1008,7 +1090,7 @@ function buildLabor(
     : [];
 
   const planDays = tyDates.length ? { start: tyDates[0], end: tyDates.at(-1)!, count: tyDates.length } : null;
-  return { cards, rows, totals, scheduledSource, weeks, days, upcoming, periodEnd, planDays };
+  return { cards, rows, totals, scheduledSource, weeks, days, upcoming, periodEnd, laborCostLyNote, planDays };
 }
 
 /* ------------------------------------------------------------- production --- */
