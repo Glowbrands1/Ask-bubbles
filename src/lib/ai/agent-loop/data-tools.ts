@@ -1,7 +1,9 @@
 import { loadFormDeletionsChatBlock } from "@/lib/ai/form-deletions-chat-read";
 import { isGoogleReviewQuestion } from "@/lib/ai/google-reviews-chat";
 import { loadGoogleReviewsChatBlock } from "@/lib/ai/google-reviews-chat-read";
-import { googleReviewsClosedMonthChangesEnabled } from "@/lib/config/chat-quality-flags";
+import { googleReviewsCloseBufferEnabled, googleReviewsClosedMonthChangesEnabled } from "@/lib/config/chat-quality-flags";
+import { closeDayLabel, closingLabel, closingNote } from "@/lib/google-reviews/close-buffer";
+import { REVIEWS_SYNC_SCHEDULE } from "@/lib/google-reviews/sync-schedule";
 import { assignmentTrackerText, canSeeAssignmentTracker, type AssignmentTracker } from "@/lib/ai-training/assignments";
 import { activePermissionMatrix, canAccessAdminConsole, hasPermission } from "@/lib/permissions";
 import { DOCUMENT_SOURCE_LABEL, DOCUMENT_STATUS_LABEL, KNOWLEDGE_CATEGORY_LABEL } from "@/data/knowledge-taxonomy";
@@ -249,6 +251,16 @@ function reviewsQuestion(question: string, store: string | null, period: string 
 export const REMOVED_AFTER_CLOSE_NOTE =
   "removed_after_close: per store, for each closed month, how many reviews counted in that month Google removed after the month ended. The month figures (and L3, L6, YTD) are already after Google's removals: when giving a closed month's figure, say it is after Google's removals, and, where removed_after_close is above 0, how many reviews counted in that month Google removed after it ended (so a figure seen earlier may have been higher).";
 
+const CLOSING_MONTH_NAME = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
+/** The page's "By week" view (18 Dec 2026): what by_week means. */
+export const BY_WEEK_NOTE =
+  "by_week is the Google Reviews page's By week view: per store, qualifying reviews in each of the last 13 weeks, Monday to Sunday, Central, each keyed by its Monday, the last one this week so far.";
+
+/** GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (18 Dec 2026): what removed_by_google means. */
+export const REMOVED_BY_GOOGLE_NOTE =
+  "removed_by_google is the leaderboard's \"N removed by Google\": per store, for each month (the current one included), the reviews counted in it that Google has since taken down; the figures already leave them out, and a month not listed had none.";
+
 /** read_reviews({salon?, period?}): the Google Reviews page's figures, every store, the manager's own marked. */
 export async function readReviews(context: DataToolContext, input: { store?: unknown; period?: unknown }, deps: DataToolDeps = DEFAULT_DATA_TOOL_DEPS): Promise<ToolResult> {
   const block = await deps.loadReviewsBlock({
@@ -263,8 +275,28 @@ export async function readReviews(context: DataToolContext, input: { store?: unk
     has_figures: block.figures,
     /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): absent with it off. */
     ...(block.removedAfterClose ? { removed_after_close: block.removedAfterClose } : {}),
+    /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (port from the sibling app): absent with it off, and once the month is final. */
+    ...(block.closing
+      ? {
+          closing: {
+            month: block.closing.month,
+            status: block.closing.state,
+            label: closingLabel(block.closing),
+            final_on: block.closing.finalOn,
+            final_on_label: closeDayLabel(block.closing.finalOn),
+            note: closingNote(block.closing, CLOSING_MONTH_NAME.format(new Date(`${block.closing.month}-01T00:00:00Z`))),
+          },
+        }
+      : {}),
+    /* The page's "By week" view and the leaderboard's "N removed by Google" (port from the sibling app, 18 Dec 2026). */
+    ...(block.byWeek ? { by_week: block.byWeek } : {}),
+    ...(block.removedByGoogle ? { removed_by_google: block.removedByGoogle } : {}),
+    /* The page's red note: when the figures update. */
+    sync_schedule: REVIEWS_SYNC_SCHEDULE,
     note:
-      "Give only these figures, with the period and the " + appConfig().locationWord + " each is for. The manager's own " + appConfig().locationWordPlural + " are marked; every " + appConfig().locationWord + " is shown, as the Google Reviews page shows them." +
+      "Give only these figures, with the period and the " + appConfig().locationWord + " each is for. The manager's own " + appConfig().locationWordPlural + " are marked; every " + appConfig().locationWord + " is shown, as the Google Reviews page shows them. sync_schedule says when the figures update." +
+      (block.byWeek ? " " + BY_WEEK_NOTE : "") +
+      (block.removedByGoogle ? " " + REMOVED_BY_GOOGLE_NOTE : "") +
       (block.removedAfterClose ? " " + REMOVED_AFTER_CLOSE_NOTE : ""),
   };
 }
@@ -1126,16 +1158,21 @@ export function dataToolSpecs(config: AppConfig) {
     {
       name: "read_reviews",
       description:
-        "The Google Reviews page's figures for every " + place + ", with the manager's own " + places + " marked: qualifying reviews month to date against the monthly goal, this week and last, the average star, and the newest reviews; with L3 (last 3 full months), L6 (last 6 full months), YTD and each month when the manager asks for a period. Narrowed to a " + place + " the manager names." +
+        "The Google Reviews page's figures for every " + place + ", with the manager's own " + places + " marked: qualifying reviews month to date against the monthly goal, this week and last, the average star, the newest reviews, the older reviews held, and when the figures update (sync_schedule); with L3 (last 3 full months), L6 (last 6 full months), YTD, each month and each of the last 13 weeks (by_week) when the manager asks for a period or weekly totals (pass period)." +
+        (googleReviewsClosedMonthChangesEnabled() ? " With the months, removed_by_google: per month, the reviews counted in it that Google has since removed." : "") +
+        " Narrowed to a " + place + " the manager names." +
         (googleReviewsClosedMonthChangesEnabled()
           ? " With the months, removed_after_close: for each closed month, how many reviews counted in it Google removed after the month ended (the month's figure is already after them)."
+          : "") +
+        (googleReviewsCloseBufferEnabled()
+          ? " For the first days of a month, the month before is closing, not final: closing names it, its status (closing, or awaiting_sync when the closing sync has not run yet) and final_on, the day it becomes final; its figure can still change. Pass period for a question about whether a month is final."
           : "") +
         pagesToolLine(config.readablePages, "read_reviews"),
       input_schema: {
         type: "object",
         properties: {
           store: { type: "string", description: "A " + place + " the manager named, if any." },
-          period: { type: "string", description: "The period the manager asked about, in their words, if any: e.g. L3, L6, YTD, last 3 months, month by month." },
+          period: { type: "string", description: "The period the manager asked about, in their words, if any: e.g. L3, L6, YTD, last 3 months, month by month, by week, each week." },
         },
         required: [],
       },

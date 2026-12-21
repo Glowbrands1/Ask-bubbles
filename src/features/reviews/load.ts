@@ -7,8 +7,9 @@ import {
   type GoalTone,
   type RankMetric,
 } from "@/lib/google-reviews/goals";
-import { removedAfterCloseForMonth } from "@/lib/google-reviews/closed-month-changes";
+import { removedAfterCloseForMonth, removedByGoogleForMonth } from "@/lib/google-reviews/closed-month-changes";
 import { readClosedMonthChanges } from "@/lib/google-reviews/closed-month-changes-read";
+import { readCloseBuffer } from "@/lib/google-reviews/close-buffer-read";
 import { progressMonths, type MonthlyProgress } from "@/lib/google-reviews/monthly-progress";
 import {
   isLeaderboardWindow,
@@ -137,20 +138,31 @@ export async function loadReviewsData(
     const [trend, page, liveGoals, monthly] = await Promise.all([
       readPeriodTrend(period, query.store),
       withList ? readReviewPage(query) : Promise.resolve(null),
-      (window || month === currentMonth
+      (window
         ? readGoalData()
-        : readClosedMonthGoals(month, currentMonth)
+        : month === currentMonth
+          ? readLiveMonthGoals(currentMonth, params.tab === "leaderboard")
+          : readClosedMonthGoals(month, currentMonth)
       ).catch(() => null),
       // Its own failure is its own: the rest of the page still renders.
+      // The removed reviews are read for a window too (18 Dec 2026): its "N removed by Google" adds up its months.
       overview || window
-        ? (overview ? readClosedMonthChanges(progressMonths(centralToday())[0]!, currentMonth) : Promise.resolve(undefined))
-            .then((changes) => readMonthlyProgress(undefined, undefined, changes))
+        ? Promise.all([
+            readClosedMonthChanges(progressMonths(centralToday())[0]!, currentMonth),
+            /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: undefined, and nothing read, with it off. */
+            overview ? readCloseBuffer(centralToday()) : Promise.resolve(undefined),
+          ])
+            .then(([changes, closeBuffer]) => readMonthlyProgress(undefined, undefined, changes, closeBuffer))
             .catch(() => null)
         : Promise.resolve(undefined),
     ]);
     // A window whose month-by-month figures could not be read shows nothing rather than every store on 0.
     const windowed = window && liveGoals && monthly ? windowGoalData(liveGoals, monthly, window) : null;
-    const goals = window ? (windowed ? { context: windowed.context, rows: windowed.rows } : null) : liveGoals;
+    const goals = window
+      ? windowed
+        ? { context: windowed.context, rows: windowed.rows, ...(windowed.removedByGoogle ? { removedByGoogle: windowed.removedByGoogle } : {}) }
+        : null
+      : liveGoals;
     // Weekly is the latest year of weeks; monthly is every month held.
     return {
       query,
@@ -176,9 +188,32 @@ export async function loadReviewsData(
  * are `readGoalDataForMonth`'s own.
  */
 async function readClosedMonthGoals(month: string, currentMonth: string): Promise<GoalData> {
-  const [goals, changes] = await Promise.all([readGoalDataForMonth(month), readClosedMonthChanges(month, currentMonth)]);
+  const [goals, changes, closeBuffer] = await Promise.all([
+    readGoalDataForMonth(month),
+    readClosedMonthChanges(month, currentMonth),
+    /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: undefined, and nothing read, with it off. */
+    readCloseBuffer(centralToday()),
+  ]);
+  const closing = closeBuffer?.closing?.month === month ? { closing: closeBuffer.closing } : {};
+  if (!changes) return { ...goals, ...closing };
+  return {
+    ...goals,
+    removedAfterClose: removedAfterCloseForMonth(changes.removed, goals.rows, month, currentMonth, closeBuffer?.days),
+    removedByGoogle: removedByGoogleForMonth(changes.removed, goals.rows, month),
+    ...closing,
+  };
+}
+
+/**
+ * The live month's goal rows. On the leaderboard, with GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED on, also each
+ * store's reviews counted this month that Google has since removed ("N removed by Google", 18 Dec 2026); elsewhere, or
+ * with it off, `readGoalData`'s own rows and nothing more is read.
+ */
+async function readLiveMonthGoals(currentMonth: string, leaderboard: boolean): Promise<GoalData> {
+  if (!leaderboard) return readGoalData();
+  const [goals, changes] = await Promise.all([readGoalData(), readClosedMonthChanges(currentMonth, currentMonth)]);
   if (!changes) return goals;
-  return { ...goals, removedAfterClose: removedAfterCloseForMonth(changes.removed, goals.rows, month, currentMonth) };
+  return { ...goals, removedByGoogle: removedByGoogleForMonth(changes.removed, goals.rows, currentMonth) };
 }
 
 export { PAGE_SIZE };

@@ -56,12 +56,12 @@ export function appTools(viewer: AppToolsViewer, question: string): ToolSet {
   return {
     read_reviews: tool({
       description:
-        "The Google Reviews page's figures as this person sees them: each store's qualifying (3, 4 or 5 star) reviews month to date against the monthly goal, pace, reviews this week and last week (Monday to Sunday, Central time), average rating, the newest reviews, and when they were last synced. For L3 (last 3 full months), L6 (last 6 full months), YTD or month by month, per store, give period. Give store to read one store (by city, e.g. Bellevue, Lee's Summit).",
+        "The Google Reviews page's figures as this person sees them: each store's qualifying (3, 4 or 5 star) reviews month to date against the monthly goal, pace, reviews this week and last week (Monday to Sunday, Central time), average rating, the newest reviews, when they were last synced and when the figures update. For L3 (last 3 full months), L6 (last 6 full months), YTD, month by month, or each of the last 13 weeks (by week), per store, with the reviews Google removed from each month, give period. Give store to read one store (by city, e.g. Bellevue, Lee's Summit).",
       inputSchema: jsonSchema<{ store?: string; period?: string }>({
         type: "object",
         properties: {
           store: { type: "string", description: "A store the person named, if any." },
-          period: { type: "string", description: "The period asked about, in their words, if any: e.g. L3, L6, YTD, last 3 months, month by month." },
+          period: { type: "string", description: "The period asked about, in their words, if any: e.g. L3, L6, YTD, last 3 months, month by month, by week." },
         },
         required: [],
       }),

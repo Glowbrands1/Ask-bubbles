@@ -612,9 +612,28 @@ vi.mock("@/lib/google-reviews/views", async (importOriginal) => {
     readRemovedReviews: async () => [...(state.reviewsMonths?.removed ?? [])],
     /* L3, L6 and YTD (19 Nov 2026): every store counted 2 qualifying reviews in each full month this year, 1 so far in Nov. */
     readMonthlyProgress: async (...args: Parameters<typeof actual.readMonthlyProgress>) => {
-      const { monthlyProgress, progressMonths } = await import("@/lib/google-reviews/monthly-progress");
+      const { monthlyProgress, progressMonths, recentWeekStarts, WEEKS_SHOWN } = await import("@/lib/google-reviews/monthly-progress");
       const onFile = state.reviewsMonths;
       if (onFile) {
+        const goalRow = (entry: (typeof APPROVED_GOOGLE_STORES)[number], monthToDate: number, thisWeek: number) => ({
+          storeCode: entry.code,
+          displayName: entry.displayName,
+          monthlyTarget: 10,
+          baselineReviewId: `baseline-${entry.code}`,
+          baselineReviewTime: "2025-12-01T06:00:00.000Z",
+          countFrom: null,
+          qualifyingThisWeek: thisWeek,
+          qualifyingLastWeek: 0,
+          qualifyingMonthToDate: monthToDate,
+          historical: 0,
+        });
+        /* The "By week" view (18 Dec 2026): the case's weeks, oldest first, as `readWeekGoalRows` would read them. */
+        const perWeek = onFile.weeks
+          ? recentWeekStarts(WEEKS_SHOWN, onFile.today).map((week, i) => ({
+              week,
+              rows: APPROVED_GOOGLE_STORES.map((entry) => goalRow(entry, 0, onFile.weeks![entry.code]?.[i] ?? 0)),
+            }))
+          : undefined;
         // The case's own figures (`t.googleReviewsMonthsOnFile`), with whatever removed reviews the app read for them.
         return monthlyProgress(
           progressMonths(onFile.today).map((month) => ({
@@ -635,6 +654,9 @@ vi.mock("@/lib/google-reviews/views", async (importOriginal) => {
           onFile.today,
           undefined,
           args[2],
+          /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED: the buffer the app read (undefined with it off). */
+          args[3],
+          perWeek,
         );
       }
       const today = "2026-11-18";

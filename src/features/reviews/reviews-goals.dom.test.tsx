@@ -289,4 +289,24 @@ describe("the leaderboard month picker", () => {
     const tones = screen.getAllByRole("progressbar").map((b) => b.getAttribute("data-tone"));
     expect(tones).toEqual(["met", "behind"]); // the not-counted store draws no bar
   });
+
+  /*
+   * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED (Codex review, 21 Dec 2026): the month still closing is not called "month closed",
+   * "final result" or "final count"; another closed month picked meanwhile still is, with no closing notice.
+   */
+  it("close buffer: the closing month says it is not final; an older closed month stays final", () => {
+    const closing = { month: "2026-11", finalOn: "2026-12-03", closesAt: "2026-12-03T06:00:00.000Z", state: "closing" as const };
+    const nov = { ...data(rows), month: "2026-11", goals: { context: closedMonthContext("2026-11"), rows, closing } };
+    const { unmount } = render(<ReviewsDashboard tab="leaderboard" status="not_connected" data={nov} />);
+    expect(screen.getByText(/November 2026 · Closing — final on Dec 3/)).toBeTruthy();
+    expect(document.body.textContent).toContain("not final yet");
+    expect(document.body.textContent).not.toMatch(/month closed|final result|final count/);
+    unmount();
+
+    const sep = { ...data(rows), month: "2026-09", goals: { context: closedMonthContext("2026-09"), rows, closing } };
+    render(<ReviewsDashboard tab="leaderboard" status="not_connected" data={sep} />);
+    expect(screen.getByText(/September 2026 · month closed/)).toBeTruthy();
+    expect(document.body.textContent).toContain("final result");
+    expect(document.body.textContent).not.toContain("Closing —");
+  });
 });

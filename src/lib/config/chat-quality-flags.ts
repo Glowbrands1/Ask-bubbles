@@ -1705,6 +1705,8 @@ export const CHAT_QUALITY_FLAG_NAMES = [
   "ADD_ALREADY_ON_FORM_SAYS_SO_ENABLED",
   // GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES (port from the sibling app, 10 Dec 2026; default off; same flag in both apps).
   "GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED",
+  // GOOGLE_REVIEWS_CLOSE_BUFFER (port from the sibling app; managers, 11 and 18 Dec 2026; default off; same flag in both apps).
+  "GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED",
   // OFFER_STORE_CHECK_EARLY (offer letters, 7 Dec 2026, #1279; default off; this app only).
   "OFFER_STORE_CHECK_EARLY_ENABLED",
 ] as const;
@@ -6709,6 +6711,17 @@ export function followUpDateRequiredEnabled(): boolean {
  */
 export function googleReviewsClosedMonthChangesEnabled(): boolean {
   return envFlag("GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED");
+}
+
+/**
+ * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED (port from the sibling app; managers, 11 and 18 Dec 2026: "a 1–2 day buffer /
+ * month-end close sync"; default off; same flag in both apps). For the first GOOGLE_REVIEWS_CLOSE_BUFFER_DAYS days of a
+ * month (default 2, 1–3) the month before is "Closing — final on <day>" on the page, the chat and read_reviews; it is
+ * final once a complete sync of every store has run after the closing instant, and "removed by Google after" counts
+ * only removals after it. See `lib/google-reviews/close-buffer.ts`. Off, every reader is as before.
+ */
+export function googleReviewsCloseBufferEnabled(): boolean {
+  return envFlag("GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED");
 }
 
 /**

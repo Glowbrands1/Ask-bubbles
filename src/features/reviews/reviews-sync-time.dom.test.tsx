@@ -86,7 +86,9 @@ describe("the sync time and the week on the dashboard", () => {
     render(<ReviewsDashboard tab="overview" status="connected" data={data(stores)} />);
     // goalContext("2026-10-14"): Wednesday, so the week is Mon Oct 12 – Sun Oct 18.
     expect(document.body.textContent).toMatch(/This week is\s*Monday–Sunday,\s*Oct 12 – Oct 18\s*\(Central\)/);
-    expect(screen.getByTestId("reviews-last-synced").textContent).toBe("Reviews last synced from Google Nov 16, 6:23 AM CT · refreshes every hour.");
+    // Changed on purpose (port from the sibling app, 18 Dec 2026: "can we also mention the time here in CT the last
+    // refresh pls"): the line sits in the red note, whose schedule sentence says how often the reviews refresh.
+    expect(screen.getByTestId("reviews-last-synced").textContent).toBe("Last refreshed Nov 16, 6:23 AM CT.");
   });
 
   it("the leaderboard says it too", () => {

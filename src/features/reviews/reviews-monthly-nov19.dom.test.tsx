@@ -70,7 +70,9 @@ describe("per month, L3, L6 and YTD", () => {
     render(<MonthlyTable monthly={monthlyProgress(sample(), TODAY)} store={null} today={TODAY} />);
     const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
     const headers = within(table).getAllByRole("columnheader").map((th) => th.textContent);
-    expect(headers[1]).toBe("Jan 2026");
+    // Changed on purpose (port from the sibling app, 18 Dec 2026: "can we do recent months first"): newest month first.
+    expect(headers[1]).toBe("Nov 2026to date");
+    expect(headers[11]).toBe("Jan");
     expect(headers.slice(-3)).toEqual(["L3Aug – Oct 2026", "L6May – Oct 2026", "YTDJan – Nov 2026, to date"]);
 
     const maple = within(table).getByRole("row", { name: /Maple Row/ });

@@ -210,6 +210,8 @@ export interface GoogleReviewsMonthsOnFile {
   today: string;
   months: Readonly<Record<string, Readonly<Record<string, number>>>>;
   removed?: readonly import("@/lib/google-reviews/closed-month-changes").RemovedReview[];
+  /** Per store code, the "By week" view's 13 weekly counts, oldest first (18 Dec 2026). Absent: the weeks were not read. */
+  weeks?: Readonly<Record<string, readonly number[]>>;
 }
 
 export interface ReplayCase {

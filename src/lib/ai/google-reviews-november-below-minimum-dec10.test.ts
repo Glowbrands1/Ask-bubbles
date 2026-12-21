@@ -180,7 +180,9 @@ describe(`the chat block: "${QUESTION}"`, () => {
     const block = await loadGoogleReviewsChatBlock({ question: QUESTION, role: "owner", scope: null, now: NOW });
     // Read once, for the months shown up to the open month.
     expect(readRemoved).toHaveBeenCalledTimes(1);
-    expect(readRemoved.mock.calls[0]).toEqual([progressMonths(TODAY)[0], "2026-12"]);
+    // Changed on purpose (18 Dec 2026): the read runs through the end of the current month, whose "N removed by Google"
+    // the page and the chat now give too; the open month still never carries removedAfterClose.
+    expect(readRemoved.mock.calls[0]).toEqual([progressMonths(TODAY)[0], "2027-01"]);
     expect(block?.text).toMatch(/Omaha Dodge, NE \(store 264\): [^\n]*\bNov 6\b/);
     expect(block?.text).toContain("Removed by Google after the month ended");
     expect(block?.text).toContain("- Omaha Dodge, NE (store 264): Nov: 6 removed by Google after Nov 30.");

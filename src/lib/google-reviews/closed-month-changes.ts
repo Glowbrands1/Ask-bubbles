@@ -1,3 +1,4 @@
+import { monthClosesAt } from "./close-buffer";
 import { centralToday, reviewEligibility, type GoalRow } from "./goals";
 
 /**
@@ -72,6 +73,12 @@ export function removedAfterCloseByStore(
   months: readonly string[],
   currentMonth: string,
   beforeCounting: ReadonlyMap<string, readonly boolean[]> = new Map(),
+  /**
+   * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (`close-buffer.ts`): the buffer's days. A removal then counts only at or
+   * after the month's closing instant (00:00 Central on the 1st plus the days); one inside the buffer simply lowered
+   * the figure before it was final. Absent: after the month ended, as before.
+   */
+  closeBufferDays?: number,
 ): Map<string, number[]> {
   const index = new Map(months.map((month, position) => [month, position]));
   const ruleOf = new Map(rules.map((rule) => [rule.storeCode, rule]));
@@ -82,7 +89,11 @@ export function removedAfterCloseByStore(
     const position = month === null ? undefined : index.get(month);
     if (!perMonth || month === null || position === undefined || month >= currentMonth) continue;
     if (beforeCounting.get(review.storeCode)?.[position]) continue;
-    if (centralMonthOf(review.removedAt) > month) perMonth[position] += 1;
+    const afterClose =
+      closeBufferDays === undefined
+        ? centralMonthOf(review.removedAt) > month
+        : Date.parse(review.removedAt) >= Date.parse(monthClosesAt(month, closeBufferDays));
+    if (afterClose) perMonth[position] += 1;
   }
   return out;
 }
@@ -93,8 +104,48 @@ export function removedAfterCloseForMonth(
   rules: readonly CountingRule[],
   month: string,
   currentMonth: string,
+  /** GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: the buffer's days (see `removedAfterCloseByStore`). */
+  closeBufferDays?: number,
 ): Record<string, number> {
-  const byStore = removedAfterCloseByStore(removed, rules, [month], currentMonth);
+  const byStore = removedAfterCloseByStore(removed, rules, [month], currentMonth, new Map(), closeBufferDays);
+  return Object.fromEntries([...byStore].map(([code, counts]) => [code, counts[0]!]));
+}
+
+/**
+ * "N REMOVED BY GOOGLE", ANY PERIOD (port from the sibling app, 18 Dec 2026: "just need note saying this X removed by
+ * google in leaderboard"). Per store code, per month of `months` (`yyyy-mm`, oldest first): the reviews counted in that
+ * month by the month figure's rule that Google has since removed, WHENEVER it removed them, the current, open month
+ * included (unlike `removedAfterCloseByStore`, which keeps only removals after a closed month ended). The month figure
+ * already leaves them out. A month a store's `beforeCounting` marks stays 0: its figure is reviews Google dates to it, not
+ * the goal count. De-duplicated on the review id.
+ */
+export function removedByGoogleByStore(
+  removed: readonly RemovedReview[],
+  rules: readonly CountingRule[],
+  months: readonly string[],
+  beforeCounting: ReadonlyMap<string, readonly boolean[]> = new Map(),
+): Map<string, number[]> {
+  const index = new Map(months.map((month, position) => [month, position]));
+  const ruleOf = new Map(rules.map((rule) => [rule.storeCode, rule]));
+  const out = new Map(rules.map((rule) => [rule.storeCode, months.map(() => 0)]));
+  for (const review of new Map(removed.map((entry) => [entry.id, entry])).values()) {
+    const perMonth = out.get(review.storeCode);
+    const month = countedMonthOf(review, ruleOf.get(review.storeCode));
+    const position = month === null ? undefined : index.get(month);
+    if (!perMonth || position === undefined) continue;
+    if (beforeCounting.get(review.storeCode)?.[position]) continue;
+    perMonth[position] += 1;
+  }
+  return out;
+}
+
+/** One month (the leaderboard's, open or closed): per store code, the reviews counted in it that Google has since removed. */
+export function removedByGoogleForMonth(
+  removed: readonly RemovedReview[],
+  rules: readonly CountingRule[],
+  month: string,
+): Record<string, number> {
+  const byStore = removedByGoogleByStore(removed, rules, [month]);
   return Object.fromEntries([...byStore].map(([code, counts]) => [code, counts[0]!]));
 }
 

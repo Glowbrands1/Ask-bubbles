@@ -8,8 +8,10 @@ import {
   type GoalContext,
   type GoalRow,
 } from "@/lib/google-reviews/goals";
+import { closingNote } from "@/lib/google-reviews/close-buffer";
 import { monthEndLabel } from "@/lib/google-reviews/closed-month-changes";
 import type { MonthlyProgress } from "@/lib/google-reviews/monthly-progress";
+import { REVIEWS_SYNC_SCHEDULE } from "@/lib/google-reviews/sync-schedule";
 
 /**
  * Google review figures for a chat turn, from the Google Reviews page's own
@@ -52,7 +54,8 @@ const GOOGLE_REVIEW_PATTERNS: readonly RegExp[] = [
 
 /**
  * A question for the longer periods the Google Reviews page now offers: L3 (last 3 full months), L6 (last 6 full
- * months), YTD (Jan 1 through today) and month by month. Only these turns pay for the month-by-month read.
+ * months), YTD (Jan 1 through today) and month by month, and (port from the sibling app, 18 Dec 2026) the table's
+ * "By week" view: by week, each week, weekly totals, the last N weeks. Only these turns pay for the month-by-month read.
  */
 /*
  * Ported from the sibling app (QA's code audit, 20 Nov 2026): "how many reviews did we get last month?", "in October"
@@ -61,12 +64,24 @@ const GOOGLE_REVIEW_PATTERNS: readonly RegExp[] = [
  */
 const MONTH_NAME = "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)";
 const MONTHS_PERIOD = new RegExp(
-  String.raw`\b(?:l3|l6|ytd|year[- ]to[- ]date|this year|per month|by month|month by month|(?:last|past|previous)\s+(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:full\s+)?(?:months?|mos?)|(?:\d{1,2}|three|six)[- ]months?|(?:last|previous|past)\s+month|${MONTH_NAME})\b`,
+  String.raw`\b(?:l3|l6|ytd|year[- ]to[- ]date|this year|per month|by month|month by month|by week|per week|each week|every week|week by week|weekly totals?|(?:last|past|previous)\s+(?:\d{1,2}|two|three|four|five|six|eight|ten|twelve|thirteen)\s+weeks|(?:last|past|previous)\s+(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:full\s+)?(?:months?|mos?)|(?:\d{1,2}|three|six)[- ]months?|(?:last|previous|past)\s+month|${MONTH_NAME})\b`,
   "i",
 );
 
 export function asksForMonthlyPeriods(question: string): boolean {
   return MONTHS_PERIOD.test(question);
+}
+
+/** "is it final yet", "are the numbers closed", "month end close": a question about whether a month's figure is final. */
+const MONTH_FINAL = /\b(?:final(?:i[sz]ed)?|closing|closed|month[- ]end|end of (?:the )?month)\b/i;
+
+/**
+ * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (port from the sibling app): the month figures are read for a turn that asks
+ * for monthly periods, or asks whether a month is final, so the closing status reaches the model. Off, exactly
+ * `asksForMonthlyPeriods`.
+ */
+export function asksForMonthlyFigures(question: string, closeBuffer: boolean): boolean {
+  return asksForMonthlyPeriods(question) || (closeBuffer && MONTH_FINAL.test(question));
 }
 
 /** A review of a person or a document, not a Google review. */
@@ -121,6 +136,8 @@ const RULES = [
   "- On track means Goal met or On pace above. Behind pace means not on track yet. Partial month means counting started this month, so there is no pace verdict.",
   "- Never state a Google review figure that is not written here, never estimate one, and never send the manager to another tracker for a figure written here.",
   `- The manager can see the same figures on ${PAGE}.`,
+  /* The page's red note (port from the sibling app, 18 Dec 2026: "when does it sync"): the same words. */
+  `- When the figures update (asked "when does it sync", "how often do reviews update"): ${REVIEWS_SYNC_SCHEDULE.replace(" shows up here ", ` shows up on ${PAGE} `)}`,
 ].join("\n");
 
 export function reviewsNotPermittedBlock(): string {
@@ -163,6 +180,16 @@ export function freshnessLines(lastSyncAt: string | null, now: Date): string[] {
 }
 
 /**
+ * Older reviews, per store (port from the sibling app, 18 Dec 2026: "all chat ai in the app"): the reviews held from
+ * before the store started counting, as the page's "All imported reviews" holds them.
+ */
+function olderWords(row: Pick<GoalRow, "historical">): string {
+  return row.historical > 0
+    ? ` ${row.historical} older reviews held (from before it started counting toward the goal: kept and searchable in the Google Reviews view and part of All imported reviews, never in a weekly total or the goal).`
+    : "";
+}
+
+/**
  * The block. `rows` are the page's rows, already narrowed to any store the
  * question names; `ownStoreCodes` are the caller's stores, marked.
  */
@@ -189,14 +216,14 @@ export function formatGoogleReviewsBlock(input: {
     const name = `${row.displayName} (store ${googleStoreNumber(row.storeCode)}${own})`;
     const status = goalStatus(row, context);
     if (status === "not_counting") {
-      lines.push(`- ${name}: not counting yet. No baseline is set, so the page shows no month-to-date figure for it.`);
+      lines.push(`- ${name}: not counting yet. No baseline is set, so the page shows no month-to-date figure for it.${olderWords(row)}`);
       continue;
     }
     const progress = goalProgress(row.qualifyingMonthToDate, row.monthlyTarget);
     const still = progress.remaining > 0 ? `${progress.remaining} still needed` : "goal reached";
     const pace = paceTargetFor(row.monthlyTarget, context.daysElapsed, context.daysInMonth);
     lines.push(
-      `- ${name}: ${row.qualifyingMonthToDate} qualifying reviews month to date of the ${row.monthlyTarget} goal, ${still}. Status: ${GOAL_STATUS_LABEL[status]} (on pace today means at least ${pace}). ${row.qualifyingThisWeek} this week.`,
+      `- ${name}: ${row.qualifyingMonthToDate} qualifying reviews month to date of the ${row.monthlyTarget} goal, ${still}. Status: ${GOAL_STATUS_LABEL[status]} (on pace today means at least ${pace}). ${row.qualifyingThisWeek} this week.${olderWords(row)}`,
     );
   }
 
@@ -384,10 +411,18 @@ function monthsSpan(months: readonly string[]): string {
   return `${from} – ${PROGRESS_MONTH_YEAR.format(progressMonthDate(last))}`;
 }
 
+/** The "By week" lines' heading in the months section (18 Dec 2026). */
+export const WEEKS_HEADING = "By week";
+
+const WEEK_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+/** "Dec 14": a week, by its Monday. */
+const weekLabel = (week: string) => WEEK_LABEL.format(new Date(`${week}T00:00:00Z`));
+
 const MONTHS_RULES = [
   "- A question about the last 3 months (L3), the last 6 months (L6), year to date (YTD) or a month is answered from this section, for the stores asked about, naming the months each total covers.",
   "- L3 and L6 are FULL months: the current, partial month is not in them. YTD is January 1 through today, the current month included.",
   "- These are qualifying reviews (3, 4 or 5 stars). Say so, and never present them as every review. Where a month is marked as before counting began, the figure is the qualifying reviews Google dates to that month.",
+  "- A question about each week or weekly totals is answered from the By week lines, naming each week by its Monday (weeks run Monday to Sunday).",
   "- Never state a month or total that is not written here, never estimate one, and never say there are no figures when they are written here.",
 ].join("\n");
 
@@ -421,6 +456,50 @@ export function removedAfterCloseFor(
   );
 }
 
+/** GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED (port from the sibling app): what to say with a closing month's figure. */
+export const CLOSING_RULE =
+  "- A month written here as CLOSING is not final: its figure can still change until the closing sync has run. Asked whether it is final, say it is not yet, and when it becomes final, as written; never call it final or settled.";
+
+/** "<name> (store <number>)": how read_reviews keys a store. */
+const storeKey = (row: Pick<MonthlyProgress["rows"][number], "displayName" | "storeCode">) =>
+  `${row.displayName} (store ${googleStoreNumber(row.storeCode)})`;
+
+/**
+ * The page's "By week" view for read_reviews (port from the sibling app, 18 Dec 2026): per store shown, each week by its
+ * Monday (`yyyy-mm-dd`, Central), oldest first, the last this week so far. Undefined when the weeks were not read.
+ */
+export function byWeekFor(
+  progress: MonthlyProgress,
+  rows: readonly Pick<GoalRow, "storeCode">[],
+): Record<string, Record<string, number>> | undefined {
+  const weekStarts = progress.weekStarts ?? [];
+  if (weekStarts.length === 0) return undefined;
+  const shown = progress.rows.filter((row) => rows.some((entry) => entry.storeCode === row.storeCode));
+  return Object.fromEntries(shown.map((row) => [storeKey(row), Object.fromEntries(weekStarts.map((week, i) => [week, row.weeks?.[i] ?? 0]))]));
+}
+
+/**
+ * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: the leaderboard's "N removed by Google" for read_reviews (18 Dec
+ * 2026): per store shown, each month (`yyyy-mm`, the current one included) with the reviews counted in it that Google
+ * has since removed; a month with none is left out. Undefined when the progress carries none (the flag off).
+ */
+export function removedByGoogleFor(
+  progress: MonthlyProgress,
+  rows: readonly Pick<GoalRow, "storeCode">[],
+): Record<string, Record<string, number>> | undefined {
+  const shown = progress.rows.filter((row) => rows.some((entry) => entry.storeCode === row.storeCode));
+  if (!shown.some((row) => row.removedByGoogle !== undefined)) return undefined;
+  return Object.fromEntries(
+    shown.map((row) => [
+      storeKey(row),
+      Object.fromEntries(progress.months.flatMap((month, i) => ((row.removedByGoogle?.[i] ?? 0) > 0 ? [[month, row.removedByGoogle![i]!]] : []))),
+    ]),
+  );
+}
+
+/** The heading of the "N removed by Google" lines in the months section (18 Dec 2026). */
+export const REMOVED_BY_GOOGLE_HEADING = "Removed by Google since (the leaderboard's \"N removed by Google\")";
+
 export function formatReviewMonthsSection(input: {
   readonly progress: MonthlyProgress;
   /** The page's rows, already narrowed to any store the question names. */
@@ -436,6 +515,9 @@ export function formatReviewMonthsSection(input: {
     `Months run on the Google Reviews page's month-by-month table, Central time. L3 = last 3 full months (${monthsSpan(progress.l3Months)}). L6 = last 6 full months (${monthsSpan(progress.l6Months)}). YTD = ${monthsSpan(progress.ytdMonths)} through today, the current month (${monthName(progress.currentMonth)}) included so far.`,
     `Months shown, oldest first: ${progress.months.map(monthName).join(", ")}.`,
   ];
+  /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (absent with it off, and once the month is final). */
+  const closing = progress.closing;
+  if (closing) lines.push(closingNote(closing, monthName(closing.month)));
   if (rows.length === 0) {
     lines.push("", "No month-by-month figures are held for these stores.", "", MONTHS_RULES);
     return lines.join("\n");
@@ -453,12 +535,41 @@ export function formatReviewMonthsSection(input: {
   for (const row of rows) {
     const own = input.ownStoreCodes.has(row.storeCode) ? ", this manager's store" : "";
     const months = progress.months
-      .map((month, i) => `${monthName(month)} ${row.months[i]}${row.beforeCounting[i] ? "*" : ""}`)
+      .map((month, i) => `${monthName(month)} ${row.months[i]}${row.beforeCounting[i] ? "*" : ""}${month === closing?.month ? " (closing, not final)" : ""}`)
       .join(", ");
     lines.push(`- ${row.displayName} (store ${googleStoreNumber(row.storeCode)}${own}): L3 ${row.l3}, L6 ${row.l6}, YTD ${row.ytd}. By month: ${months}.`);
   }
   if (rows.some((row) => row.beforeCounting.some(Boolean))) {
     lines.push("* Before this store counted the whole month: reviews Google dates to that month.");
+  }
+  /* The table's "By week" view (port from the sibling app, 18 Dec 2026): the last weeks, Monday to Sunday, the last this week so far. */
+  const weekStarts = progress.weekStarts ?? [];
+  if (weekStarts.length > 0) {
+    lines.push(
+      "",
+      `${WEEKS_HEADING} (the page's "By week" view: weeks Monday to Sunday, Central, counted like the goal table; oldest first; each named by its Monday; the last, week of ${weekLabel(weekStarts[weekStarts.length - 1]!)}, is this week so far):`,
+    );
+    for (const row of rows) {
+      const weeks = row.weeks ?? [];
+      const total = weeks.reduce((sum, count) => sum + count, 0);
+      lines.push(
+        `- ${row.displayName} (store ${googleStoreNumber(row.storeCode)}): ${weekStarts.map((week, i) => `${weekLabel(week)} ${weeks[i] ?? 0}`).join(", ")}. ${weekStarts.length}-week total ${total}.`,
+      );
+    }
+  }
+  /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (18 Dec 2026): what Google removed from each month, whenever. */
+  if (rows.some((row) => row.removedByGoogle !== undefined)) {
+    lines.push(
+      "",
+      `${REMOVED_BY_GOOGLE_HEADING}: reviews counted in that month that Google has since taken down, whenever it did, the current month included. The figures above already leave them out. A month not listed for a store had none.`,
+    );
+    for (const row of rows) {
+      const removed = progress.months
+        .map((month, i) => ({ month, count: row.removedByGoogle?.[i] ?? 0 }))
+        .filter(({ count }) => count > 0)
+        .map(({ month, count }) => `${monthName(month)}: ${count} removed by Google`);
+      lines.push(`- ${row.displayName} (store ${googleStoreNumber(row.storeCode)}): ${removed.length > 0 ? removed.join("; ") : "none"}.`);
+    }
   }
   /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): absent with it off, and the section is as before. */
   if (rows.some((row) => row.removedAfterClose !== undefined)) {
@@ -473,7 +584,7 @@ export function formatReviewMonthsSection(input: {
         .map(({ month, count }) => `${monthName(month)}: ${count} removed by Google after ${monthEndLabel(month)}`);
       lines.push(`- ${row.displayName} (store ${googleStoreNumber(row.storeCode)}): ${removed.length > 0 ? removed.join("; ") : "none"}.`);
     }
-    return [...lines, "", MONTHS_RULES, REMOVED_AFTER_CLOSE_RULE].join("\n");
+    return [...lines, "", MONTHS_RULES, REMOVED_AFTER_CLOSE_RULE, ...(closing ? [CLOSING_RULE] : [])].join("\n");
   }
-  return [...lines, "", MONTHS_RULES].join("\n");
+  return [...lines, "", MONTHS_RULES, ...(closing ? [CLOSING_RULE] : [])].join("\n");
 }

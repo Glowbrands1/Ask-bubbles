@@ -56,10 +56,21 @@ export function windowGoalData(
   goals: { context: GoalContext; rows: GoalRow[] },
   monthly: MonthlyProgress,
   window: LeaderboardWindow,
-): { context: GoalContext; rows: GoalRow[]; months: string[] } {
+): { context: GoalContext; rows: GoalRow[]; months: string[]; removedByGoogle?: Record<string, number> } {
   const months = windowMonths(monthly, window);
   const byCode = new Map(monthly.rows.map((row) => [row.storeCode, row]));
+  /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (18 Dec 2026): the window's "N removed by Google", the months added up. */
+  const positions = months.map((month) => monthly.months.indexOf(month)).filter((position) => position >= 0);
+  const removedByGoogle = monthly.rows.some((row) => row.removedByGoogle)
+    ? Object.fromEntries(
+        goals.rows.map((row) => [
+          row.storeCode,
+          positions.reduce((sum, position) => sum + (byCode.get(row.storeCode)?.removedByGoogle?.[position] ?? 0), 0),
+        ]),
+      )
+    : undefined;
   return {
+    ...(removedByGoogle ? { removedByGoogle } : {}),
     months,
     context: {
       ...goals.context,
