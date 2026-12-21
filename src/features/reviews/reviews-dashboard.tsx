@@ -58,6 +58,7 @@ import {
   WindowTag,
 } from "./reviews-parts";
 import { MonthlyTable } from "./reviews-monthly";
+import { REVIEWS_SYNC_SCHEDULE } from "@/lib/google-reviews/sync-schedule";
 import { centralToday } from "@/lib/google-reviews/goals";
 import { leaderboardWindowLabel } from "@/lib/google-reviews/leaderboard-window";
 import { ReviewsTabNav } from "./reviews-tab-nav";
@@ -145,17 +146,22 @@ export function ReviewsDashboard({
 const SECTION_NOTE = "-mt-2 text-[11.5px] text-muted-foreground";
 
 /**
- * When the reviews were last saved from Google, in Central time, and how often
- * they refresh. Nothing when no sync has finished, so a page with no data does
- * not claim a time.
+ * THE RED NOTE: WHEN THE NUMBERS UPDATE (port from the sibling app, 18 Dec 2026: "when does it sync" / "can we put a
+ * red note on top for that"). This app's schedule (`REVIEWS_SYNC_SCHEDULE`, the hourly cron) and, when one has
+ * finished, when the reviews were last saved from Google, in Central time. No sync finished: the schedule alone, so a
+ * page with no data never claims a time. The chat is given the same schedule (`google-reviews-chat.ts`).
  */
 function SyncedNote({ stores }: { stores: readonly StoreSummary[] | null | undefined }) {
   const synced = lastSyncedStamp(stores);
-  if (!synced) return null;
   return (
-    <p className={SECTION_NOTE} data-testid="reviews-last-synced">
-      Reviews last synced from Google {synced} · refreshes every hour.
-    </p>
+    <Notice tone="critical" icon={<Info />} title="Updated hourly from Google" className="mb-1">
+      <span data-testid="reviews-sync-schedule">{REVIEWS_SYNC_SCHEDULE}</span>
+      {synced ? (
+        <span className="mt-1 block font-bold" data-testid="reviews-last-synced">
+          Reviews last synced from Google {synced}.
+        </span>
+      ) : null}
+    </Notice>
   );
 }
 
@@ -178,6 +184,7 @@ function OverviewView({
   const pm = partialMonthText(g);
   return (
     <>
+      {data ? <SyncedNote stores={data.stores} /> : null}
       <SectionRule label="Monthly review goal" className="mt-1" />
       <p className={SECTION_NOTE}>
         Every store&rsquo;s monthly target and progress toward it. This week is
@@ -186,7 +193,6 @@ function OverviewView({
         (Central); monthly figures cover the month to date. Counts use
         Google&rsquo;s original review dates.
       </p>
-      <SyncedNote stores={data?.stores} />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <GoalTile
@@ -341,10 +347,12 @@ function OverviewView({
           )}
           <Footnote>
             Qualifying (3–5★) reviews each month, counted the same way as the goal
-            table. Underlined months are before the store started counting toward its
-            goal: they show the 3–5★ reviews posted that month. L3 and L6 are the last
-            3 and 6 full months; the current month is not in them. Months at or over
-            target are bold. Select a total to see the reviews from those dates.
+            table, coloured against each store&rsquo;s own monthly target. Underlined
+            months are before the store started counting toward its goal: they show the
+            3–5★ reviews posted that month. L3 and L6 are the last 3 and 6 full months;
+            the current month is not in them. Select a total to see the reviews from
+            those dates. &ldquo;Show totals&rdquo; switches to the last weeks, Monday to
+            Sunday.
           </Footnote>
         </Panel>
       ) : null}
@@ -452,13 +460,13 @@ function LeaderboardView({
       : 0;
   return (
     <>
+      {data ? <SyncedNote stores={data.stores} /> : null}
       <SectionRule label="Store leaderboard" className="mt-1" />
       <p className={SECTION_NOTE}>
         {period
           ? `Ranked by qualifying reviews over ${leaderboardWindowLabel(period)}, against each store's monthly goal for each month it covers; stores on the same count share a rank.`
           : "Ranked by qualifying reviews this month against each store’s goal; stores on the same count share a rank."}
       </p>
-      <SyncedNote stores={data?.stores} />
 
       <Panel>
         <div className="px-5 py-4">
@@ -569,7 +577,7 @@ function LeaderboardView({
               context={g.context}
               metric={data?.rank ?? "month"}
               filter={data?.goalFilter}
-              {...(data?.goals?.removedAfterClose ? { removedAfterClose: data.goals.removedAfterClose } : {})}
+              {...(data?.goals?.removedByGoogle ? { removedByGoogle: data.goals.removedByGoogle } : {})}
             />
           ) : null}
         </DataArea>
@@ -587,9 +595,9 @@ function LeaderboardView({
           {closed && !period && data?.goals?.closing
             ? ` ${closingLabel(data.goals.closing)}: this month is not final yet, so these figures can still change until the closing sync has run.`
             : ""}
-          {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): absent with it off. */}
-          {closed && !period && Object.values(data?.goals?.removedAfterClose ?? {}).some((count) => count > 0)
-            ? " “Removed by Google after” counts reviews counted in that month that Google removed after the month ended; the figure is after those removals."
+          {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (18 Dec 2026): absent with it off. */}
+          {Object.values(data?.goals?.removedByGoogle ?? {}).some((count) => count > 0)
+            ? " “Removed by Google” counts reviews counted in this period that Google has since taken down; the figure already leaves them out."
             : ""}
           {pm ? ` ${pm}` : ""}
         </Footnote>

@@ -37,7 +37,6 @@ import type {
   StoreSummary,
 } from "@/lib/google-reviews/views";
 import { quickRanges } from "@/lib/google-reviews/quick-ranges";
-import { monthEndLabel } from "@/lib/google-reviews/closed-month-changes";
 import { LEADERBOARD_WINDOWS } from "@/lib/google-reviews/leaderboard-window";
 import { cn } from "@/lib/utils/cn";
 
@@ -1205,17 +1204,19 @@ export function Leaderboard({
   context,
   metric,
   filter,
-  removedAfterClose,
+  removedByGoogle,
 }: {
   rows: GoalRow[];
   context: GoalContextOf;
   metric: "month" | "week";
   filter?: ReviewsData["goalFilter"];
   /**
-   * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026; absent with it off): one closed month's reviews per
-   * store code that Google removed after the month ended (`lib/google-reviews/closed-month-changes.ts`).
+   * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (absent with it off): per store code, the reviews counted in the
+   * period shown (this month, a closed month, L3 / L6 / YTD) that Google has since removed
+   * (`lib/google-reviews/closed-month-changes.ts`). Port from the sibling app, 18 Dec 2026: "just need note saying this
+   * X removed by google in leaderboard". It replaces the closed month's "removed by Google after <month end>" (10 Dec).
    */
-  removedAfterClose?: Record<string, number>;
+  removedByGoogle?: Record<string, number>;
 }) {
   // Rank over every store in view, THEN filter, so searching never changes anyone's rank.
   const closed = context.closed === true;
@@ -1253,11 +1254,8 @@ export function Leaderboard({
         // A store that was not counting yet in a closed month has no standing to rank or tie;
         // neither does any store while the whole week is still at zero.
         const unranked = status === "before_counting" || idleWeek;
-        /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: a closed month's removals, under its figure. */
-        const removed =
-          counting && closed && !context.window && removedAfterClose?.[row.storeCode]
-            ? `· ${removedAfterClose[row.storeCode]} removed by Google after ${monthEndLabel(context.monthStart.slice(0, 7))}`
-            : null;
+        /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: the period's removals, under its figure, any period. */
+        const removed = counting && removedByGoogle?.[row.storeCode] ? `${removedByGoogle[row.storeCode]} removed by Google` : null;
         return (
           <li
             key={row.storeCode}
@@ -1304,7 +1302,7 @@ export function Leaderboard({
                     ? `${row.qualifyingMonthToDate} / ${row.monthlyTarget}`
                     : "—"}
                 </b>
-                {removed ? <span className="block text-[10.5px]">{removed}</span> : null}
+                {removed ? <span className="block text-[10.5px] font-bold text-status-failed">{removed}</span> : null}
               </span>
             </span>
             <span className="hidden text-right tabular-nums lg:block">
@@ -1315,7 +1313,12 @@ export function Leaderboard({
                 {counting ? row.qualifyingMonthToDate : "—"}
               </span>
               {removed ? (
-                <span className="block text-[10.5px] text-muted-foreground">{removed}</span>
+                <span
+                  title="Reviews counted in this period that Google has since taken down. The figure already leaves them out."
+                  className="block text-[10.5px] font-bold text-status-failed"
+                >
+                  {removed}
+                </span>
               ) : null}
             </span>
             <span className="hidden text-right text-muted-foreground tabular-nums lg:block">

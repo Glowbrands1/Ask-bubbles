@@ -101,6 +101,12 @@ export function previousMonth(month: string): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 }
 
+/** The month after `month` (`yyyy-mm`). */
+export function nextMonth(month: string): string {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
 /** The context for a month that has ENDED: every day elapsed, flagged closed, with its exclusive end instant. */
 export function closedMonthContext(month: string): GoalContext {
   const first = `${month}-01`;

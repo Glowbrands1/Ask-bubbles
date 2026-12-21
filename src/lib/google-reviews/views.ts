@@ -8,7 +8,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { classifyDatabaseError } from "./database-error";
 import type { ClosedMonthChanges, RemovedReview } from "./closed-month-changes";
 import type { CloseBuffer, ClosingMonth } from "./close-buffer";
-import { monthlyProgress, progressMonths, type MonthlyProgress } from "./monthly-progress";
+import { monthlyProgress, progressMonths, recentWeekStarts, weekWindow, WEEKS_SHOWN, type MonthlyProgress } from "./monthly-progress";
 import { centralMidnight, centralToday, closedMonthContext, goalContext, monthOf, type GoalContext, type GoalRow } from "./goals";
 import type { GoogleFailureCode } from "./types";
 
@@ -366,6 +366,12 @@ export interface GoalData {
   removedAfterClose?: Record<string, number>;
   /** One closed month only, and only with GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED while it is closing (`close-buffer.ts`). */
   closing?: ClosingMonth;
+  /**
+   * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (absent with it off): per store code, the reviews counted in the
+   * period shown (a month, open or closed, or L3 / L6 / YTD) that Google has since removed. The leaderboard's "N removed
+   * by Google" (port from the sibling app, 18 Dec 2026).
+   */
+  removedByGoogle?: Record<string, number>;
 }
 
 /** Maps the v2 counts function's rows to goal rows, in the allowlist's order. */
@@ -422,6 +428,30 @@ export async function readGoalData(now: Date = new Date(), client: SupabaseClien
 }
 
 /**
+ * The "By week" view's weeks (port from the sibling app, 18 Dec 2026): the last `WEEKS_SHOWN` Monday–Sunday weeks,
+ * Central, oldest first, each read with the goal table's own function over that week alone, so a week's
+ * `qualifyingThisWeek` is the goal count for it (the current week is the goal table's "This week").
+ */
+export async function readWeekGoalRows(
+  now: Date = new Date(),
+  client: SupabaseClient = getSupabaseAdmin(),
+): Promise<{ week: string; rows: GoalRow[] }[]> {
+  return Promise.all(
+    recentWeekStarts(WEEKS_SHOWN, centralToday(now)).map(async (week) => {
+      const { start, last } = weekWindow(week, now);
+      const { data, error } = await client.rpc("google_review_goal_counts_v2", {
+        p_prev_week_start: start,
+        p_week_start: start,
+        p_month_start: start,
+        p_now: last,
+      });
+      check(error);
+      return { week, rows: goalRowsFrom(data) };
+    }),
+  );
+}
+
+/**
  * Every month the month-by-month table shows, each read with the goal table's
  * own function (`readGoalDataForMonth`), so a month here is the figure the
  * leaderboard shows for that month. See `monthly-progress.ts`.
@@ -436,7 +466,7 @@ export async function readMonthlyProgress(
 ): Promise<MonthlyProgress> {
   const today = centralToday(now);
   const months = progressMonths(today);
-  const [perMonth, postedByStore] = await Promise.all([
+  const [perMonth, postedByStore, perWeek] = await Promise.all([
     Promise.all(months.map(async (month) => ({ month, rows: (await readGoalDataForMonth(month, now, client)).rows }))),
     // Reviews POSTED each month, for the months before a store started counting.
     Promise.all(
@@ -445,8 +475,10 @@ export async function readMonthlyProgress(
         return [store.code, new Map(trend.map((p) => [p.start.slice(0, 7), p.qualifyingCount]))] as const;
       }),
     ),
+    // The "By week" view (18 Dec 2026). Its own failure is its own: the months still show, without the picklist.
+    readWeekGoalRows(now, client).catch(() => undefined),
   ]);
-  return monthlyProgress(perMonth, today, new Map(postedByStore), closedMonthChanges, closeBuffer);
+  return monthlyProgress(perMonth, today, new Map(postedByStore), closedMonthChanges, closeBuffer, perWeek);
 }
 
 /**

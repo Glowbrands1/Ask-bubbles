@@ -11,6 +11,7 @@ import {
 import { closingNote } from "@/lib/google-reviews/close-buffer";
 import { monthEndLabel } from "@/lib/google-reviews/closed-month-changes";
 import type { MonthlyProgress } from "@/lib/google-reviews/monthly-progress";
+import { REVIEWS_SYNC_SCHEDULE } from "@/lib/google-reviews/sync-schedule";
 
 /**
  * Google review figures for a chat turn, from the Google Reviews page's own
@@ -53,7 +54,8 @@ const GOOGLE_REVIEW_PATTERNS: readonly RegExp[] = [
 
 /**
  * A question for the longer periods the Google Reviews page now offers: L3 (last 3 full months), L6 (last 6 full
- * months), YTD (Jan 1 through today) and month by month. Only these turns pay for the month-by-month read.
+ * months), YTD (Jan 1 through today) and month by month, and (port from the sibling app, 18 Dec 2026) the table's
+ * "By week" view: by week, each week, weekly totals, the last N weeks. Only these turns pay for the month-by-month read.
  */
 /*
  * Ported from the sibling app (QA's code audit, 20 Nov 2026): "how many reviews did we get last month?", "in October"
@@ -62,7 +64,7 @@ const GOOGLE_REVIEW_PATTERNS: readonly RegExp[] = [
  */
 const MONTH_NAME = "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)";
 const MONTHS_PERIOD = new RegExp(
-  String.raw`\b(?:l3|l6|ytd|year[- ]to[- ]date|this year|per month|by month|month by month|(?:last|past|previous)\s+(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:full\s+)?(?:months?|mos?)|(?:\d{1,2}|three|six)[- ]months?|(?:last|previous|past)\s+month|${MONTH_NAME})\b`,
+  String.raw`\b(?:l3|l6|ytd|year[- ]to[- ]date|this year|per month|by month|month by month|by week|per week|each week|every week|week by week|weekly totals?|(?:last|past|previous)\s+(?:\d{1,2}|two|three|four|five|six|eight|ten|twelve|thirteen)\s+weeks|(?:last|past|previous)\s+(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:full\s+)?(?:months?|mos?)|(?:\d{1,2}|three|six)[- ]months?|(?:last|previous|past)\s+month|${MONTH_NAME})\b`,
   "i",
 );
 
@@ -134,6 +136,8 @@ const RULES = [
   "- On track means Goal met or On pace above. Behind pace means not on track yet. Partial month means counting started this month, so there is no pace verdict.",
   "- Never state a Google review figure that is not written here, never estimate one, and never send the manager to another tracker for a figure written here.",
   `- The manager can see the same figures on ${PAGE}.`,
+  /* The page's red note (port from the sibling app, 18 Dec 2026: "when does it sync"): the same words. */
+  `- When the figures update (asked "when does it sync", "how often do reviews update"): ${REVIEWS_SYNC_SCHEDULE.replace(" show up here ", ` show up on ${PAGE} `)}`,
 ].join("\n");
 
 export function reviewsNotPermittedBlock(): string {
@@ -397,10 +401,18 @@ function monthsSpan(months: readonly string[]): string {
   return `${from} – ${PROGRESS_MONTH_YEAR.format(progressMonthDate(last))}`;
 }
 
+/** The "By week" lines' heading in the months section (18 Dec 2026). */
+export const WEEKS_HEADING = "By week";
+
+const WEEK_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+/** "Dec 14": a week, by its Monday. */
+const weekLabel = (week: string) => WEEK_LABEL.format(new Date(`${week}T00:00:00Z`));
+
 const MONTHS_RULES = [
   "- A question about the last 3 months (L3), the last 6 months (L6), year to date (YTD) or a month is answered from this section, for the stores asked about, naming the months each total covers.",
   "- L3 and L6 are FULL months: the current, partial month is not in them. YTD is January 1 through today, the current month included.",
   "- These are qualifying reviews (3, 4 or 5 stars). Say so, and never present them as every review. Where a month is marked as before counting began, the figure is the qualifying reviews Google dates to that month.",
+  "- A question about each week or weekly totals is answered from the By week lines, naming each week by its Monday (weeks run Monday to Sunday).",
   "- Never state a month or total that is not written here, never estimate one, and never say there are no figures when they are written here.",
 ].join("\n");
 
@@ -479,6 +491,21 @@ export function formatReviewMonthsSection(input: {
   }
   if (rows.some((row) => row.beforeCounting.some(Boolean))) {
     lines.push("* Before this store counted the whole month: reviews Google dates to that month.");
+  }
+  /* The table's "By week" view (port from the sibling app, 18 Dec 2026): the last weeks, Monday to Sunday, the last this week so far. */
+  const weekStarts = progress.weekStarts ?? [];
+  if (weekStarts.length > 0) {
+    lines.push(
+      "",
+      `${WEEKS_HEADING} (the page's "By week" view: weeks Monday to Sunday, Central, counted like the goal table; oldest first; each named by its Monday; the last, week of ${weekLabel(weekStarts[weekStarts.length - 1]!)}, is this week so far):`,
+    );
+    for (const row of rows) {
+      const weeks = row.weeks ?? [];
+      const total = weeks.reduce((sum, count) => sum + count, 0);
+      lines.push(
+        `- ${row.displayName} (store ${googleStoreNumber(row.storeCode)}): ${weekStarts.map((week, i) => `${weekLabel(week)} ${weeks[i] ?? 0}`).join(", ")}. ${weekStarts.length}-week total ${total}.`,
+      );
+    }
   }
   /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): absent with it off, and the section is as before. */
   if (rows.some((row) => row.removedAfterClose !== undefined)) {

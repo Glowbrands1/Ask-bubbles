@@ -1,6 +1,8 @@
-import { removedAfterCloseByStore, type ClosedMonthChanges } from "./closed-month-changes";
+import { shiftDays } from "@/lib/business-date";
+
+import { removedAfterCloseByStore, removedByGoogleByStore, type ClosedMonthChanges } from "./closed-month-changes";
 import type { CloseBuffer, ClosingMonth } from "./close-buffer";
-import { baselineDay, isCounting, previousMonth, type GoalRow } from "./goals";
+import { baselineDay, centralMidnight, centralToday, isCounting, nextMonth, previousMonth, weekStartOf, type GoalRow } from "./goals";
 
 /**
  * ============================================================================
@@ -32,6 +34,12 @@ import { baselineDay, isCounting, previousMonth, type GoalRow } from "./goals";
  * "Google Reviews over time" chart draws (`google_reviews_periods`). Those
  * months are flagged `beforeCounting` so the table can say so; from the first
  * full counted month on, the figure is the goal table's own.
+ *
+ * BY WEEK (port from the sibling app, 18 Dec 2026: "i need to see totals for the week then the month … maybe a
+ * picklist"). The table's "Show totals" picklist also offers the last `WEEKS_SHOWN` weeks, each that week's goal count
+ * (`qualifyingThisWeek` of `google_review_goal_counts_v2` read over the week, `readWeekGoalRows`). Weeks run Monday to
+ * Sunday, Central, as this app's goal table, weekly chart and chat already count them (the sibling app's are Sunday to
+ * Saturday; its mechanism is ported, not its week), so the current week here is the goal table's "This week".
  */
 
 export interface MonthlyStoreRow {
@@ -57,6 +65,17 @@ export interface MonthlyStoreRow {
    * current month and a month before the store counted carry 0.
    */
   removedAfterClose?: number[];
+  /**
+   * The "By week" view: qualifying reviews counted in each week of `MonthlyProgress.weekStarts` (absent when the weeks
+   * were not read).
+   */
+  weeks?: number[];
+  /**
+   * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (absent with it off): per month, the reviews counted in it that
+   * Google has since removed, whenever (the current month included). The table's "N removed" and the leaderboard's
+   * "N removed by Google" (port from the sibling app, 18 Dec 2026). Already left out of `months`.
+   */
+  removedByGoogle?: number[];
 }
 
 export interface MonthlyProgress {
@@ -71,7 +90,33 @@ export interface MonthlyProgress {
    * the current one is closing, "Closing — final on Dec 3" (`close-buffer.ts`).
    */
   closing?: ClosingMonth;
+  /** The Mondays of the last `WEEKS_SHOWN` weeks, oldest first, ending with the current, partial week (absent: not read). */
+  weekStarts?: string[];
   rows: MonthlyStoreRow[];
+}
+
+/** Weeks the "By week" view shows: about a quarter, the current week included. */
+export const WEEKS_SHOWN = 13;
+
+/** The Mondays (`yyyy-mm-dd`, Central) of the last `count` Monday–Sunday weeks, oldest first, ending with `today`'s. */
+export function recentWeekStarts(count: number, today: string): string[] {
+  const current = weekStartOf(today);
+  return Array.from({ length: count }, (_, i) => shiftDays(current, -7 * (count - 1 - i)));
+}
+
+/**
+ * The instants a week's goal count is read over: from its Monday's Central midnight (DST-aware) up to, not including,
+ * the next Monday's; the current week stops at `now`. The goal function counts `create_time <= p_now`, so `last` is
+ * the final millisecond read.
+ */
+export function weekWindow(week: string, now: Date): { start: string; last: string } {
+  const end = new Date(centralMidnight(shiftDays(week, 7))).getTime() - 1;
+  return { start: centralMidnight(week), last: new Date(Math.min(end, now.getTime())).toISOString() };
+}
+
+/** The Monday (`yyyy-mm-dd`) of the Central Monday–Sunday week an instant falls in. */
+export function weekOfInstant(instant: string): string {
+  return weekStartOf(centralToday(new Date(instant)));
 }
 
 /** `yyyy-mm` of every month the table shows, oldest first, ending with `today`'s. */
@@ -96,6 +141,8 @@ export function monthlyProgress(
   closedMonthChanges?: ClosedMonthChanges,
   /** GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: the buffer's days and the closing month. Absent, all is as before. */
   closeBuffer?: CloseBuffer,
+  /** Each week's goal rows (`readWeekGoalRows`), oldest first. Absent, the progress has no `weekStarts` or `weeks`. */
+  perWeek?: readonly { week: string; rows: readonly GoalRow[] }[],
 ): MonthlyProgress {
   const months = perMonth.map((entry) => entry.month);
   const currentMonth = today.slice(0, 7);
@@ -131,6 +178,9 @@ export function monthlyProgress(
       l3: sum(l3Months),
       l6: sum(l6Months),
       ytd: sum(ytdMonths),
+      ...(perWeek
+        ? { weeks: perWeek.map((entry) => entry.rows.find((r) => r.storeCode === row.storeCode)?.qualifyingThisWeek ?? 0) }
+        : {}),
     };
   });
 
@@ -144,14 +194,25 @@ export function monthlyProgress(
       closeBuffer?.days,
     );
     for (const row of rows) row.removedAfterClose = removed.get(row.storeCode) ?? months.map(() => 0);
+    const since = removedByGoogleByStore(
+      closedMonthChanges.removed,
+      current,
+      months,
+      new Map(rows.map((row) => [row.storeCode, row.beforeCounting])),
+    );
+    for (const row of rows) row.removedByGoogle = since.get(row.storeCode) ?? months.map(() => 0);
   }
 
   /* Only a month on screen: the one before the current month. */
   const closing = closeBuffer?.closing && months.includes(closeBuffer.closing.month) && closeBuffer.closing.month !== currentMonth ? closeBuffer.closing : null;
-  return { months, currentMonth, l3Months, l6Months, ytdMonths, ...(closing ? { closing } : {}), rows };
-}
-
-function nextMonth(month: string): string {
-  const [y, m] = month.split("-").map(Number) as [number, number];
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  return {
+    months,
+    currentMonth,
+    l3Months,
+    l6Months,
+    ytdMonths,
+    ...(closing ? { closing } : {}),
+    ...(perWeek ? { weekStarts: perWeek.map((entry) => entry.week) } : {}),
+    rows,
+  };
 }

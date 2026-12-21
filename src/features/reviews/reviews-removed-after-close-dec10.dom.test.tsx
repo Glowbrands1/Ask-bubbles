@@ -71,11 +71,14 @@ describe("the Month by month table", () => {
     const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
     const maple = within(table).getByText("Maple Row").closest("tr")!;
     const november = maple.querySelectorAll("td")[progressMonths(TODAY).indexOf("2026-11")]!;
-    expect(november.textContent).toBe("6· 5 removed by Google after Nov 30");
+    // Changed on purpose (port from the sibling app, 18 Dec 2026: "28 −1" read as 27): a small "5 removed" shows beside
+    // the figure, the full words stay in its tooltip and for screen readers.
+    expect(november.textContent).toBe("65 removed5 removed by Google after Nov 30");
     // The total row adds them up; Cedar Point has none, so it shows none.
     const cedar = within(table).getByText("Cedar Point").closest("tr")!;
     expect(cedar.textContent).not.toContain("removed by Google");
-    expect(screen.getByText(/counts reviews counted in that month that Google removed after the month/)).toBeTruthy();
+    // The legend line is now the table's key (18 Dec 2026).
+    expect(screen.getByRole("list", { name: "Key" }).textContent).toContain("Google took it down after the month closed");
   });
 });
 
@@ -83,13 +86,17 @@ describe("the leaderboard, one closed month", () => {
   const store = (code: string): StoreSummary =>
     ({ storeCode: code, displayName: `Store ${code}`, reviewCount: 100, averageRating: 4.5, ratings: [1, 2, 3, 4, 90] }) as StoreSummary;
   const rows = [row("219", "Store 219", 6), row("225", "Store 225", 11)];
-  const data = (removedAfterClose?: Record<string, number>): ReviewsData => ({
+  /*
+   * Changed on purpose (port from the sibling app, 18 Dec 2026: "just need note saying this X removed by google in
+   * leaderboard"): the leaderboard reads `removedByGoogle`, any period, and says "N removed by Google".
+   */
+  const data = (removedByGoogle?: Record<string, number>): ReviewsData => ({
     query: { store: null, rating: null, reply: null, from: null, to: null, removed: false, page: 1 },
     stores: rows.map((r) => store(r.storeCode)),
     trend: [],
     period: "month",
     page: null,
-    goals: { context: closedMonthContext("2026-11"), rows, ...(removedAfterClose ? { removedAfterClose } : {}) },
+    goals: { context: closedMonthContext("2026-11"), rows, ...(removedByGoogle ? { removedByGoogle } : {}) },
     rank: "month",
     month: "2026-11",
   });
@@ -102,14 +109,16 @@ describe("the leaderboard, one closed month", () => {
   it("on: the store's November says how many Google removed after Nov 30, and the footnote explains it", () => {
     render(<ReviewsDashboard tab="leaderboard" status="not_connected" data={data({ "219": 5, "225": 0 })} />);
     const item = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Store 219"))!;
-    expect(item.textContent).toContain("· 5 removed by Google after Nov 30");
+    expect(item.textContent).toContain("5 removed by Google");
     const other = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Store 225"))!;
     expect(other.textContent).not.toContain("removed by Google");
-    expect(screen.getByText(/“Removed by Google after” counts reviews counted in that month/)).toBeTruthy();
+    expect(screen.getByText(/“Removed by Google” counts reviews counted in this period/)).toBeTruthy();
   });
 
-  it("the live month never carries it", () => {
-    const live = { ...data({ "219": 5 }), goals: { context: goalContext(TODAY), rows, removedAfterClose: { "219": 5 } }, month: "2026-12" };
+  it("the live month never carries the closed month's after-close count", () => {
+    // Changed on purpose (18 Dec 2026): the live month now says what Google removed from it (removedByGoogle,
+    // `reviews-week-totals-dec18.dom.test.tsx`), but a removedAfterClose handed to it still shows nothing.
+    const live = { ...data(), goals: { context: goalContext(TODAY), rows, removedAfterClose: { "219": 5 } }, month: "2026-12" };
     render(<ReviewsDashboard tab="leaderboard" status="not_connected" data={live} />);
     expect(screen.queryAllByText(/removed by Google/i)).toEqual([]);
   });
