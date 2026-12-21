@@ -157,10 +157,13 @@ function SyncedNote({ stores }: { stores: readonly StoreSummary[] | null | undef
     <Notice tone="critical" icon={<Info />} title="Updated hourly from Google" className="mb-1">
       <span data-testid="reviews-sync-schedule">{REVIEWS_SYNC_SCHEDULE}</span>
       {synced ? (
+        /* 18 Dec 2026: "can we also mention the time here in CT the last refresh pls". */
         <span className="mt-1 block font-bold" data-testid="reviews-last-synced">
-          Reviews last synced from Google {synced}.
+          Last refreshed {synced}.
         </span>
-      ) : null}
+      ) : (
+        <span className="mt-1 block font-bold">No refresh recorded yet.</span>
+      )}
     </Notice>
   );
 }
@@ -388,7 +391,7 @@ function OverviewView({
       </Panel>
 
       <SectionRule label="Everything Ask Bubbles holds" />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <MeasureTile
           status={live}
           label="All imported reviews"
@@ -396,18 +399,12 @@ function OverviewView({
         >
           {t ? <Figure>{t.reviews}</Figure> : null}
         </MeasureTile>
-        <MeasureTile
-          status={data ? "connected" : status}
-          label="Historical — not yet counted"
-          detail="Imported at or before a store's baseline (or with no baseline yet). Stored and searchable, in no goal total."
-        >
-          {data?.goals ? (
-            <Figure>
-              {goalView(data)?.summary.historical ??
-                data.goals.rows.reduce((a, r) => a + r.historical, 0)}
-            </Figure>
-          ) : null}
-        </MeasureTile>
+        {/*
+          "Historical — not yet counted" was here. Removed (port from the sibling app, 18 Dec 2026: "should we remove this
+          or nto" / "yes"): nothing to act on, and it read as contradicting the month table, which shows the reviews Google
+          dates to a month before a store counted. Those reviews stay in All imported reviews and the Reviews view; the
+          chat still gives each store's figure (`google-reviews-chat.ts`).
+        */}
         <MeasureTile
           status={live}
           label="Average rating"

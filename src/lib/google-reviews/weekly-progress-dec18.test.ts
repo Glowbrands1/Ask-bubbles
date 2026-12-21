@@ -192,3 +192,19 @@ describe("every chat reads the same weeks and removals (read_reviews' by_week an
     expect(text).toMatch(/Invented 225 \(store [^)]+\): none\./);
   });
 });
+
+describe("the main chat's block names each store's older reviews and when the figures update", () => {
+  it("as the page's All imported reviews holds them, never as a goal figure", async () => {
+    const { formatGoogleReviewsBlock } = await import("@/lib/ai/google-reviews-chat");
+    const block = formatGoogleReviewsBlock({
+      context: goalContext("2026-12-18"),
+      rows: [row("219", { historical: 412, qualifyingMonthToDate: 4 }), row("225", { historical: 0 })],
+      ownStoreCodes: new Set(["219"]),
+      lastSyncAt: "2026-12-18T17:23:00Z",
+      now: new Date("2026-12-18T18:00:00Z"),
+    });
+    expect(block).toContain("412 older reviews held (from before it started counting toward the goal");
+    expect(block.match(/older reviews held/g)).toHaveLength(1);
+    expect(block).toContain("Checks Google for new reviews every hour (1:23, 2:23, 3:23…). A new review shows up on Google Reviews in the sidebar within about an hour.");
+  });
+});

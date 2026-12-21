@@ -71,6 +71,13 @@ function reviewsHref(store: string | null, from: string, to: string): string {
   return `/reviews?${p.toString()}`;
 }
 
+/**
+ * The current, partial month or week, highlighted down its whole column (18 Dec 2026: "can we highlight the current to
+ * date?"): a soft tint on every cell and a top bar on its heading.
+ */
+const CURRENT_CELL = "bg-[color-mix(in_srgb,var(--selected)_9%,transparent)]";
+const CURRENT_HEAD = "bg-[color-mix(in_srgb,var(--selected)_12%,transparent)] shadow-[inset_0_3px_0_var(--selected)]";
+
 /** Column positions, newest first. */
 function newestFirst(length: number): number[] {
   return Array.from({ length }, (_, index) => length - 1 - index);
@@ -134,7 +141,11 @@ export function MonthlyTable({
         const removedWords = removed ? `${removed} removed by Google after ${monthEndLabel(monthly.months[i]!)}` : "";
         const tone = code === null ? null : band(count, row.monthlyTarget);
         return (
-          <td key={monthly.months[i]} className="w-16 px-2 py-3 text-center tabular-nums">
+          <td
+            key={monthly.months[i]}
+            data-current={monthly.months[i] === monthly.currentMonth || undefined}
+            className={cn("w-16 px-2 py-3 text-center tabular-nums", monthly.months[i] === monthly.currentMonth && CURRENT_CELL)}
+          >
             <span className="inline-flex flex-col items-center gap-0.5">
             <span
               title={row.beforeCounting[i] ? "Reviews posted this month, before the store started counting toward its goal" : undefined}
@@ -175,7 +186,11 @@ export function MonthlyTable({
         const week = weekStarts[i]!;
         const count = row.weeks?.[i] ?? 0;
         return (
-          <td key={week} className="w-16 px-2 py-3 text-center tabular-nums">
+          <td
+            key={week}
+            data-current={i === weekStarts.length - 1 || undefined}
+            className={cn("w-16 px-2 py-3 text-center tabular-nums", i === weekStarts.length - 1 && CURRENT_CELL)}
+          >
             <span
               className={cn(
                 "text-[13px]",
@@ -276,7 +291,13 @@ export function MonthlyTable({
               {byWeek ? (
                 <>
                   {newestFirst(weekStarts.length).map((i) => weekStarts[i]!).map((week, shown) => (
-                    <th key={week} scope="col" className={cn(TH, "w-16 px-2 text-center")} title={weekRange(week)}>
+                    <th
+                      key={week}
+                      scope="col"
+                      data-current={shown === 0 || undefined}
+                      className={cn(TH, "w-16 px-2 text-center", shown === 0 && CURRENT_HEAD)}
+                      title={weekRange(week)}
+                    >
                       {weekName(week)}
                       {shown === 0 ? (
                         <span className="block text-[10px] font-normal normal-case">to date</span>
@@ -291,7 +312,12 @@ export function MonthlyTable({
               ) : (
                 <>
                   {[...monthly.months].reverse().map((month, shown, list) => (
-                    <th key={month} scope="col" className={cn(TH, "w-16 px-2 text-center")}>
+                    <th
+                      key={month}
+                      scope="col"
+                      data-current={month === monthly.currentMonth || undefined}
+                      className={cn(TH, "w-16 px-2 text-center", month === monthly.currentMonth && CURRENT_HEAD)}
+                    >
                       {MONTH(month, shown === 0 || month.slice(0, 4) !== list[shown - 1]!.slice(0, 4))}
                       {month === monthly.currentMonth ? (
                         <span className="block text-[10px] font-normal normal-case">to date</span>

@@ -93,6 +93,21 @@ describe("the month table, one look", () => {
   });
 });
 
+describe('the current month and week are highlighted (18 Dec 2026: "can we highlight the current to date?")', () => {
+  it("tints the current month's column, heading to total, and the current week's", () => {
+    render(<MonthlyTable monthly={monthlyProgress(perMonth(), TODAY, undefined, undefined, undefined, perWeek())} store={null} today={TODAY} />);
+    const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
+    const current = table.querySelectorAll("[data-current]");
+    // The heading, two stores and the total row.
+    expect(current).toHaveLength(4);
+    expect(current[0]!.textContent).toBe("Dec 2026to date");
+    fireEvent.change(screen.getByLabelText("Show totals"), { target: { value: "week" } });
+    const weeks = screen.getByRole("table", { name: "Qualifying reviews by week" });
+    expect(weeks.querySelectorAll("[data-current]")).toHaveLength(4);
+    expect(weeks.querySelector("th[data-current]")!.textContent).toBe("Dec 7to date");
+  });
+});
+
 describe('"Show totals": By month or By week', () => {
   it("switches to the last 13 weeks, Monday to Sunday, with a 13-week total", () => {
     render(<MonthlyTable monthly={monthlyProgress(perMonth(), TODAY, undefined, undefined, undefined, perWeek())} store={null} today={TODAY} />);
@@ -131,11 +146,17 @@ describe("the red note and the leaderboard's \"removed by Google\"", () => {
     month,
   });
 
-  it("the Overview opens with a red note giving this app's schedule and the last sync in CT", () => {
+  it("the Overview opens with a red note giving this app's schedule and the last refresh in CT", () => {
     render(<ReviewsDashboard tab="overview" status="connected" data={data({ context: goalContext(TODAY), rows }, "2026-12")} />);
     expect(screen.getByTestId("reviews-sync-schedule").textContent).toBe(REVIEWS_SYNC_SCHEDULE);
     expect(REVIEWS_SYNC_SCHEDULE).toContain(":23");
-    expect(screen.getByTestId("reviews-last-synced").textContent).toContain("Dec 10, 9:23 AM CT");
+    expect(screen.getByTestId("reviews-last-synced").textContent).toBe("Last refreshed Dec 10, 9:23 AM CT.");
+  });
+
+  it('the Overview no longer shows the "Historical — not yet counted" tile (18 Dec 2026: "should we remove this or nto" / "yes")', () => {
+    render(<ReviewsDashboard tab="overview" status="connected" data={data({ context: goalContext(TODAY), rows }, "2026-12")} />);
+    expect(screen.queryByText(/Historical — not yet counted/)).toBeNull();
+    expect(screen.getByText("All imported reviews")).toBeTruthy();
   });
 
   it("the live month: a store's figure says how many counted this month Google removed", () => {
