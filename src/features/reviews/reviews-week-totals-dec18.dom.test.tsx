@@ -76,6 +76,11 @@ describe("the month table, one look", () => {
     expect(cellOf("Maple Row", "Oct").querySelector("[data-band]")!.getAttribute("data-band")).toBe("met");
     expect(cellOf("Maple Row", "Nov").querySelector("[data-band]")!.getAttribute("data-band")).toBe("close");
     expect(cellOf("Cedar Point", "Nov").querySelector("[data-band]")!.getAttribute("data-band")).toBe("below");
+    // Green and amber figures, no filled bubble (18 Dec 2026: "can just the font number be green").
+    const met = cellOf("Maple Row", "Oct").querySelector("[data-band]")!;
+    expect(met.className).toContain("text-status-outperforming");
+    expect(met.className).not.toMatch(/\bbg-|rounded-full/);
+    expect(cellOf("Maple Row", "Nov").querySelector("[data-band]")!.className).toContain("text-status-attention");
     const key = screen.getByRole("list", { name: "Key" });
     expect(key.textContent).toContain("10+Target met");
     expect(key.textContent).toContain("7–9Close");
@@ -172,5 +177,34 @@ describe("the red note and the leaderboard's \"removed by Google\"", () => {
     render(<ReviewsDashboard tab="leaderboard" status="connected" data={data({ context: closedMonthContext("2026-11"), rows, removedByGoogle: { "219": 3 } }, "2026-11")} />);
     const item = screen.getAllByRole("listitem").find((li) => li.textContent?.includes("Store 219"))!;
     expect(item.textContent).toContain("3 removed by Google");
+  });
+});
+
+/*
+ * With the month-end close buffer (GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED, `reviews-close-buffer-dec18.dom.test.tsx`) the
+ * redesigned table keeps the closing month's label, and its "N removed" counts only removals at or after the closing
+ * instant: one inside the buffer lowered the figure before it was final.
+ */
+describe("the one-look table inside the close buffer", () => {
+  const today = "2026-12-04";
+  const insideBuffer: RemovedReview = { ...removed[0]!, id: "r-in", googleReviewId: "g-in", removedAt: "2026-12-02T15:00:00.000Z" };
+  const afterBuffer: RemovedReview = { ...removed[0]!, id: "r-after", googleReviewId: "g-after", removedAt: "2026-12-03T15:00:00.000Z" };
+  const monthsOf = () => progressMonths(today).map((month) => ({ month, rows: [row("A", "Maple Row", month === "2026-11" ? 8 : 3), row("B", "Cedar Point", 2)] }));
+  const closing = { month: "2026-11", finalOn: "2026-12-03", closesAt: "2026-12-03T06:00:00.000Z", state: "awaiting_sync" as const };
+
+  it("on: November's header says it is closing, and only the removal after the buffer shows as removed", () => {
+    render(<MonthlyTable monthly={monthlyProgress(monthsOf(), today, undefined, { removed: [insideBuffer, afterBuffer] }, { days: 2, closing })} store={null} today={today} />);
+    const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
+    expect(table.querySelector("th [data-closing]")!.textContent).toBe("Closing — final once the closing sync runs");
+    const november = within(table).getByText("Maple Row").closest("tr")!.querySelectorAll("td")[[...progressMonths(today)].reverse().indexOf("2026-11")]!;
+    expect(november.textContent).toContain("1 removed by Google after Nov 30");
+  });
+
+  it("off: both removals after Nov 30 count, and no closing label", () => {
+    render(<MonthlyTable monthly={monthlyProgress(monthsOf(), today, undefined, { removed: [insideBuffer, afterBuffer] })} store={null} today={today} />);
+    const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
+    expect(table.querySelector("[data-closing]")).toBeNull();
+    const november = within(table).getByText("Maple Row").closest("tr")!.querySelectorAll("td")[[...progressMonths(today)].reverse().indexOf("2026-11")]!;
+    expect(november.textContent).toContain("2 removed by Google after Nov 30");
   });
 });

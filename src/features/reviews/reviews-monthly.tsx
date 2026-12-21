@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils/cn";
  * month, with a dotted underline, instead of a 0 (see `monthly-progress.ts`).
  *
  * ONE LOOK (port from the sibling app, 18 Dec 2026: "its confusing, can you pls make it easy in the eyes"). Each month
- * figure is coloured against the store's own monthly target (`goals.ts`): met at or over it, close from 70% of it,
+ * figure is coloured (the figure itself, green or amber, no filled bubble) against the store's own monthly target (`goals.ts`): met at or over it, close from 70% of it,
  * below under that, with a key; every month column is one width. GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (10 Dec
  * 2026; absent with it off): a closed month whose counted reviews Google removed after it ended carries a small red
  * "N removed" (the full words in its tooltip and for screen readers), not a minus sign: "28 −1" read as 27.
@@ -94,9 +94,10 @@ export function band(count: number, target: number): "met" | "close" | "below" {
   return target > 0 && count >= closeFrom(target) ? "close" : "below";
 }
 
+/* Coloured figures, no bubbles (18 Dec 2026: "green bubble looks weird can just the font number be green"). */
 const BAND_STYLE = {
-  met: "rounded-full bg-tone-met-soft font-black text-status-outperforming",
-  close: "rounded-full bg-status-attention-bg font-bold text-status-attention",
+  met: "font-black text-status-outperforming",
+  close: "font-bold text-status-attention",
   below: "text-foreground",
 } as const;
 
