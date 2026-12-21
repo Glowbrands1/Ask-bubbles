@@ -39,6 +39,7 @@ import {
   totals,
 } from "./reviews-data";
 import { rating as fmtRating } from "@/features/admin/google-reviews/format";
+import { closingLabel } from "@/lib/google-reviews/close-buffer";
 import type { StoreSummary } from "@/lib/google-reviews/views";
 import type { ReviewsIntegrationStatus } from "./integration-status";
 import {
@@ -581,6 +582,10 @@ function LeaderboardView({
             ? ` ${leaderboardWindowLabel(period)} covers ${periodSpan}: each store's figure is its total in the Month by month table on the Overview, against its monthly target for each month covered. Months before a store started counting show the 3–5★ reviews posted that month. There is no pace over a period, so a store short of its total shows “Below goal”.`
             : closed
             ? " This month has ended, so each store shows its final count with the same rules as the live month; weekly figures only exist for the current month. A month that closed before a store's counting began shows gray “Not counted”."
+            : ""}
+          {/* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: absent with it off, and once the month is final. */}
+          {closed && !period && data?.goals?.closing
+            ? ` ${closingLabel(data.goals.closing)}: this month is not final yet, so these figures can still change until the closing sync has run.`
             : ""}
           {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): absent with it off. */}
           {closed && !period && Object.values(data?.goals?.removedAfterClose ?? {}).some((count) => count > 0)

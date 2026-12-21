@@ -635,6 +635,8 @@ vi.mock("@/lib/google-reviews/views", async (importOriginal) => {
           onFile.today,
           undefined,
           args[2],
+          /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED: the buffer the app read (undefined with it off). */
+          args[3],
         );
       }
       const today = "2026-11-18";

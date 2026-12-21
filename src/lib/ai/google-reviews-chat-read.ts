@@ -1,9 +1,12 @@
 import "server-only";
 
 import { APPROVED_GOOGLE_STORES } from "@/config/company/google-reviews";
+import { googleReviewsCloseBufferEnabled } from "@/lib/config/chat-quality-flags";
 import { supabaseReadiness } from "@/lib/config/server-env";
 import { EMPTY_QUERY, readGoalData, readMonthlyProgress, readPeriodTrend, readReviewPage, readStoreSummaries, type StoreSummary } from "@/lib/google-reviews/views";
 import { readClosedMonthChanges } from "@/lib/google-reviews/closed-month-changes-read";
+import { readCloseBuffer } from "@/lib/google-reviews/close-buffer-read";
+import type { ClosingMonth } from "@/lib/google-reviews/close-buffer";
 import { centralToday, monthOf, type GoalContext } from "@/lib/google-reviews/goals";
 import { progressMonths } from "@/lib/google-reviews/monthly-progress";
 import { codeOfLocationId } from "@/lib/locations";
@@ -12,7 +15,7 @@ import { reportingScopeOf } from "@/lib/reporting/scope/authorized-locations";
 import type { AccessScope, Role } from "@/types";
 
 import {
-  asksForMonthlyPeriods,
+  asksForMonthlyFigures,
   formatGoogleReviewsBlock,
   formatReviewMonthsSection,
   formatReviewWeeksSection,
@@ -35,6 +38,8 @@ export interface GoogleReviewsChatBlock {
    * month's reviews counted in it that Google removed after it ended, for read_reviews' `removed_after_close`.
    */
   readonly removedAfterClose?: Record<string, Record<string, number>>;
+  /** GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (absent with it off, and once final): the month before is closing. */
+  readonly closing?: ClosingMonth;
 }
 
 /** When reviews were last saved: the newest store sync that completed, in full or in part. */
@@ -93,14 +98,18 @@ async function readMonthsSection(
   rows: Parameters<typeof formatReviewMonthsSection>[0]["rows"],
   own: ReadonlySet<string>,
   now: Date,
-): Promise<{ text: string; removedAfterClose?: Record<string, Record<string, number>> } | null> {
-  if (!asksForMonthlyPeriods(question) || rows.length === 0) return null;
+): Promise<{ text: string; removedAfterClose?: Record<string, Record<string, number>>; closing?: ClosingMonth } | null> {
+  if (!asksForMonthlyFigures(question, googleReviewsCloseBufferEnabled()) || rows.length === 0) return null;
   try {
     const today = centralToday(now);
-    const changes = await readClosedMonthChanges(progressMonths(today)[0]!, monthOf(today));
-    const progress = await readMonthlyProgress(now, undefined, changes);
+    const [changes, closeBuffer] = await Promise.all([readClosedMonthChanges(progressMonths(today)[0]!, monthOf(today)), readCloseBuffer(today, now)]);
+    const progress = await readMonthlyProgress(now, undefined, changes, closeBuffer);
     const removedAfterClose = removedAfterCloseFor(progress, rows);
-    return { text: formatReviewMonthsSection({ progress, rows, ownStoreCodes: own }), ...(removedAfterClose ? { removedAfterClose } : {}) };
+    return {
+      text: formatReviewMonthsSection({ progress, rows, ownStoreCodes: own }),
+      ...(removedAfterClose ? { removedAfterClose } : {}),
+      ...(progress.closing ? { closing: progress.closing } : {}),
+    };
   } catch {
     return { text: "GOOGLE REVIEWS — L3, L6, YTD AND MONTH BY MONTH\n\nThe month-by-month figures could not be read just now. Give no L3, L6, YTD or monthly figure; point the manager to Google Reviews in the sidebar, Overview, Month by month." };
   }
@@ -169,6 +178,7 @@ export async function loadGoogleReviewsChatBlock(input: {
       text: [month, weeks, months?.text].filter(Boolean).join("\n\n"),
       figures: rows.length > 0,
       ...(months?.removedAfterClose ? { removedAfterClose: months.removedAfterClose } : {}),
+      ...(months?.closing ? { closing: months.closing } : {}),
     };
   } catch {
     return { text: reviewsUnavailableBlock("The Google review figures could not be read just now."), figures: false };

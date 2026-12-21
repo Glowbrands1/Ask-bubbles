@@ -8,6 +8,7 @@ import {
   type GoalContext,
   type GoalRow,
 } from "@/lib/google-reviews/goals";
+import { closingNote } from "@/lib/google-reviews/close-buffer";
 import { monthEndLabel } from "@/lib/google-reviews/closed-month-changes";
 import type { MonthlyProgress } from "@/lib/google-reviews/monthly-progress";
 
@@ -67,6 +68,18 @@ const MONTHS_PERIOD = new RegExp(
 
 export function asksForMonthlyPeriods(question: string): boolean {
   return MONTHS_PERIOD.test(question);
+}
+
+/** "is it final yet", "are the numbers closed", "month end close": a question about whether a month's figure is final. */
+const MONTH_FINAL = /\b(?:final(?:i[sz]ed)?|closing|closed|month[- ]end|end of (?:the )?month)\b/i;
+
+/**
+ * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (port from the sibling app): the month figures are read for a turn that asks
+ * for monthly periods, or asks whether a month is final, so the closing status reaches the model. Off, exactly
+ * `asksForMonthlyPeriods`.
+ */
+export function asksForMonthlyFigures(question: string, closeBuffer: boolean): boolean {
+  return asksForMonthlyPeriods(question) || (closeBuffer && MONTH_FINAL.test(question));
 }
 
 /** A review of a person or a document, not a Google review. */
@@ -421,6 +434,10 @@ export function removedAfterCloseFor(
   );
 }
 
+/** GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED (port from the sibling app): what to say with a closing month's figure. */
+export const CLOSING_RULE =
+  "- A month written here as CLOSING is not final: its figure can still change until the closing sync has run. Asked whether it is final, say it is not yet, and when it becomes final, as written; never call it final or settled.";
+
 export function formatReviewMonthsSection(input: {
   readonly progress: MonthlyProgress;
   /** The page's rows, already narrowed to any store the question names. */
@@ -436,6 +453,9 @@ export function formatReviewMonthsSection(input: {
     `Months run on the Google Reviews page's month-by-month table, Central time. L3 = last 3 full months (${monthsSpan(progress.l3Months)}). L6 = last 6 full months (${monthsSpan(progress.l6Months)}). YTD = ${monthsSpan(progress.ytdMonths)} through today, the current month (${monthName(progress.currentMonth)}) included so far.`,
     `Months shown, oldest first: ${progress.months.map(monthName).join(", ")}.`,
   ];
+  /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (absent with it off, and once the month is final). */
+  const closing = progress.closing;
+  if (closing) lines.push(closingNote(closing, monthName(closing.month)));
   if (rows.length === 0) {
     lines.push("", "No month-by-month figures are held for these stores.", "", MONTHS_RULES);
     return lines.join("\n");
@@ -453,7 +473,7 @@ export function formatReviewMonthsSection(input: {
   for (const row of rows) {
     const own = input.ownStoreCodes.has(row.storeCode) ? ", this manager's store" : "";
     const months = progress.months
-      .map((month, i) => `${monthName(month)} ${row.months[i]}${row.beforeCounting[i] ? "*" : ""}`)
+      .map((month, i) => `${monthName(month)} ${row.months[i]}${row.beforeCounting[i] ? "*" : ""}${month === closing?.month ? " (closing, not final)" : ""}`)
       .join(", ");
     lines.push(`- ${row.displayName} (store ${googleStoreNumber(row.storeCode)}${own}): L3 ${row.l3}, L6 ${row.l6}, YTD ${row.ytd}. By month: ${months}.`);
   }
@@ -473,7 +493,7 @@ export function formatReviewMonthsSection(input: {
         .map(({ month, count }) => `${monthName(month)}: ${count} removed by Google after ${monthEndLabel(month)}`);
       lines.push(`- ${row.displayName} (store ${googleStoreNumber(row.storeCode)}): ${removed.length > 0 ? removed.join("; ") : "none"}.`);
     }
-    return [...lines, "", MONTHS_RULES, REMOVED_AFTER_CLOSE_RULE].join("\n");
+    return [...lines, "", MONTHS_RULES, REMOVED_AFTER_CLOSE_RULE, ...(closing ? [CLOSING_RULE] : [])].join("\n");
   }
-  return [...lines, "", MONTHS_RULES].join("\n");
+  return [...lines, "", MONTHS_RULES, ...(closing ? [CLOSING_RULE] : [])].join("\n");
 }

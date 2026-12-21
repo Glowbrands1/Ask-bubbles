@@ -1,3 +1,4 @@
+import { monthClosesAt } from "./close-buffer";
 import { centralToday, reviewEligibility, type GoalRow } from "./goals";
 
 /**
@@ -72,6 +73,12 @@ export function removedAfterCloseByStore(
   months: readonly string[],
   currentMonth: string,
   beforeCounting: ReadonlyMap<string, readonly boolean[]> = new Map(),
+  /**
+   * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (`close-buffer.ts`): the buffer's days. A removal then counts only at or
+   * after the month's closing instant (00:00 Central on the 1st plus the days); one inside the buffer simply lowered
+   * the figure before it was final. Absent: after the month ended, as before.
+   */
+  closeBufferDays?: number,
 ): Map<string, number[]> {
   const index = new Map(months.map((month, position) => [month, position]));
   const ruleOf = new Map(rules.map((rule) => [rule.storeCode, rule]));
@@ -82,7 +89,11 @@ export function removedAfterCloseByStore(
     const position = month === null ? undefined : index.get(month);
     if (!perMonth || month === null || position === undefined || month >= currentMonth) continue;
     if (beforeCounting.get(review.storeCode)?.[position]) continue;
-    if (centralMonthOf(review.removedAt) > month) perMonth[position] += 1;
+    const afterClose =
+      closeBufferDays === undefined
+        ? centralMonthOf(review.removedAt) > month
+        : Date.parse(review.removedAt) >= Date.parse(monthClosesAt(month, closeBufferDays));
+    if (afterClose) perMonth[position] += 1;
   }
   return out;
 }
@@ -93,8 +104,10 @@ export function removedAfterCloseForMonth(
   rules: readonly CountingRule[],
   month: string,
   currentMonth: string,
+  /** GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: the buffer's days (see `removedAfterCloseByStore`). */
+  closeBufferDays?: number,
 ): Record<string, number> {
-  const byStore = removedAfterCloseByStore(removed, rules, [month], currentMonth);
+  const byStore = removedAfterCloseByStore(removed, rules, [month], currentMonth, new Map(), closeBufferDays);
   return Object.fromEntries([...byStore].map(([code, counts]) => [code, counts[0]!]));
 }
 

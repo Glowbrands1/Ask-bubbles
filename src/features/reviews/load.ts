@@ -9,6 +9,7 @@ import {
 } from "@/lib/google-reviews/goals";
 import { removedAfterCloseForMonth } from "@/lib/google-reviews/closed-month-changes";
 import { readClosedMonthChanges } from "@/lib/google-reviews/closed-month-changes-read";
+import { readCloseBuffer } from "@/lib/google-reviews/close-buffer-read";
 import { progressMonths, type MonthlyProgress } from "@/lib/google-reviews/monthly-progress";
 import {
   isLeaderboardWindow,
@@ -143,8 +144,12 @@ export async function loadReviewsData(
       ).catch(() => null),
       // Its own failure is its own: the rest of the page still renders.
       overview || window
-        ? (overview ? readClosedMonthChanges(progressMonths(centralToday())[0]!, currentMonth) : Promise.resolve(undefined))
-            .then((changes) => readMonthlyProgress(undefined, undefined, changes))
+        ? Promise.all([
+            overview ? readClosedMonthChanges(progressMonths(centralToday())[0]!, currentMonth) : Promise.resolve(undefined),
+            /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: undefined, and nothing read, with it off. */
+            overview ? readCloseBuffer(centralToday()) : Promise.resolve(undefined),
+          ])
+            .then(([changes, closeBuffer]) => readMonthlyProgress(undefined, undefined, changes, closeBuffer))
             .catch(() => null)
         : Promise.resolve(undefined),
     ]);
@@ -176,9 +181,15 @@ export async function loadReviewsData(
  * are `readGoalDataForMonth`'s own.
  */
 async function readClosedMonthGoals(month: string, currentMonth: string): Promise<GoalData> {
-  const [goals, changes] = await Promise.all([readGoalDataForMonth(month), readClosedMonthChanges(month, currentMonth)]);
-  if (!changes) return goals;
-  return { ...goals, removedAfterClose: removedAfterCloseForMonth(changes.removed, goals.rows, month, currentMonth) };
+  const [goals, changes, closeBuffer] = await Promise.all([
+    readGoalDataForMonth(month),
+    readClosedMonthChanges(month, currentMonth),
+    /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: undefined, and nothing read, with it off. */
+    readCloseBuffer(centralToday()),
+  ]);
+  const closing = closeBuffer?.closing?.month === month ? { closing: closeBuffer.closing } : {};
+  if (!changes) return { ...goals, ...closing };
+  return { ...goals, removedAfterClose: removedAfterCloseForMonth(changes.removed, goals.rows, month, currentMonth, closeBuffer?.days), ...closing };
 }
 
 export { PAGE_SIZE };

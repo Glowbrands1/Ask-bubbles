@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { closingLabel } from "@/lib/google-reviews/close-buffer";
 import { monthEndLabel } from "@/lib/google-reviews/closed-month-changes";
 import { lastFullMonths } from "@/lib/google-reviews/quick-ranges";
 import type { MonthlyProgress, MonthlyStoreRow } from "@/lib/google-reviews/monthly-progress";
@@ -150,6 +151,12 @@ export function MonthlyTable({
                 {MONTH(month, month === monthly.months[0] || month.slice(0, 4) !== firstYear)}
                 {month === monthly.currentMonth ? (
                   <span className="block text-[10px] font-normal normal-case">to date</span>
+                ) : null}
+                {/* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: absent with it off, and once the month is final. */}
+                {month === monthly.closing?.month ? (
+                  <span data-closing={monthly.closing.state} className="block text-[10px] font-normal normal-case">
+                    {closingLabel(monthly.closing)}
+                  </span>
                 ) : null}
               </th>
             ))}

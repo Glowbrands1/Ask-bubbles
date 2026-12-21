@@ -7,6 +7,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import { classifyDatabaseError } from "./database-error";
 import type { ClosedMonthChanges, RemovedReview } from "./closed-month-changes";
+import type { CloseBuffer, ClosingMonth } from "./close-buffer";
 import { monthlyProgress, progressMonths, type MonthlyProgress } from "./monthly-progress";
 import { centralMidnight, centralToday, closedMonthContext, goalContext, monthOf, type GoalContext, type GoalRow } from "./goals";
 import type { GoogleFailureCode } from "./types";
@@ -363,6 +364,8 @@ export interface GoalData {
    * code, the reviews counted in that month that Google removed after it ended (`closed-month-changes.ts`).
    */
   removedAfterClose?: Record<string, number>;
+  /** One closed month only, and only with GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED while it is closing (`close-buffer.ts`). */
+  closing?: ClosingMonth;
 }
 
 /** Maps the v2 counts function's rows to goal rows, in the allowlist's order. */
@@ -428,6 +431,8 @@ export async function readMonthlyProgress(
   client: SupabaseClient = getSupabaseAdmin(),
   /** GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (`readClosedMonthChanges`); absent, the table is as before. */
   closedMonthChanges?: ClosedMonthChanges,
+  /** GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (`readCloseBuffer`); absent, the table is as before. */
+  closeBuffer?: CloseBuffer,
 ): Promise<MonthlyProgress> {
   const today = centralToday(now);
   const months = progressMonths(today);
@@ -441,7 +446,7 @@ export async function readMonthlyProgress(
       }),
     ),
   ]);
-  return monthlyProgress(perMonth, today, new Map(postedByStore), closedMonthChanges);
+  return monthlyProgress(perMonth, today, new Map(postedByStore), closedMonthChanges, closeBuffer);
 }
 
 /**

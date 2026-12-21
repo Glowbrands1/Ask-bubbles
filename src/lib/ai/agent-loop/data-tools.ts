@@ -1,7 +1,8 @@
 import { loadFormDeletionsChatBlock } from "@/lib/ai/form-deletions-chat-read";
 import { isGoogleReviewQuestion } from "@/lib/ai/google-reviews-chat";
 import { loadGoogleReviewsChatBlock } from "@/lib/ai/google-reviews-chat-read";
-import { googleReviewsClosedMonthChangesEnabled } from "@/lib/config/chat-quality-flags";
+import { googleReviewsCloseBufferEnabled, googleReviewsClosedMonthChangesEnabled } from "@/lib/config/chat-quality-flags";
+import { closeDayLabel, closingLabel, closingNote } from "@/lib/google-reviews/close-buffer";
 import { assignmentTrackerText, canSeeAssignmentTracker, type AssignmentTracker } from "@/lib/ai-training/assignments";
 import { activePermissionMatrix, canAccessAdminConsole, hasPermission } from "@/lib/permissions";
 import { DOCUMENT_SOURCE_LABEL, DOCUMENT_STATUS_LABEL, KNOWLEDGE_CATEGORY_LABEL } from "@/data/knowledge-taxonomy";
@@ -249,6 +250,8 @@ function reviewsQuestion(question: string, store: string | null, period: string 
 export const REMOVED_AFTER_CLOSE_NOTE =
   "removed_after_close: per store, for each closed month, how many reviews counted in that month Google removed after the month ended. The month figures (and L3, L6, YTD) are already after Google's removals: when giving a closed month's figure, say it is after Google's removals, and, where removed_after_close is above 0, how many reviews counted in that month Google removed after it ended (so a figure seen earlier may have been higher).";
 
+const CLOSING_MONTH_NAME = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
 /** read_reviews({salon?, period?}): the Google Reviews page's figures, every store, the manager's own marked. */
 export async function readReviews(context: DataToolContext, input: { store?: unknown; period?: unknown }, deps: DataToolDeps = DEFAULT_DATA_TOOL_DEPS): Promise<ToolResult> {
   const block = await deps.loadReviewsBlock({
@@ -263,6 +266,19 @@ export async function readReviews(context: DataToolContext, input: { store?: unk
     has_figures: block.figures,
     /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): absent with it off. */
     ...(block.removedAfterClose ? { removed_after_close: block.removedAfterClose } : {}),
+    /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (port from the sibling app): absent with it off, and once the month is final. */
+    ...(block.closing
+      ? {
+          closing: {
+            month: block.closing.month,
+            status: block.closing.state,
+            label: closingLabel(block.closing),
+            final_on: block.closing.finalOn,
+            final_on_label: closeDayLabel(block.closing.finalOn),
+            note: closingNote(block.closing, CLOSING_MONTH_NAME.format(new Date(`${block.closing.month}-01T00:00:00Z`))),
+          },
+        }
+      : {}),
     note:
       "Give only these figures, with the period and the " + appConfig().locationWord + " each is for. The manager's own " + appConfig().locationWordPlural + " are marked; every " + appConfig().locationWord + " is shown, as the Google Reviews page shows them." +
       (block.removedAfterClose ? " " + REMOVED_AFTER_CLOSE_NOTE : ""),
@@ -1129,6 +1145,9 @@ export function dataToolSpecs(config: AppConfig) {
         "The Google Reviews page's figures for every " + place + ", with the manager's own " + places + " marked: qualifying reviews month to date against the monthly goal, this week and last, the average star, and the newest reviews; with L3 (last 3 full months), L6 (last 6 full months), YTD and each month when the manager asks for a period. Narrowed to a " + place + " the manager names." +
         (googleReviewsClosedMonthChangesEnabled()
           ? " With the months, removed_after_close: for each closed month, how many reviews counted in it Google removed after the month ended (the month's figure is already after them)."
+          : "") +
+        (googleReviewsCloseBufferEnabled()
+          ? " For the first days of a month, the month before is closing, not final: closing names it, its status (closing, or awaiting_sync when the closing sync has not run yet) and final_on, the day it becomes final; its figure can still change. Pass period for a question about whether a month is final."
           : "") +
         pagesToolLine(config.readablePages, "read_reviews"),
       input_schema: {

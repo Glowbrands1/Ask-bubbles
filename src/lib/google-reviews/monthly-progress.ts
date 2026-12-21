@@ -1,4 +1,5 @@
 import { removedAfterCloseByStore, type ClosedMonthChanges } from "./closed-month-changes";
+import type { CloseBuffer, ClosingMonth } from "./close-buffer";
 import { baselineDay, isCounting, previousMonth, type GoalRow } from "./goals";
 
 /**
@@ -65,6 +66,11 @@ export interface MonthlyProgress {
   l3Months: string[];
   l6Months: string[];
   ytdMonths: string[];
+  /**
+   * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (absent with it off, and once the month before is final): the month before
+   * the current one is closing, "Closing — final on Dec 3" (`close-buffer.ts`).
+   */
+  closing?: ClosingMonth;
   rows: MonthlyStoreRow[];
 }
 
@@ -88,6 +94,8 @@ export function monthlyProgress(
   posted: ReadonlyMap<string, ReadonlyMap<string, number>> = new Map(),
   /** GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: the removed reviews. Absent, no row carries `removedAfterClose`. */
   closedMonthChanges?: ClosedMonthChanges,
+  /** GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: the buffer's days and the closing month. Absent, all is as before. */
+  closeBuffer?: CloseBuffer,
 ): MonthlyProgress {
   const months = perMonth.map((entry) => entry.month);
   const currentMonth = today.slice(0, 7);
@@ -133,11 +141,14 @@ export function monthlyProgress(
       months,
       currentMonth,
       new Map(rows.map((row) => [row.storeCode, row.beforeCounting])),
+      closeBuffer?.days,
     );
     for (const row of rows) row.removedAfterClose = removed.get(row.storeCode) ?? months.map(() => 0);
   }
 
-  return { months, currentMonth, l3Months, l6Months, ytdMonths, rows };
+  /* Only a month on screen: the one before the current month. */
+  const closing = closeBuffer?.closing && months.includes(closeBuffer.closing.month) && closeBuffer.closing.month !== currentMonth ? closeBuffer.closing : null;
+  return { months, currentMonth, l3Months, l6Months, ytdMonths, ...(closing ? { closing } : {}), rows };
 }
 
 function nextMonth(month: string): string {

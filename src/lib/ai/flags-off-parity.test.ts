@@ -339,6 +339,10 @@ const ALLOWED_UI = [
   // with a legend line, and the leaderboard's closed month the same (reviews-data.tsx, reviews-dashboard.tsx above).
   // Only when the server sends `removedAfterClose`, i.e. with the flag on; off, the Reviews page renders as before.
   "src/features/reviews/reviews-monthly.tsx",
+  // MONTH-END CLOSE BUFFER (port from the sibling app; managers, 11 and 18 Dec 2026; GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED,
+  // default off): the Month by month table's column and the leaderboard's closed-month footnote say "Closing — final on
+  // Dec 3" (reviews-monthly.tsx, reviews-dashboard.tsx above). Only when the server sends `closing`, i.e. with the flag
+  // on; off, the Reviews page renders as before.
   // PERMISSIONS MATRIX SAVED TO THE DATABASE (Pau, 23 Nov 2026, both apps; port from Ask Sunny 8376613): the admin
   // Permissions matrix screen saves its overrides through PUT /api/admin/permissions instead of showing a read-only
   // policy. Admin screen only; no chat or form behaviour changes.
