@@ -70,7 +70,8 @@ describe("the Month by month table", () => {
     render(<MonthlyTable monthly={monthlyProgress(sample(), TODAY, undefined, { removed })} store={null} today={TODAY} />);
     const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
     const maple = within(table).getByText("Maple Row").closest("tr")!;
-    const november = maple.querySelectorAll("td")[progressMonths(TODAY).indexOf("2026-11")]!;
+    // Newest month first since 18 Dec 2026 (port from the sibling app): December, then November.
+    const november = maple.querySelectorAll("td")[[...progressMonths(TODAY)].reverse().indexOf("2026-11")]!;
     // Changed on purpose (port from the sibling app, 18 Dec 2026: "28 −1" read as 27): a small "5 removed" shows beside
     // the figure, the full words stay in its tooltip and for screen readers.
     expect(november.textContent).toBe("65 removed5 removed by Google after Nov 30");

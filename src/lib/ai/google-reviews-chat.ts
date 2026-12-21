@@ -137,7 +137,7 @@ const RULES = [
   "- Never state a Google review figure that is not written here, never estimate one, and never send the manager to another tracker for a figure written here.",
   `- The manager can see the same figures on ${PAGE}.`,
   /* The page's red note (port from the sibling app, 18 Dec 2026: "when does it sync"): the same words. */
-  `- When the figures update (asked "when does it sync", "how often do reviews update"): ${REVIEWS_SYNC_SCHEDULE.replace(" show up here ", ` show up on ${PAGE} `)}`,
+  `- When the figures update (asked "when does it sync", "how often do reviews update"): ${REVIEWS_SYNC_SCHEDULE.replace(" shows up here ", ` shows up on ${PAGE} `)}`,
 ].join("\n");
 
 export function reviewsNotPermittedBlock(): string {
@@ -180,6 +180,16 @@ export function freshnessLines(lastSyncAt: string | null, now: Date): string[] {
 }
 
 /**
+ * Older reviews, per store (port from the sibling app, 18 Dec 2026: "all chat ai in the app"): the reviews held from
+ * before the store started counting, as the page's "All imported reviews" holds them.
+ */
+function olderWords(row: Pick<GoalRow, "historical">): string {
+  return row.historical > 0
+    ? ` ${row.historical} older reviews held (from before it started counting toward the goal: kept and searchable in the Google Reviews view and part of All imported reviews, never in a weekly total or the goal).`
+    : "";
+}
+
+/**
  * The block. `rows` are the page's rows, already narrowed to any store the
  * question names; `ownStoreCodes` are the caller's stores, marked.
  */
@@ -206,14 +216,14 @@ export function formatGoogleReviewsBlock(input: {
     const name = `${row.displayName} (store ${googleStoreNumber(row.storeCode)}${own})`;
     const status = goalStatus(row, context);
     if (status === "not_counting") {
-      lines.push(`- ${name}: not counting yet. No baseline is set, so the page shows no month-to-date figure for it.`);
+      lines.push(`- ${name}: not counting yet. No baseline is set, so the page shows no month-to-date figure for it.${olderWords(row)}`);
       continue;
     }
     const progress = goalProgress(row.qualifyingMonthToDate, row.monthlyTarget);
     const still = progress.remaining > 0 ? `${progress.remaining} still needed` : "goal reached";
     const pace = paceTargetFor(row.monthlyTarget, context.daysElapsed, context.daysInMonth);
     lines.push(
-      `- ${name}: ${row.qualifyingMonthToDate} qualifying reviews month to date of the ${row.monthlyTarget} goal, ${still}. Status: ${GOAL_STATUS_LABEL[status]} (on pace today means at least ${pace}). ${row.qualifyingThisWeek} this week.`,
+      `- ${name}: ${row.qualifyingMonthToDate} qualifying reviews month to date of the ${row.monthlyTarget} goal, ${still}. Status: ${GOAL_STATUS_LABEL[status]} (on pace today means at least ${pace}). ${row.qualifyingThisWeek} this week.${olderWords(row)}`,
     );
   }
 
@@ -450,6 +460,46 @@ export function removedAfterCloseFor(
 export const CLOSING_RULE =
   "- A month written here as CLOSING is not final: its figure can still change until the closing sync has run. Asked whether it is final, say it is not yet, and when it becomes final, as written; never call it final or settled.";
 
+/** "<name> (store <number>)": how read_reviews keys a store. */
+const storeKey = (row: Pick<MonthlyProgress["rows"][number], "displayName" | "storeCode">) =>
+  `${row.displayName} (store ${googleStoreNumber(row.storeCode)})`;
+
+/**
+ * The page's "By week" view for read_reviews (port from the sibling app, 18 Dec 2026): per store shown, each week by its
+ * Monday (`yyyy-mm-dd`, Central), oldest first, the last this week so far. Undefined when the weeks were not read.
+ */
+export function byWeekFor(
+  progress: MonthlyProgress,
+  rows: readonly Pick<GoalRow, "storeCode">[],
+): Record<string, Record<string, number>> | undefined {
+  const weekStarts = progress.weekStarts ?? [];
+  if (weekStarts.length === 0) return undefined;
+  const shown = progress.rows.filter((row) => rows.some((entry) => entry.storeCode === row.storeCode));
+  return Object.fromEntries(shown.map((row) => [storeKey(row), Object.fromEntries(weekStarts.map((week, i) => [week, row.weeks?.[i] ?? 0]))]));
+}
+
+/**
+ * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: the leaderboard's "N removed by Google" for read_reviews (18 Dec
+ * 2026): per store shown, each month (`yyyy-mm`, the current one included) with the reviews counted in it that Google
+ * has since removed; a month with none is left out. Undefined when the progress carries none (the flag off).
+ */
+export function removedByGoogleFor(
+  progress: MonthlyProgress,
+  rows: readonly Pick<GoalRow, "storeCode">[],
+): Record<string, Record<string, number>> | undefined {
+  const shown = progress.rows.filter((row) => rows.some((entry) => entry.storeCode === row.storeCode));
+  if (!shown.some((row) => row.removedByGoogle !== undefined)) return undefined;
+  return Object.fromEntries(
+    shown.map((row) => [
+      storeKey(row),
+      Object.fromEntries(progress.months.flatMap((month, i) => ((row.removedByGoogle?.[i] ?? 0) > 0 ? [[month, row.removedByGoogle![i]!]] : []))),
+    ]),
+  );
+}
+
+/** The heading of the "N removed by Google" lines in the months section (18 Dec 2026). */
+export const REMOVED_BY_GOOGLE_HEADING = "Removed by Google since (the leaderboard's \"N removed by Google\")";
+
 export function formatReviewMonthsSection(input: {
   readonly progress: MonthlyProgress;
   /** The page's rows, already narrowed to any store the question names. */
@@ -505,6 +555,20 @@ export function formatReviewMonthsSection(input: {
       lines.push(
         `- ${row.displayName} (store ${googleStoreNumber(row.storeCode)}): ${weekStarts.map((week, i) => `${weekLabel(week)} ${weeks[i] ?? 0}`).join(", ")}. ${weekStarts.length}-week total ${total}.`,
       );
+    }
+  }
+  /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (18 Dec 2026): what Google removed from each month, whenever. */
+  if (rows.some((row) => row.removedByGoogle !== undefined)) {
+    lines.push(
+      "",
+      `${REMOVED_BY_GOOGLE_HEADING}: reviews counted in that month that Google has since taken down, whenever it did, the current month included. The figures above already leave them out. A month not listed for a store had none.`,
+    );
+    for (const row of rows) {
+      const removed = progress.months
+        .map((month, i) => ({ month, count: row.removedByGoogle?.[i] ?? 0 }))
+        .filter(({ count }) => count > 0)
+        .map(({ month, count }) => `${monthName(month)}: ${count} removed by Google`);
+      lines.push(`- ${row.displayName} (store ${googleStoreNumber(row.storeCode)}): ${removed.length > 0 ? removed.join("; ") : "none"}.`);
     }
   }
   /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): absent with it off, and the section is as before. */

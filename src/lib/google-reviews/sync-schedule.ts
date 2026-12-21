@@ -7,7 +7,8 @@
  *
  * Client-safe: plain text, no secret.
  */
-export const REVIEWS_SYNC_SCHEDULE = "Updates every hour at :23. New Google reviews show up here within an hour.";
+/* Sibling app, 18 Dec 2026, on "Updates every hour at :45": "what does this mean". The clock times say it plainly. */
+export const REVIEWS_SYNC_SCHEDULE = "Checks Google for new reviews every hour (1:23, 2:23, 3:23…). A new review shows up here within about an hour.";
 
 /** The cron's minute past the hour, as `vercel.json` schedules `/api/google-reviews/cron`. */
 export const REVIEWS_SYNC_MINUTE = 23;

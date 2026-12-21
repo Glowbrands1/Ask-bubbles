@@ -166,3 +166,29 @@ describe("the red note's schedule is this app's cron", () => {
     expect(REVIEWS_SYNC_SCHEDULE).toContain(`:${REVIEWS_SYNC_MINUTE}`);
   });
 });
+
+describe("every chat reads the same weeks and removals (read_reviews' by_week and removed_by_google)", () => {
+  it("keys each store by name and number; weeks by Monday, oldest first; only months with a removal", async () => {
+    const { byWeekFor, removedByGoogleFor, formatReviewMonthsSection } = await import("@/lib/ai/google-reviews-chat");
+    const today = "2026-12-10";
+    const rules = [row("219"), row("225")];
+    const perMonth = progressMonths(today).map((month) => ({ month, rows: rules }));
+    const perWeek = recentWeekStarts(13, today).map((week, i) => ({ week, rows: [row("219", { qualifyingThisWeek: i }), row("225")] }));
+    const removed: RemovedReview[] = [
+      { id: "x", storeCode: "219", googleReviewId: "g-x", starRating: 5, createdAt: "2026-12-02T16:00:00Z", removedAt: "2026-12-04T16:00:00Z" },
+    ];
+    const progress = monthlyProgress(perMonth, today, undefined, { removed }, undefined, perWeek);
+    const weeks = byWeekFor(progress, [{ storeCode: "219" }])!;
+    const [key] = Object.keys(weeks);
+    expect(key).toMatch(/^Invented 219 \(store .+\)$/);
+    expect(Object.keys(weeks[key!]!)).toEqual(recentWeekStarts(13, today));
+    expect(weeks[key!]!["2026-12-07"]).toBe(12);
+    expect(Object.values(removedByGoogleFor(progress, rules)!)).toEqual([{ "2026-12": 1 }, {}]);
+    // Off: no weeks read, no removals read.
+    expect(byWeekFor(monthlyProgress(perMonth, today), rules)).toBeUndefined();
+    expect(removedByGoogleFor(monthlyProgress(perMonth, today), rules)).toBeUndefined();
+    const text = formatReviewMonthsSection({ progress, rows: rules, ownStoreCodes: new Set() });
+    expect(text).toMatch(/Invented 219 \(store [^)]+\): Dec: 1 removed by Google\./);
+    expect(text).toMatch(/Invented 225 \(store [^)]+\): none\./);
+  });
+});

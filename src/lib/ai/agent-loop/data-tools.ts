@@ -3,6 +3,7 @@ import { isGoogleReviewQuestion } from "@/lib/ai/google-reviews-chat";
 import { loadGoogleReviewsChatBlock } from "@/lib/ai/google-reviews-chat-read";
 import { googleReviewsCloseBufferEnabled, googleReviewsClosedMonthChangesEnabled } from "@/lib/config/chat-quality-flags";
 import { closeDayLabel, closingLabel, closingNote } from "@/lib/google-reviews/close-buffer";
+import { REVIEWS_SYNC_SCHEDULE } from "@/lib/google-reviews/sync-schedule";
 import { assignmentTrackerText, canSeeAssignmentTracker, type AssignmentTracker } from "@/lib/ai-training/assignments";
 import { activePermissionMatrix, canAccessAdminConsole, hasPermission } from "@/lib/permissions";
 import { DOCUMENT_SOURCE_LABEL, DOCUMENT_STATUS_LABEL, KNOWLEDGE_CATEGORY_LABEL } from "@/data/knowledge-taxonomy";
@@ -252,6 +253,14 @@ export const REMOVED_AFTER_CLOSE_NOTE =
 
 const CLOSING_MONTH_NAME = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
+/** The page's "By week" view (18 Dec 2026): what by_week means. */
+export const BY_WEEK_NOTE =
+  "by_week is the Google Reviews page's By week view: per store, qualifying reviews in each of the last 13 weeks, Monday to Sunday, Central, each keyed by its Monday, the last one this week so far.";
+
+/** GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (18 Dec 2026): what removed_by_google means. */
+export const REMOVED_BY_GOOGLE_NOTE =
+  "removed_by_google is the leaderboard's \"N removed by Google\": per store, for each month (the current one included), the reviews counted in it that Google has since taken down; the figures already leave them out, and a month not listed had none.";
+
 /** read_reviews({salon?, period?}): the Google Reviews page's figures, every store, the manager's own marked. */
 export async function readReviews(context: DataToolContext, input: { store?: unknown; period?: unknown }, deps: DataToolDeps = DEFAULT_DATA_TOOL_DEPS): Promise<ToolResult> {
   const block = await deps.loadReviewsBlock({
@@ -279,8 +288,15 @@ export async function readReviews(context: DataToolContext, input: { store?: unk
           },
         }
       : {}),
+    /* The page's "By week" view and the leaderboard's "N removed by Google" (port from the sibling app, 18 Dec 2026). */
+    ...(block.byWeek ? { by_week: block.byWeek } : {}),
+    ...(block.removedByGoogle ? { removed_by_google: block.removedByGoogle } : {}),
+    /* The page's red note: when the figures update. */
+    sync_schedule: REVIEWS_SYNC_SCHEDULE,
     note:
-      "Give only these figures, with the period and the " + appConfig().locationWord + " each is for. The manager's own " + appConfig().locationWordPlural + " are marked; every " + appConfig().locationWord + " is shown, as the Google Reviews page shows them." +
+      "Give only these figures, with the period and the " + appConfig().locationWord + " each is for. The manager's own " + appConfig().locationWordPlural + " are marked; every " + appConfig().locationWord + " is shown, as the Google Reviews page shows them. sync_schedule says when the figures update." +
+      (block.byWeek ? " " + BY_WEEK_NOTE : "") +
+      (block.removedByGoogle ? " " + REMOVED_BY_GOOGLE_NOTE : "") +
       (block.removedAfterClose ? " " + REMOVED_AFTER_CLOSE_NOTE : ""),
   };
 }
@@ -1142,7 +1158,9 @@ export function dataToolSpecs(config: AppConfig) {
     {
       name: "read_reviews",
       description:
-        "The Google Reviews page's figures for every " + place + ", with the manager's own " + places + " marked: qualifying reviews month to date against the monthly goal, this week and last, the average star, and the newest reviews; with L3 (last 3 full months), L6 (last 6 full months), YTD and each month when the manager asks for a period. Narrowed to a " + place + " the manager names." +
+        "The Google Reviews page's figures for every " + place + ", with the manager's own " + places + " marked: qualifying reviews month to date against the monthly goal, this week and last, the average star, the newest reviews, the older reviews held, and when the figures update (sync_schedule); with L3 (last 3 full months), L6 (last 6 full months), YTD, each month and each of the last 13 weeks (by_week) when the manager asks for a period or weekly totals (pass period)." +
+        (googleReviewsClosedMonthChangesEnabled() ? " With the months, removed_by_google: per month, the reviews counted in it that Google has since removed." : "") +
+        " Narrowed to a " + place + " the manager names." +
         (googleReviewsClosedMonthChangesEnabled()
           ? " With the months, removed_after_close: for each closed month, how many reviews counted in it Google removed after the month ended (the month's figure is already after them)."
           : "") +
@@ -1154,7 +1172,7 @@ export function dataToolSpecs(config: AppConfig) {
         type: "object",
         properties: {
           store: { type: "string", description: "A " + place + " the manager named, if any." },
-          period: { type: "string", description: "The period the manager asked about, in their words, if any: e.g. L3, L6, YTD, last 3 months, month by month." },
+          period: { type: "string", description: "The period the manager asked about, in their words, if any: e.g. L3, L6, YTD, last 3 months, month by month, by week, each week." },
         },
         required: [],
       },

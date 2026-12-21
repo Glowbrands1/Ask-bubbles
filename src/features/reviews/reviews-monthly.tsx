@@ -29,6 +29,10 @@ import { cn } from "@/lib/utils/cn";
  * 2026; absent with it off): a closed month whose counted reviews Google removed after it ended carries a small red
  * "N removed" (the full words in its tooltip and for screen readers), not a minus sign: "28 −1" read as 27.
  *
+ * NEWEST FIRST, CENTRED (18 Dec 2026: "can we do recent months first and the later just go inside ... im looking at
+ * january 2026 and its december"; "the alignment is off"). The newest month or week sits beside the store name; the
+ * data stays oldest first, only the columns are reversed. Each figure is centred, its "N removed" under it.
+ *
  * BY WEEK (18 Dec 2026: "i need to see totals for the week then the month … maybe a picklist"): the "Show totals"
  * picklist switches to the last weeks, Monday to Sunday, Central, with their total. There is no weekly target, so no
  * colour.
@@ -67,6 +71,11 @@ function reviewsHref(store: string | null, from: string, to: string): string {
   return `/reviews?${p.toString()}`;
 }
 
+/** Column positions, newest first. */
+function newestFirst(length: number): number[] {
+  return Array.from({ length }, (_, index) => length - 1 - index);
+}
+
 /** The first figure counted as close to a target: 7 of 10. */
 export function closeFrom(target: number): number {
   return Math.max(1, Math.ceil(target * 0.7));
@@ -98,7 +107,6 @@ export function MonthlyTable({
   const [view, setView] = useState<"month" | "week">("month");
   const weekStarts = monthly.weekStarts ?? [];
   const rows = store ? monthly.rows.filter((r) => r.storeCode === store) : monthly.rows;
-  const firstYear = monthly.months[0]!.slice(0, 4);
   /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: the key's line, when a figure on screen carries a removal. */
   const removedShown = rows.some((r) => r.removedAfterClose?.some((count) => count > 0));
   /* The key gives figures when every store shown has the same target, words otherwise. */
@@ -120,12 +128,14 @@ export function MonthlyTable({
 
   const cells = (row: MonthlyStoreRow, code: string | null) => (
     <>
-      {row.months.map((count, i) => {
+      {newestFirst(row.months.length).map((i) => {
+        const count = row.months[i]!;
         const removed = row.removedAfterClose?.[i] ?? 0;
         const removedWords = removed ? `${removed} removed by Google after ${monthEndLabel(monthly.months[i]!)}` : "";
         const tone = code === null ? null : band(count, row.monthlyTarget);
         return (
-          <td key={monthly.months[i]} className="w-16 px-2 py-3 text-right tabular-nums">
+          <td key={monthly.months[i]} className="w-16 px-2 py-3 text-center tabular-nums">
+            <span className="inline-flex flex-col items-center gap-0.5">
             <span
               title={row.beforeCounting[i] ? "Reviews posted this month, before the store started counting toward its goal" : undefined}
               data-band={tone ?? "total"}
@@ -138,13 +148,14 @@ export function MonthlyTable({
             >
               {count}
             </span>
-            {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: absent with it off. */}
+            {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: absent with it off. Under the figure, so it stays centred. */}
             {removed ? (
-              <span title={removedWords} className="ml-1 whitespace-nowrap text-[10px] font-bold text-status-failed">
+              <span title={removedWords} className="whitespace-nowrap text-[10px] leading-none font-bold text-status-failed">
                 <span aria-hidden="true">{removed} removed</span>
                 <span className="sr-only">{removedWords}</span>
               </span>
             ) : null}
+            </span>
           </td>
         );
       })}
@@ -160,10 +171,11 @@ export function MonthlyTable({
 
   const weekCells = (row: MonthlyStoreRow) => (
     <>
-      {weekStarts.map((week, i) => {
+      {newestFirst(weekStarts.length).map((i) => {
+        const week = weekStarts[i]!;
         const count = row.weeks?.[i] ?? 0;
         return (
-          <td key={week} className="w-16 px-2 py-3 text-right tabular-nums">
+          <td key={week} className="w-16 px-2 py-3 text-center tabular-nums">
             <span
               className={cn(
                 "text-[13px]",
@@ -220,7 +232,7 @@ export function MonthlyTable({
         {byWeek ? (
           <p className="mt-1 text-[11.5px] text-muted-foreground">
             Qualifying reviews (3–5★) each store got each week, Monday to Sunday, Central time, counted the same way as
-            the goal table. The last week is this week so far.
+            the goal table. The first week is this week so far.
           </p>
         ) : (
           <ul aria-label="Key" className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-muted-foreground">
@@ -263,10 +275,10 @@ export function MonthlyTable({
               </th>
               {byWeek ? (
                 <>
-                  {weekStarts.map((week, i) => (
-                    <th key={week} scope="col" className={cn(TH, "w-16 px-2 text-right")} title={weekRange(week)}>
+                  {newestFirst(weekStarts.length).map((i) => weekStarts[i]!).map((week, shown) => (
+                    <th key={week} scope="col" className={cn(TH, "w-16 px-2 text-center")} title={weekRange(week)}>
                       {weekName(week)}
-                      {i === weekStarts.length - 1 ? (
+                      {shown === 0 ? (
                         <span className="block text-[10px] font-normal normal-case">to date</span>
                       ) : null}
                     </th>
@@ -278,9 +290,9 @@ export function MonthlyTable({
                 </>
               ) : (
                 <>
-                  {monthly.months.map((month) => (
-                    <th key={month} scope="col" className={cn(TH, "w-16 px-2 text-right")}>
-                      {MONTH(month, month === monthly.months[0] || month.slice(0, 4) !== firstYear)}
+                  {[...monthly.months].reverse().map((month, shown, list) => (
+                    <th key={month} scope="col" className={cn(TH, "w-16 px-2 text-center")}>
+                      {MONTH(month, shown === 0 || month.slice(0, 4) !== list[shown - 1]!.slice(0, 4))}
                       {month === monthly.currentMonth ? (
                         <span className="block text-[10px] font-normal normal-case">to date</span>
                       ) : null}
