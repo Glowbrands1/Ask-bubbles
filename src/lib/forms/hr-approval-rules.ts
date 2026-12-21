@@ -124,7 +124,7 @@ export function mayReadHrDecision(
 
 /**
  * ============================================================================
- * "APPROVED" IS SHOWN TO EVERYONE WHO CAN SEE THE FORM (HR meeting, 9–11 Dec 2026; port from Ask Sunny)
+ * "APPROVED" IS SHOWN TO EVERYONE WHO CAN SEE THE FORM (HR meeting, 9–11 Dec 2026; port from the sibling app)
  * ============================================================================
  *
  * "Make approved CAs clearly labeled 'Approved' for everyone, not just the creator": a colleague could not tell that a
