@@ -443,6 +443,12 @@ function LeaderboardView({
   const closed = g?.context.closed === true;
   // L3 / L6 / YTD (ported from the sibling app, 23 Nov 2026): the Month by month table's totals against target × months.
   const period = g?.context.window ?? null;
+  /*
+   * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED: the month shown is the one still closing (Codex review, 21 Dec 2026). Its summary and
+   * footnote then say it is not final, instead of "month closed" / "final result"; another closed month is final as before.
+   */
+  const closingHere =
+    closed && !period && data?.goals?.closing && g && data.goals.closing.month === g.context.monthStart.slice(0, 7) ? data.goals.closing : null;
   const periodMonths = data?.windowMonths ?? [];
   const periodSpan =
     periodMonths.length > 0
@@ -472,7 +478,7 @@ function LeaderboardView({
               ? period
                 ? `${leaderboardWindowLabel(period)} · ${periodSpan}`
                 : closed
-                ? `${monthName(g.context.monthStart.slice(0, 7))} · month closed`
+                ? `${monthName(g.context.monthStart.slice(0, 7))} · ${closingHere ? closingLabel(closingHere) : "month closed"}`
                 : `${monthLabel(g.context.monthStart)} · day ${g.context.daysElapsed + 1} of ${g.context.daysInMonth}`
               : "Month to date"}
           </p>
@@ -490,7 +496,9 @@ function LeaderboardView({
                       ? "year to date"
                       : "full months"
                     : closed
-                    ? "final result"
+                    ? closingHere
+                      ? "not final yet"
+                      : "final result"
                     : `${daysLeft} day${daysLeft === 1 ? "" : "s"} left`}{" "}
                   · {g.summary.qualifyingMonthToDate} of{" "}
                   {g.summary.combinedTarget} qualifying reviews
@@ -585,12 +593,12 @@ function LeaderboardView({
           &ldquo;Not tracking&rdquo;, not zero.
           {period
             ? ` ${leaderboardWindowLabel(period)} covers ${periodSpan}: each store's figure is its total in the Month by month table on the Overview, against its monthly target for each month covered. Months before a store started counting show the 3–5★ reviews posted that month. There is no pace over a period, so a store short of its total shows “Below goal”.`
-            : closed
+            : closed && !closingHere
             ? " This month has ended, so each store shows its final count with the same rules as the live month; weekly figures only exist for the current month. A month that closed before a store's counting began shows gray “Not counted”."
             : ""}
           {/* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: absent with it off, and once the month is final. */}
-          {closed && !period && data?.goals?.closing
-            ? ` ${closingLabel(data.goals.closing)}: this month is not final yet, so these figures can still change until the closing sync has run.`
+          {closingHere
+            ? ` ${closingLabel(closingHere)}: this month has ended but is not final yet, so each store's count can still change until the closing sync has run.`
             : ""}
           {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (18 Dec 2026): absent with it off. */}
           {Object.values(data?.goals?.removedByGoogle ?? {}).some((count) => count > 0)
