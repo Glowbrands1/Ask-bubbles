@@ -2,7 +2,7 @@ import { editDistance as closeEditDistance } from "@/lib/forms/close-spelling";
 import { quoteNamesOption } from "@/lib/forms/option-label";
 import { whichFormChoice, whichFormEntry, type WhichFormEntry, type WhichFormRecord } from "./which-form";
 import "server-only";
-import { heldForHr, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
+import { heldForHr, hrApprovedShownToAllEnabled, mayReadHrApproved, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
 import { OFFER_PAY_ANNUAL_KEY, OFFER_PAY_BOX_KEYS, OFFER_PAY_HOURLY_KEY, OFFER_PAY_LINE_KEY, OFFER_PAY_STILL_NEEDED_LABEL, hasOfferPayBoxes, offerPayFromWords, offerPayPrinted, routeOfferPay, withOfferPayBoxes } from "@/lib/forms/offer-pay-boxes";
 
 import { keptPlanSteps } from "@/lib/forms/stated-plan-steps";
@@ -2336,6 +2336,8 @@ async function findFormsInPeriod(context: ToolContext, input: { form?: unknown; 
         status: row.status,
         form_date: row.formDate,
         store: salonLabel(row.locationId, row.locationName) ?? `no ${locationWord()}`,
+        // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the AI says "approved by HR" where the Forms Register shows it.
+        ...(hrApprovedShownToAllEnabled() && mayReadHrApproved(actor, row) ? { approved_by_hr: true } : {}),
       })),
       complete,
       counts,
@@ -2666,6 +2668,8 @@ async function findPastFormsRead(context: ToolContext, input: { employee_name?: 
         /* G4 follow-up (QA, 15 Nov 2026): "no salon" in words, so the manager's "the one with no salon" can single it out. */
         store: salonLabel(row.locationId, row.locationName) ?? `no ${locationWord()}`,
         ...(levelText(row.id) ? { level: levelText(row.id) } : {}),
+        // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the AI says "approved by HR" where the Forms Register shows it.
+        ...(hrApprovedShownToAllEnabled() && mayReadHrApproved(actor, row) ? { approved_by_hr: true } : {}),
         choice: choices.get(row)!,
       }));
     /* "Draw me up a coaching document … she already has one" (the live re-run's sun-late-date): none on file is no reason to stop. */
