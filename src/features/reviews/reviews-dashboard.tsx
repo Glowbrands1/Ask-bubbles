@@ -154,7 +154,11 @@ const SECTION_NOTE = "-mt-2 text-[11.5px] text-muted-foreground";
 function SyncedNote({ stores }: { stores: readonly StoreSummary[] | null | undefined }) {
   const synced = lastSyncedStamp(stores);
   return (
-    <Notice tone="critical" icon={<Info />} title="Updated hourly from Google" className="mb-1">
+    <Notice
+      icon={<Info />}
+      title="Updated hourly from Google"
+      className="mb-1 border-[color-mix(in_srgb,var(--status-failed)_28%,transparent)] bg-status-failed-bg text-status-failed"
+    >
       <span data-testid="reviews-sync-schedule">{REVIEWS_SYNC_SCHEDULE}</span>
       {synced ? (
         /* 18 Dec 2026: "can we also mention the time here in CT the last refresh pls". */
