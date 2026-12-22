@@ -9,6 +9,7 @@ import { PageHeader, PageShell } from "@/components/ui/layout";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { useAppStore } from "@/lib/store/app-store";
 
+import { ArchivedChatsButton } from "./archived-chats";
 import { ConversationList } from "./conversation-list";
 
 /**
@@ -76,6 +77,7 @@ export function HistoryScreen() {
             }}
             showHeading={false}
             accountHistory={accountHistory}
+            archivedControl={accountHistory ? <ArchivedChatsButton onOpen={open} /> : undefined}
           />
         </div>
       )}

@@ -43,6 +43,7 @@ import { Composer, type VoiceSendFields } from "./composer";
 import { writeChatAddress } from "./chat-address";
 import { ContextPanel } from "./context-panel";
 import { fileOnlyQuestion, historyWithAttachmentNotes, namesOf, toChatAttachments } from "./attachments";
+import { ArchivedChatsButton } from "./archived-chats";
 import { ConversationList } from "./conversation-list";
 import { HistoryImportButton, ImportLocalHistoryPrompt } from "./import-local-history";
 import { MessageBubble, ThinkingBubble } from "./message-bubble";
@@ -809,6 +810,16 @@ export function ChatScreen() {
                 showHeading={false}
                 accountHistory={accountHistory}
                 importControl={accountHistory ? <HistoryImportButton /> : undefined}
+                archivedControl={
+                  accountHistory ? (
+                    <ArchivedChatsButton
+                      onOpen={(id) => {
+                        setActiveId(id);
+                        setHistoryOpen(false);
+                      }}
+                    />
+                  ) : undefined
+                }
               />
             </div>
           </div>
