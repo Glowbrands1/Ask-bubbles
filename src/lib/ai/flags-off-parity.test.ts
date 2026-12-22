@@ -207,6 +207,12 @@ const UI_PATHS = ["src/app/**/*.tsx", "src/components/**", "src/features/**/*.ts
  * off, it renders as before for every role.
  */
 const ALLOWED_UI = [
+  // ARCHIVED CHATS (Pau, 22 Dec 2026, both apps: "can we do like a 90 day clean up?", then "go ahead" to the nightly
+  // 90-day archive "with a way for managers to reopen an archived chat"): the new dialog, its control in the History
+  // footer, and Clear history reachable when only archived chats are left. Signed-in account history only.
+  "src/features/chat/archived-chats.tsx",
+  "src/features/chat/conversation-list.tsx",
+  "src/features/chat/history-screen.tsx",
   /*
    * DM L10 tab (the Leadership Hub's BCS DM L10, as Ask Sunny's tab; QA, 15 Nov 2026): new pages and components only,
    * shown only when HUB_PARTNER_SECRET is set and the Leadership Hub says the person holds the meeting's role. The

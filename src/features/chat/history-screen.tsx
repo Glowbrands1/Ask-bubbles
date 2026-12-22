@@ -9,6 +9,7 @@ import { PageHeader, PageShell } from "@/components/ui/layout";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { useAppStore } from "@/lib/store/app-store";
 
+import { ArchivedChatsButton } from "./archived-chats";
 import { ConversationList } from "./conversation-list";
 
 /**
@@ -19,7 +20,7 @@ import { ConversationList } from "./conversation-list";
  */
 export function HistoryScreen() {
   const router = useRouter();
-  const { conversations, ready, removeConversation, clearConversations, conversationSyncFailed, accountHistory } =
+  const { conversations, ready, removeConversation, clearConversations, conversationSyncFailed, accountHistory, hasArchivedChats } =
     useAppStore();
   const [error, setError] = useState<string | null>(null);
 
@@ -45,7 +46,7 @@ export function HistoryScreen() {
         </Notice>
       ) : null}
 
-      {ready && conversations.length === 0 ? (
+      {ready && conversations.length === 0 && !hasArchivedChats ? (
         <EmptyState
           icon={<History />}
           title="No conversations yet"
@@ -76,6 +77,8 @@ export function HistoryScreen() {
             }}
             showHeading={false}
             accountHistory={accountHistory}
+            hasArchived={hasArchivedChats}
+            archivedControl={accountHistory ? <ArchivedChatsButton onOpen={open} /> : undefined}
           />
         </div>
       )}
