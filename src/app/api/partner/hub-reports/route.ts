@@ -17,7 +17,7 @@ import type { AccessScope } from "@/types";
  * so a request signed for one route cannot be replayed to read the other.
  *
  * The answer is exactly what the chat's read_store_performance returns (`readStorePerformance`) for an owner across
- * every store: sales, labor or production for the window asked, plus the BCS nightly run's data status. Read only.
+ * every store: sales, labor or production for the window asked, or the monthly inventory, plus the BCS nightly run's data status. Read only.
  * Fails closed: without HUB_REVIEWS_SECRET every request is 404; a bad signature is 401, with no detail.
  */
 export const dynamic = "force-dynamic";

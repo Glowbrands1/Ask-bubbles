@@ -1,3 +1,4 @@
+import { buildInventory, interpretInventory, type InventoryView } from "./build-inventory";
 import { storeHoliday } from "./holidays";
 import { addDays, daysBetween, sumAll } from "./sheet-kit";
 import { REPORT_STORES, type ReportStore } from "./stores";
@@ -8,6 +9,7 @@ import type {
   DailySummaryPayload,
   DisplayParPayload,
   ImportKind,
+  InventoryReportPayload,
   LaborPlanDay,
   ItemCostPayload,
   LaborLyWithheld,
@@ -64,12 +66,13 @@ import { IMPORT_KIND_LABEL, WINDOW_LABEL } from "./types";
  * Woven's scheduled hours go back years.
  */
 
-export type StorePerformanceTab = "sales" | "labor" | "production";
+export type StorePerformanceTab = "sales" | "labor" | "production" | "inventory";
 
 export const TAB_LABEL: Readonly<Record<StorePerformanceTab, string>> = {
   sales: "Sales",
   labor: "Labor",
   production: "Production & Waste",
+  inventory: "Inventory",
 };
 
 export interface Sourced<T> {
@@ -106,6 +109,8 @@ export interface StorePerformanceSources {
   readonly displayPar?: Sourced<DisplayParPayload> | null;
   /** The latest MarketMan item cost export. */
   readonly itemCosts?: Sourced<ItemCostPayload> | null;
+  /** The latest monthly BCS Inventory Report. */
+  readonly inventory?: Sourced<InventoryReportPayload> | null;
 }
 
 export interface StorePerformanceFilters {
@@ -355,6 +360,8 @@ export interface StorePerformanceView {
     readonly wasteThrough: string | null;
     readonly parWeekStarting: string | null;
   };
+  /** The monthly Inventory Report; `period` null until one is imported. */
+  readonly inventory: InventoryView;
 }
 
 /** One earlier fiscal period of the LTP tab. */
@@ -540,7 +547,7 @@ export function buildStorePerformanceView(
 
   const windowDates = week ? weekDates(week) : window === "week" ? null : (summarySheet?.windows[window] ?? null);
   const windowLabel = WINDOW_LABEL[window];
-  const hasData = !!(summarySheet || sources.laborReview || sources.production || sources.productionWaste || sources.schedule.length > 0);
+  const hasData = !!(summarySheet || sources.laborReview || sources.production || sources.productionWaste || sources.inventory || sources.schedule.length > 0);
 
   const salesDays = new Map<string, ConsolidatedDay>((sources.salesDays ?? sources.consolidated?.payload.days ?? []).map((day) => [`${day.storeId}|${day.date}`, day]));
   const weekDays = windowDates?.start && windowDates.end && week ? datesFrom(windowDates.start, windowDates.end) : [];
@@ -558,10 +565,14 @@ export function buildStorePerformanceView(
   const sales = buildSales(sources, summarySheet, context, stores);
   const labor = buildLabor(sources, summarySheet, context, stores, asOf);
   const production = buildProduction(sources, context, stores);
+  const inventory = buildInventory(sources.inventory?.payload ?? null, stores);
 
   const reportDate = sources.reportDate ?? asOf;
   const reportDateNote = reportDateGap(reportDate, asOf);
-  const summary = interpret({ tab, window: context, stores, sales, labor, production });
+  const summary =
+    tab === "inventory"
+      ? interpretInventory(inventory, stores.length === 1 ? stores[0].name : `the ${stores.length} stores`)
+      : interpret({ tab, window: context, stores, sales, labor, production });
 
   return {
     hasData,
@@ -579,10 +590,11 @@ export function buildStorePerformanceView(
     storeChoices,
     stores,
     sources: sourceLines(sources),
-    summary: reportDateNote ? { ...summary, points: [reportDateNote, ...summary.points] } : summary,
+    summary: reportDateNote && tab !== "inventory" ? { ...summary, points: [reportDateNote, ...summary.points] } : summary,
     sales,
     labor,
     production,
+    inventory,
   };
 }
 
@@ -596,6 +608,7 @@ function sourceLines(sources: StorePerformanceSources): SourceLine[] {
   add("labor_review", sources.laborReview);
   add("production", sources.production);
   add("production_waste", sources.productionWaste);
+  add("inventory_report", sources.inventory ?? null);
   add("display_par", sources.displayPar ?? null);
   add("item_cost", sources.itemCosts ?? null);
   if (sources.scheduleSource) {

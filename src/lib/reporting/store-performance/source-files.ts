@@ -76,6 +76,7 @@ export function expiresAtFor(importedAt: Date): string {
 function contentTypeFor(fileName: string): string {
   const name = fileName.toLowerCase();
   if (name.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (name.endsWith(".xlsm")) return "application/vnd.ms-excel.sheet.macroEnabled.12";
   if (name.endsWith(".xlsb")) return "application/vnd.ms-excel.sheet.binary.macroEnabled.12";
   if (name.endsWith(".xls")) return "application/vnd.ms-excel";
   if (name.endsWith(".csv")) return "text/csv";

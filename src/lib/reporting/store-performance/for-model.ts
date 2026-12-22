@@ -1,5 +1,6 @@
+import { INVENTORY_REASON, type InventoryCompsRow, type InventoryRow } from "./build-inventory";
 import { fmtChange, fmtCount, fmtDate, fmtHours, fmtMoney, fmtPct, fmtRange } from "./format";
-import { WINDOW_LABEL } from "./types";
+import { WINDOW_LABEL, type InventoryChange } from "./types";
 import { PENDING_REASON, type PlanGap, type StorePerformanceView, type ViewStore } from "./view";
 
 /**
@@ -28,7 +29,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
   if (!view.hasData) {
     return {
       figures: "none",
-      note: "No Store Performance files are imported yet (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events, Woven scheduled hours, Woven Labor Plan). Say so plainly and that an administrator imports them on Reports > Store Performance. Never give a figure.",
+      note: "No Store Performance files are imported yet (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events, Inventory Report, Woven scheduled hours, Woven Labor Plan). Say so plainly and that an administrator imports them on Reports > Store Performance. Never give a figure.",
     };
   }
   if (view.storeChoices.length === 0) {
@@ -179,6 +180,8 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
     };
   }
 
+  if (filters.tab === "inventory") return { ...base, ...inventoryForModel(view), note: NOTE };
+
   const { sales } = view;
   const row = (r: NonNullable<typeof sales.totals>) => ({
     store: storeName(r.store),
@@ -229,5 +232,87 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
   };
 }
 
+/**
+ * The Inventory tab: the latest monthly BCS Inventory Report. Its own period replaces the window: nothing on it is a
+ * day, a week or a period to date.
+ */
+function inventoryForModel(view: StorePerformanceView): Record<string, unknown> {
+  const { inventory } = view;
+  const monthly = { view: "Inventory", windows_available: ["none: the Inventory Report is monthly, for one whole fiscal period"] };
+  if (!inventory.period) {
+    return {
+      ...monthly,
+      period: pending(INVENTORY_REASON.missing),
+      through: pending(INVENTORY_REASON.missing),
+      window: pending(INVENTORY_REASON.missing),
+      inventory: pending(INVENTORY_REASON.missing),
+    };
+  }
+  const dates = fmtRange(inventory.periodDates?.start, inventory.periodDates?.end);
+  const money = (value: number | null, reason: string = INVENTORY_REASON.cell): Figure => fmtMoney(value) ?? pending(reason);
+  const pct = (value: number | null): Figure => fmtPct(value) ?? pending(INVENTORY_REASON.cell);
+  const counted = (value: InventoryChange) => ({ start: money(value.start), end: money(value.end), change: money(value.change) });
+  const row = (r: InventoryRow) => ({
+    store: storeName(r.store),
+    total: counted(r.total),
+    raw_materials: counted(r.raw_materials),
+    finished_goods: counted(r.finished_goods),
+    packaging: counted(r.packaging),
+  });
+  const cogs = (r: NonNullable<typeof inventory.cogsTotals>) => ({
+    store: storeName(r.store),
+    revenue: money(r.revenue),
+    cogs_a: money(r.cogsA),
+    cogs_a_pct_of_revenue: pct(r.cogsAPct),
+    cogs_b: money(r.cogsB),
+    cogs_b_pct_of_revenue: pct(r.cogsBPct),
+    shrink: money(r.shrink),
+    cost_of_goods_produced: money(r.cogProduced),
+    raw_materials_and_packaging: {
+      beginning_inventory: money(r.rawBeginning),
+      last_period_open_orders: money(r.lastOpenOrders),
+      last_period_partial_orders: money(r.lastPartialOrders),
+      marketman_purchases: money(r.purchases),
+      this_period_open_orders: money(r.openOrders),
+      this_period_partial_orders: money(r.partialOrders),
+      transfers_out: money(r.rawTransfersOut),
+      transfers_in: money(r.rawTransfersIn),
+      ending_inventory: money(r.rawEnding),
+      starting_packaging: money(r.packagingStart),
+      ending_packaging: money(r.packagingEnd),
+    },
+    finished_goods: {
+      beginning_inventory: money(r.finishedBeginning),
+      transfers_out: money(r.finishedTransfersOut),
+      transfers_in: money(r.finishedTransfersIn),
+      ending_inventory: money(r.finishedEnding),
+    },
+  });
+  return {
+    ...monthly,
+    period: inventory.period,
+    through: fmtDate(inventory.periodDates?.end),
+    window: { name: `The whole fiscal period ${inventory.period}`, dates },
+    headline: inventory.cards.map((card) => ({ [card.label]: card.value ?? pending(card.pendingReason ?? INVENTORY_REASON.cell), ...(card.note ? { note: card.note } : {}), detail: card.helper })),
+    inventory_by_store: inventory.rows.map(row),
+    ...(inventory.totals && inventory.rows.length > 1 ? { inventory_total: row(inventory.totals) } : {}),
+    cogs_by_store: inventory.cogsRows.map(cogs),
+    ...(inventory.cogsTotals && inventory.cogsRows.length > 1 ? { cogs_total: cogs(inventory.cogsTotals) } : {}),
+    how_cogs_works:
+      "COGS A is worked out by the file from counts, purchases, orders and transfers; COGS B is the file's second cost figure; shrink = COGS A less COGS B. The file does not say more about how COGS B is made: do not explain it further.",
+    ending_inventory_by_period: inventory.comps.map((table) => {
+      const comps = (r: InventoryCompsRow) => ({
+        store: storeName(r.store),
+        vs_period_before: r.change === null ? pending(INVENTORY_REASON.cell) : `${fmtMoney(r.change)} (${fmtChange(r.changePct) ?? "no percent"})`,
+        same_period_last_year: money(r.lastYear, r.lastYearReason ?? undefined),
+        vs_last_year: fmtChange(r.vsLastYear) ?? pending(r.lastYearReason ?? INVENTORY_REASON.cell),
+        by_period: Object.fromEntries(table.periods.map((period, index) => [period, money(r.values[index], r.reasons[index] ?? undefined)])),
+      });
+      return { category: table.label, by_store: table.rows.map(comps), ...(table.totals && table.rows.length > 1 ? { total: comps(table.totals) } : {}) };
+    }),
+    ...(inventory.withheldNote ? { periods_withheld: inventory.withheldNote } : {}),
+  };
+}
+
 const NOTE =
-  "These are the figures on Reports > Store Performance for this person's stores, as the page shows them. Quote them as written. A value starting \"pending:\" is not available yet, one starting \"no data:\" is not in the files for that week, and a Labor Plan or Actual % of plan starting \"Pending:\" means Woven's daily Labor Plan has no plan yet for the dates it names: say so and why, never estimate it or fill it in. Other views: tab sales, labor or production; windows day, wtd, ptd, ytd, or week with week YYYY-MM-DD (the Monday of a complete fiscal week, Monday to Sunday; last year is the same fiscal week).";
+  "These are the figures on Reports > Store Performance for this person's stores, as the page shows them. Quote them as written. A value starting \"pending:\" is not available yet, one starting \"no data:\" is not in the files for that week, and a Labor Plan or Actual % of plan starting \"Pending:\" means Woven's daily Labor Plan has no plan yet for the dates it names: say so and why, never estimate it or fill it in. Other views: tab sales, labor, production or inventory (the monthly Inventory Report: inventory value, COGS and shrink); windows day, wtd, ptd, ytd, or week with week YYYY-MM-DD (the Monday of a complete fiscal week, Monday to Sunday; last year is the same fiscal week).";

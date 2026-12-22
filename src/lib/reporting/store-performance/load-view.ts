@@ -6,6 +6,7 @@ import { loadStorePerformanceSources, StorePerformanceStoreError } from "./repos
 import { REPORT_STORES, resolveReportStore } from "./stores";
 import type { WindowKey } from "./types";
 import {
+  TAB_LABEL,
   buildStorePerformanceView,
   type StorePerformanceFilters,
   type StorePerformanceTab,
@@ -41,7 +42,8 @@ export type StorePerformanceLoad =
   | { readonly status: "ok"; readonly view: StorePerformanceView }
   | { readonly status: "not_set_up" | "failed"; readonly message: string };
 
-const TABS: readonly StorePerformanceTab[] = ["sales", "labor", "production"];
+/** The report's own tabs: one added to TAB_LABEL (Bonus, once its structure is final) is accepted here with no other change. */
+const TABS = Object.keys(TAB_LABEL) as StorePerformanceTab[];
 const WINDOWS: readonly WindowKey[] = ["day", "wtd", "ptd", "ytd", "week"];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 

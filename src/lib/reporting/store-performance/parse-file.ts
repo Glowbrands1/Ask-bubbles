@@ -3,6 +3,7 @@ import { readWorkbook, sheetViewFromGrid } from "../workbook";
 import { looksLikeXlsb, readXlsbWorkbook } from "../xlsb";
 
 import { parseDailySummary } from "./parse-daily-summary";
+import { parseInventoryReport } from "./parse-inventory";
 import { costSheetOf, looksLikeDisplayParForm, parseDisplayParForm, parseItemCosts } from "./parse-par";
 import {
   looksLikeWovenCsv,
@@ -78,13 +79,15 @@ export async function parseImportFile(fileName: string, bytes: Uint8Array, now: 
       return parseProduction(workbook);
     case "production_waste":
       return parseProductionWaste(workbook);
+    case "inventory_report":
+      return parseInventoryReport(workbook);
     default: {
       if (looksLikeDisplayParForm(workbook)) return parseDisplayParForm(workbook);
       const costs = costSheetOf(workbook);
       if (costs) return parseItemCosts(costs, today);
       throw new ReportParseError(
         "unsupported_workbook",
-        `"${safeName(fileName)}" is not one of the files this page reads (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events, the BCS Product Display Quantity Form, or MarketMan's cost export).`,
+        `"${safeName(fileName)}" is not one of the files this page reads (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events, Inventory Report, the BCS Product Display Quantity Form, or MarketMan's cost export).`,
       );
     }
   }
@@ -119,6 +122,8 @@ export function summarizeImport(payload: ImportPayload): ImportSummary {
     case "production":
     case "production_waste":
       return { ...base, asOf: payload.asOf, periodLabel: null, storesMatched: payload.stores.length, rows: payload.stores.length };
+    case "inventory_report":
+      return { ...base, asOf: payload.asOf, periodLabel: payload.periodLabel, storesMatched: payload.stores.length, rows: payload.stores.length };
     case "woven_schedule":
       return {
         ...base,

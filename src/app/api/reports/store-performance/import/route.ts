@@ -10,7 +10,7 @@ import { importBatchProblem, importFiles } from "@/lib/reporting/store-performan
  * "Add an upload/import so newer files with the same layout can be loaded later").
  *
  * POST multipart, one or more `file` fields: the BCS Daily Summary, Consolidated, Labor Review, Production or
- * Production & Waste Events workbook (.xlsx), the BCS Product Display Quantity Form (.xlsb), MarketMan's item cost
+ * Production & Waste Events workbook (.xlsx), the monthly Inventory Report (.xlsm), the BCS Product Display Quantity Form (.xlsb), MarketMan's item cost
  * export (.csv or .xlsx), or the Woven scheduled-hours, Labor Plan or daily Labor Plan CSV. Each file is recognised by its own
  * tabs and headers, read, and saved (`saveImport`); the answer lists, per file, what it was, its report date, how
  * many of the seven stores it matched and which other stores it left out. Never a figure.

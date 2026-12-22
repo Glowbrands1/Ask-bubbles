@@ -13,12 +13,13 @@ const UP = "20261214001000_store_performance";
 const PLAN_UP = "20261214002000_store_labor_plan";
 const PLAN_DAYS_UP = "20261215001000_store_labor_plan_days";
 const PAR_UP = "20261214003000_store_performance_par";
+const INVENTORY_UP = "20261222001000_store_performance_inventory";
 const read = (path: string) => readFileSync(new URL(`../../../../supabase/${path}`, import.meta.url), "utf8");
 const SHA = "a".repeat(64);
 
 let t: KnowledgeTestDatabase;
 beforeEach(async () => {
-  t = await createMigratedTestDatabase([...BASE, UP, PLAN_UP, PAR_UP, PLAN_DAYS_UP]);
+  t = await createMigratedTestDatabase([...BASE, UP, PLAN_UP, PAR_UP, PLAN_DAYS_UP, INVENTORY_UP]);
 });
 afterEach(async () => {
   await t.close();
@@ -40,6 +41,16 @@ describe("store performance tables", () => {
     await q(insert, ["display_par", SHA]);
     await q(insert, ["item_cost", "c".repeat(64)]);
     await expect(q(insert, ["par", "d".repeat(64)])).rejects.toThrow();
+  });
+
+  it("take the monthly Inventory Report as one more kind, and its rollback removes only that", async () => {
+    const insert = `insert into public.store_performance_imports (kind, as_of, period_label, file_name, sha256, payload) values ($1, '2026-11-22', 'P11-26', 'f.xlsm', $2, '{}'::jsonb)`;
+    await q(insert, ["inventory_report", SHA]);
+    await q(insert, ["item_cost", "c".repeat(64)]);
+    await t.db.exec(read("rollbacks/20261222001000_store_performance_inventory_down.sql"));
+    await t.db.exec(read("rollbacks/20261222001000_store_performance_inventory_down.sql"));
+    expect(await q(`select kind from public.store_performance_imports`)).toEqual([{ kind: "item_cost" }]);
+    await expect(q(insert, ["inventory_report", SHA])).rejects.toThrow();
   });
 
   it("a Woven day not published holds no hours: pending, never zero", async () => {
