@@ -3,7 +3,7 @@
  * STORE PERFORMANCE — WHAT EACH IMPORTED FILE BECOMES
  * ============================================================================
  *
- * Seven source files feed the Store Performance report, each read by its own
+ * Eight source files feed the Store Performance report, each read by its own
  * parser into one of the payloads below and stored as one import row
  * (`store_performance_imports`), except the Woven CSVs: the schedule
  * becomes one row per store-day (`store_schedule_days`), the weekly Labor
@@ -21,6 +21,7 @@ export type ImportKind =
   | "consolidated"
   | "production"
   | "production_waste"
+  | "inventory_report"
   | "labor_review"
   | "woven_schedule"
   | "woven_labor_plan"
@@ -33,6 +34,7 @@ export const IMPORT_KIND_LABEL: Readonly<Record<ImportKind, string>> = {
   consolidated: "BCS Consolidated report pack",
   production: "BCS Production",
   production_waste: "BCS Production & Waste Events",
+  inventory_report: "BCS Inventory Report",
   labor_review: "BCS Labor Review",
   woven_schedule: "Woven scheduled hours (CSV)",
   woven_labor_plan: "Woven Labor Plan (CSV)",
@@ -274,6 +276,91 @@ export interface ProductionWastePayload {
   readonly excluded: readonly string[];
 }
 
+/* ------------------------------------------------- monthly inventory (Dec 2026) --- */
+
+export type InventoryCategory = "finished_goods" | "raw_materials" | "packaging";
+
+/** A category's count value at the start and the end of the period, in dollars, as Inv. Summary prints them. */
+export interface InventoryChange {
+  readonly start: number | null;
+  readonly end: number | null;
+  readonly change: number | null;
+}
+
+export interface InventoryStore extends Readonly<Record<InventoryCategory, InventoryChange>> {
+  readonly storeId: string;
+  readonly total: InventoryChange;
+}
+
+/**
+ * One store's row on the COGS Report tab, in dollars (percents are fractions), as the file prints it.
+ *
+ *   cogProduced = rawBeginning + open and partial orders of the last period + purchases − open and partial orders of
+ *                 this period − transfers out + transfers in − rawEnding + packagingStart − packagingEnd
+ *   cogsA       = cogProduced + finishedBeginning − finished transfers out + in − finishedEnding
+ *   shrink      = cogsA − cogsB
+ *
+ * cogsB is the recipe cost of the items sold (MarketMan Product Mix Summary, Total Value). Open orders are sent and not
+ * received or invoiced at period end; partial orders are invoice lines with an open quantity credit (Pau, 22 Dec 2026;
+ * docs/store-performance-inventory-builder.md).
+ *
+ * Read from the file, never recomputed.
+ */
+export interface InventoryCogsStore {
+  readonly storeId: string;
+  readonly rawBeginning: number | null;
+  readonly lastOpenOrders: number | null;
+  readonly lastPartialOrders: number | null;
+  readonly purchases: number | null;
+  readonly openOrders: number | null;
+  readonly partialOrders: number | null;
+  readonly rawTransfersOut: number | null;
+  readonly rawTransfersIn: number | null;
+  readonly rawEnding: number | null;
+  readonly packagingStart: number | null;
+  readonly packagingEnd: number | null;
+  readonly cogProduced: number | null;
+  readonly finishedBeginning: number | null;
+  readonly finishedTransfersOut: number | null;
+  readonly finishedTransfersIn: number | null;
+  readonly finishedEnding: number | null;
+  readonly cogsA: number | null;
+  readonly revenue: number | null;
+  readonly cogsAPct: number | null;
+  readonly cogsB: number | null;
+  readonly cogsBPct: number | null;
+  readonly shrink: number | null;
+}
+
+/** One Comps tab: a category's ending inventory by period, newest first. */
+export interface InventoryComps {
+  readonly category: InventoryCategory;
+  /** "2026 P11", "2026 P10" … as the tab's headers print them. */
+  readonly periods: readonly string[];
+  /** By store id, one value per period, in the order of `periods`. */
+  readonly byStore: Readonly<Record<string, readonly (number | null)[]>>;
+}
+
+export interface InventoryReportPayload {
+  readonly kind: "inventory_report";
+  /** "2026 P11", as every tab prints it. */
+  readonly period: string;
+  /** The same period in the other files' form: "P11-26". */
+  readonly periodLabel: string;
+  readonly periodStart: string;
+  /** The fiscal period's last day (`fiscal-periods.ts`): the file prints no date of its own. */
+  readonly asOf: string;
+  readonly stores: readonly InventoryStore[];
+  readonly cogs: readonly InventoryCogsStore[];
+  readonly comps: readonly InventoryComps[];
+  /**
+   * Store-periods whose three Comps tabs all print the SAME amount: one figure pasted into every category, so none of
+   * them is the category's own. Their values are null in `comps`, and the page and the AI say why.
+   */
+  readonly withheldComps: readonly { readonly storeId: string; readonly period: string }[];
+  readonly excluded: readonly string[];
+}
+
 /** One store's row on one Labor Review tab. */
 export interface LaborReviewStore {
   readonly storeId: string;
@@ -378,6 +465,7 @@ export type ImportPayload =
   | ConsolidatedPayload
   | ProductionPayload
   | ProductionWastePayload
+  | InventoryReportPayload
   | LaborReviewPayload
   | WovenSchedulePayload
   | WovenLaborPlanPayload

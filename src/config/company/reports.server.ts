@@ -22,7 +22,7 @@ export type ReportBriefingLoader = (input: ReportBriefingLoaderInput) => Promise
 
 /**
  * Store Performance (Pau, 14 Dec 2026): the page's own view (`loadStorePerformanceView`) under the asker's scope, as
- * the loop's read_store_performance returns it. The view (labor or production) and the window come from the question's
+ * the loop's read_store_performance returns it. The view (labor, production or inventory) and the window come from the question's
  * words; the default is sales, period to date.
  */
 const storePerformanceBriefing: ReportBriefingLoader = async ({ question, scope }) => {
@@ -31,7 +31,7 @@ const storePerformanceBriefing: ReportBriefingLoader = async ({ question, scope 
     import("@/lib/reporting/store-performance/for-model"),
   ]);
   const q = question.toLowerCase();
-  const tab = /\b(waste|production|produced|par|on hand)\b/.test(q) ? "production" : /\b(hours?|labor|labour|schedul\w*|staffing|per hour)\b/.test(q) ? "labor" : "sales";
+  const tab = /\b(cogs|cost of goods|shrink(age)?|inventory report)\b/.test(q) ? "inventory" : /\b(waste|production|produced|par|on hand)\b/.test(q) ? "production" : /\b(inventory|raw materials?|packaging)\b/.test(q) ? "inventory" : /\b(hours?|labor|labour|schedul\w*|staffing|per hour)\b/.test(q) ? "labor" : "sales";
   const window = /\b(ytd|year to date|this year)\b/.test(q) ? "ytd" : /\b(wtd|week to date|this week)\b/.test(q) ? "wtd" : /\b(yesterday|today|daily)\b/.test(q) ? "day" : "ptd";
   const loaded = await loadStorePerformanceView(scope, { tab, window });
   if (loaded.status !== "ok" || !loaded.view.hasData) return null;

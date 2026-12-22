@@ -11,6 +11,7 @@ import type {
   DailySummaryPayload,
   DisplayParPayload,
   ImportKind,
+  InventoryReportPayload,
   ItemCostPayload,
   ImportPayload,
   LaborPlanDay,
@@ -301,7 +302,7 @@ export async function loadStorePerformanceSources(input: {
 }): Promise<StorePerformanceSources> {
   const dates = await reportDates();
   const reportDate = input.reportDate && dates.includes(input.reportDate) ? input.reportDate : (dates[0] ?? null);
-  const [dailySummary, consolidated, laborReview, production, productionWaste, scheduleSource, salesDays, planDays, displayPar, itemCosts] = await Promise.all([
+  const [dailySummary, consolidated, laborReview, production, productionWaste, scheduleSource, salesDays, planDays, displayPar, itemCosts, inventory] = await Promise.all([
     latest<DailySummaryPayload>("daily_summary", reportDate),
     latest<ConsolidatedPayload>("consolidated", reportDate),
     latest<LaborReviewPayload>("labor_review", reportDate),
@@ -312,6 +313,9 @@ export async function loadStorePerformanceSources(input: {
     laborPlanDays(input.storeIds),
     latest<DisplayParPayload>("display_par", null),
     latest<ItemCostPayload>("item_cost", null),
+    // Monthly. Its date is the fiscal period's last day, which is after the report date when the file is built before
+    // the period closes: the newest report date reads the newest file, an earlier one the file of its own time.
+    latest<InventoryReportPayload>("inventory_report", reportDate === (dates[0] ?? null) ? null : reportDate),
   ]);
 
   // The Woven days the view reads: the year to date through the end of the period, and the same days last year.
@@ -324,5 +328,5 @@ export async function loadStorePerformanceSources(input: {
 
   // Ranges can overlap: keep one row per store-day.
   const unique = [...new Map(schedule.map((day) => [`${day.storeId}|${day.date}`, day])).values()];
-  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, reportDate, salesDays, displayPar, itemCosts, laborPlanDays: planDays.days, laborPlanDaysSource: planDays.source };
+  return { dailySummary, consolidated, laborReview, production, productionWaste, schedule: unique, scheduleSource, reportDates: dates, reportDate, salesDays, displayPar, itemCosts, inventory, laborPlanDays: planDays.days, laborPlanDaysSource: planDays.source };
 }

@@ -107,6 +107,7 @@ const STORE_PERFORMANCE_READER: PageReader = {
     "scheduled hours (Labor Review, Woven) against last year and sales per scheduled hour",
     "hours worked (Revel), Labor Plan and Actual % of Plan (Woven's daily plan over the window's days, else complete weeks; pending until supplied)",
     "waste, production entries, on hand, par units and par value (display form × MarketMan cost)",
+    "the monthly Inventory Report: inventory value by category, COGS A and B, shrink, and each period's ending inventory",
   ],
   periods: ["a day", "week to date", "period to date", "year to date", "each fiscal period", "a complete fiscal week (Monday to Sunday)", "the rest of the period's schedule"],
   replayCase: "dec14-store-performance-reaches-the-model",

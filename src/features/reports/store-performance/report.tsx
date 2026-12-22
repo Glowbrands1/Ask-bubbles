@@ -15,6 +15,13 @@ import {
   fmtPct,
   fmtRange,
 } from "@/lib/reporting/store-performance/format";
+import {
+  INVENTORY_REASON,
+  signedMoney,
+  type CogsRow,
+  type InventoryCompsRow,
+  type InventoryRow,
+} from "@/lib/reporting/store-performance/build-inventory";
 import { WINDOW_LABEL, type WindowKey } from "@/lib/reporting/store-performance/types";
 import {
   PENDING_REASON,
@@ -117,7 +124,7 @@ export function StorePerformanceReport({
       ) : !view.hasData ? (
         <Notice tone="attention" title="No report files are imported yet">
           This report reads Buff City Soap&apos;s own files: the BCS Daily Summary, Consolidated, Labor Review, Production and
-          Production &amp; Waste Events workbooks, and the Woven scheduled-hours, Labor Plan and daily Labor Plan CSVs.{" "}
+          Production &amp; Waste Events workbooks, the monthly Inventory Report, and the Woven scheduled-hours, Labor Plan and daily Labor Plan CSVs.{" "}
           {canImport ? "Import them below." : "An administrator imports them on this page."} Nothing on this page is sample data.
         </Notice>
       ) : (
@@ -126,6 +133,7 @@ export function StorePerformanceReport({
           {tab === "sales" ? <SalesTab view={view} /> : null}
           {tab === "labor" ? <LaborTab view={view} /> : null}
           {tab === "production" ? <ProductionTab view={view} /> : null}
+          {tab === "inventory" ? <InventoryTab view={view} /> : null}
           <Sources view={view} downloads={sourceDownloads} />
         </>
       )}
@@ -138,11 +146,15 @@ export function StorePerformanceReport({
 /* ------------------------------------------------------------- chrome --- */
 
 function Provenance({ view }: { view: StorePerformanceView }) {
-  if (!view.asOf) return null;
+  // The Inventory tab has its own month: the band never puts the daily files' period or date over it.
+  const inventoryTab = view.filters.tab === "inventory";
+  const period = inventoryTab ? view.inventory.period : view.periodLabel;
+  const through = inventoryTab ? (view.inventory.periodDates?.end ?? null) : view.asOf;
+  if (!through) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5 sm:self-end">
-      {view.periodLabel ? <BandChip>{view.periodLabel}</BandChip> : null}
-      <BandChip>Through {fmtDate(view.asOf)}</BandChip>
+      {period ? <BandChip>{period}</BandChip> : null}
+      <BandChip>Through {fmtDate(through)}</BandChip>
       <BandChip>
         {view.stores.length} of {view.storeChoices.length} stores
       </BandChip>
@@ -213,7 +225,8 @@ function ChipGroup({ label, children }: { label: string; children: React.ReactNo
 function Filters({ view, href }: { view: StorePerformanceView; href: (change: Params) => string }) {
   const { filters } = view;
   // Production & Waste comes for the period to date or by fiscal week; the other windows are sales and labor only.
-  const windows = filters.tab === "production" ? view.windowsAvailable.filter((key) => key === "ptd" || key === "week") : view.windowsAvailable;
+  // The Inventory Report is for one whole fiscal period, so it has no window to choose.
+  const windows = filters.tab === "inventory" ? [] : filters.tab === "production" ? view.windowsAvailable.filter((key) => key === "ptd" || key === "week") : view.windowsAvailable;
   const activeWindow = filters.tab === "production" && filters.window !== "week" ? "ptd" : filters.window;
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
@@ -821,6 +834,111 @@ function ParValue({ row }: { row: ProductionRow }) {
       <span>{fmtMoney(row.parValue)}</span>
       <span className="text-[10.5px] font-normal whitespace-nowrap text-muted-foreground">{row.parNote}</span>
     </span>
+  );
+}
+
+/* --------------------------------------------------------- inventory --- */
+
+const money = (value: number | null, reason: string = INVENTORY_REASON.cell) => <OrPending value={fmtMoney(value)} reason={reason} />;
+/** Kept on one line: a browser may break after the minus sign. */
+const signed = (value: number | null) => (
+  <span className="whitespace-nowrap">
+    <OrPending value={signedMoney(value)} reason={INVENTORY_REASON.cell} />
+  </span>
+);
+const percent = (value: number | null) => <OrPending value={fmtPct(value)} reason={INVENTORY_REASON.cell} />;
+
+/** The monthly BCS Inventory Report's five tabs: Inv. Summary, COGS Report and the three Comps (Dec 2026). */
+function InventoryTab({ view }: { view: StorePerformanceView }) {
+  const { inventory } = view;
+  if (!inventory.period) {
+    return (
+      <Notice title="No Inventory Report yet">
+        The BCS Inventory Report is monthly. Inventory by store, cost of goods sold, shrink and each period&apos;s ending inventory show here
+        once its workbook is imported. Nothing is estimated in the meantime.
+      </Notice>
+    );
+  }
+  const span = fmtRange(inventory.periodDates?.start, inventory.periodDates?.end);
+  const when = `${inventory.period}${span ? `, ${span}` : ""}`;
+  const groups = [
+    { key: "total", label: "Total" },
+    { key: "raw_materials", label: "Raw materials" },
+    { key: "finished_goods", label: "Finished goods" },
+    { key: "packaging", label: "Packaging" },
+  ] as const;
+  const summaryColumns: Column<InventoryRow>[] = [
+    { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
+    ...groups.flatMap(({ key, label }): Column<InventoryRow>[] => [
+      { key: `${key}-start`, label, hint: "Start", align: "right", render: (row) => money(row[key].start) },
+      { key: `${key}-end`, label, hint: "End", align: "right", render: (row) => money(row[key].end) },
+      { key: `${key}-change`, label, hint: "$ change", align: "right", render: (row) => signed(row[key].change) },
+    ]),
+  ];
+  const amount = (key: Exclude<keyof CogsRow, "store">, label: string, hint?: string): Column<CogsRow> => ({ key, label, hint, align: "right", render: (row) => money(row[key]) });
+  const cogsColumns: Column<CogsRow>[] = [
+    { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
+    amount("revenue", "Revenue"),
+    amount("cogsA", "COGS A"),
+    { key: "cogsAPct", label: "COGS A %", align: "right", render: (row) => percent(row.cogsAPct) },
+    amount("cogsB", "COGS B"),
+    { key: "cogsBPct", label: "COGS B %", align: "right", render: (row) => percent(row.cogsBPct) },
+    amount("shrink", "Shrink", "A less B"),
+  ];
+  const RAW = "Raw & packaging";
+  const FINISHED = "Finished goods";
+  const inputColumns: Column<CogsRow>[] = [
+    { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
+    amount("rawBeginning", "Beginning", RAW),
+    amount("lastOpenOrders", "Last open orders", RAW),
+    amount("lastPartialOrders", "Last partial orders", RAW),
+    amount("purchases", "Purchases", "MarketMan"),
+    amount("openOrders", "Open orders", RAW),
+    amount("partialOrders", "Partial orders", RAW),
+    amount("rawTransfersOut", "Transfers out", RAW),
+    amount("rawTransfersIn", "Transfers in", RAW),
+    amount("rawEnding", "Ending", RAW),
+    amount("packagingStart", "Packaging start"),
+    amount("packagingEnd", "Packaging end"),
+    amount("cogProduced", "COG produced"),
+    amount("finishedBeginning", "Beginning", FINISHED),
+    amount("finishedTransfersOut", "Transfers out", FINISHED),
+    amount("finishedTransfersIn", "Transfers in", FINISHED),
+    amount("finishedEnding", "Ending", FINISHED),
+  ];
+  return (
+    <>
+      <Cards cards={inventory.cards} m={false} />
+      <Panel title="Inventory by store" description={`${when}. Counted value at the start and end of the period (BCS Inventory Report, Inv. Summary).`}>
+        <Table caption="Inventory by store" rows={inventory.rows} columns={summaryColumns} rowKey={(row) => row.store.id} footer={inventory.rows.length > 1 ? inventory.totals : null} minWidth={1300} />
+      </Panel>
+      <Panel title="Cost of goods sold by store" description={`${when}. COGS A is what was used, from counts, purchases, orders and transfers. COGS B is the recipe cost of the items sold. Shrink is the difference.`}>
+        <Table caption="Cost of goods sold by store" rows={inventory.cogsRows} columns={cogsColumns} rowKey={(row) => row.store.id} footer={inventory.cogsRows.length > 1 ? inventory.cogsTotals : null} minWidth={820} />
+      </Panel>
+      <Panel title="What COGS A is made of" description={`${when}. The counts, MarketMan purchases, orders and transfers behind COGS A. Open orders are sent but not received; partial orders are invoiced items not delivered yet.`}>
+        <Table caption="What COGS A is made of" rows={inventory.cogsRows} columns={inputColumns} rowKey={(row) => row.store.id} footer={inventory.cogsRows.length > 1 ? inventory.cogsTotals : null} minWidth={1900} />
+      </Panel>
+      {inventory.comps.map((table) => {
+        const columns: Column<InventoryCompsRow>[] = [
+          { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
+          { key: "change", label: "$ var.", hint: "vs period before", align: "right", render: (row) => signed(row.change) },
+          { key: "pct", label: "% var.", hint: "vs period before", align: "right", render: (row) => <OrPending value={fmtChange(row.changePct)} reason={INVENTORY_REASON.cell} /> },
+          { key: "ly", label: "vs LY", hint: table.lastYearPeriod ?? undefined, align: "right", render: (row) => <OrPending value={fmtChange(row.vsLastYear)} reason={row.lastYearReason} /> },
+          ...table.periods.map((period, index): Column<InventoryCompsRow> => ({
+            key: period,
+            label: period,
+            align: "right",
+            render: (row) => money(row.values[index], row.reasons[index] ?? undefined),
+          })),
+        ];
+        const title = `${table.label}: ending inventory by period`;
+        return (
+          <Panel key={table.category} title={title} description={`The last ${table.periods.length} fiscal periods, newest first (BCS Inventory Report, ${table.label} Comps).`}>
+            <Table caption={title} rows={table.rows} columns={columns} rowKey={(row) => row.store.id} footer={table.rows.length > 1 ? table.totals : null} minWidth={460 + table.periods.length * 96} />
+          </Panel>
+        );
+      })}
+    </>
   );
 }
 

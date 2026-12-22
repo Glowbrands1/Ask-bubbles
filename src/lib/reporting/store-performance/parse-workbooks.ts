@@ -2,6 +2,7 @@ import { normalizeHeader } from "../cells";
 import { ReportParseError } from "../errors";
 import type { SheetView, WorkbookView } from "../workbook";
 
+import { looksLikeInventoryReport } from "./parse-inventory";
 import { hasDailySummaryTabs, parseDailySummary } from "./parse-daily-summary";
 import {
   date,
@@ -47,6 +48,7 @@ import type {
 /** Which of the BCS workbooks this is, or null. Order matters: the most specific first. */
 export function detectWorkbookKind(workbook: WorkbookView): Exclude<ImportKind, "woven_schedule"> | null {
   if (sheetNamed(workbook, "Daily Data") && sheetNamed(workbook, "KPI_PTD PTD", "DailySummary PTD")) return "consolidated";
+  if (looksLikeInventoryReport(workbook)) return "inventory_report";
   if (laborReviewTabs(workbook).length > 0) return "labor_review";
   if (sheetNamed(workbook, "Waste PTD Summary")) return "production_waste";
   if (sheetNamed(workbook, "Production by Store") && sheetNamed(workbook, "Data")) return "production";
