@@ -197,14 +197,14 @@ export function buildInventory(payload: InventoryReportPayload | null, stores: r
             id: "cogs-b",
             label: "COGS B %",
             value: fmtPct(cogsTotals.cogsBPct),
-            helper: `${fmtMoney(cogsTotals.cogsB) ?? "Pending"} of cost on the same revenue.`,
+            helper: `${fmtMoney(cogsTotals.cogsB) ?? "Pending"} of recipe cost for the items sold, on the same revenue.`,
             ...(cogsTotals.cogsBPct === null ? { pendingReason: INVENTORY_REASON.cell } : {}),
           },
           {
             id: "shrink",
             label: "Shrink",
             value: fmtMoney(cogsTotals.shrink),
-            helper: "COGS A less COGS B.",
+            helper: "COGS A less COGS B: what was used beyond the recipe cost of the items sold.",
             ...(cogsTotals.shrink === null ? { pendingReason: INVENTORY_REASON.cell } : {}),
           },
         ]

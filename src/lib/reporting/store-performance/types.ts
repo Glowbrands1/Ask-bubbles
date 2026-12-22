@@ -300,6 +300,10 @@ export interface InventoryStore extends Readonly<Record<InventoryCategory, Inven
  *   cogsA       = cogProduced + finishedBeginning − finished transfers out + in − finishedEnding
  *   shrink      = cogsA − cogsB
  *
+ * cogsB is the recipe cost of the items sold (MarketMan Product Mix Summary, Total Value). Open orders are sent and not
+ * received or invoiced at period end; partial orders are invoice lines with an open quantity credit (Pau, 22 Dec 2026;
+ * docs/store-performance-inventory-builder.md).
+ *
  * Read from the file, never recomputed.
  */
 export interface InventoryCogsStore {

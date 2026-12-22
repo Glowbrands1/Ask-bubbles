@@ -59,6 +59,8 @@ export const DEC22_STORE_PERFORMANCE_INVENTORY_CASES: ReplayCase[] = [
       expect(output.period).toBe("2026 P11");
       // Kearney is store 4 of the fixture.
       expect(output.cogs_by_store).toMatchObject([{ store: "Kearney (0066)", revenue: "$40,000", cogs_a: "$12,030", cogs_b: "$10,000", shrink: "$2,030" }]);
+      // What COGS B is, confirmed by Pau (22 Dec 2026): "theoretical/recipe COGS = scent + oil + packaging + other cost of items sold".
+      expect(output.how_cogs_works).toContain("COGS B is the recipe (theoretical) cost of the items sold");
       expect(output.inventory_by_store).toMatchObject([{ total: { start: "$14,000", end: "$13,950" } }]);
       expect(JSON.stringify(output), "another store's figures reached a manager who cannot see it").not.toContain("Bellevue");
     },

@@ -912,10 +912,10 @@ function InventoryTab({ view }: { view: StorePerformanceView }) {
       <Panel title="Inventory by store" description={`${when}. Counted value at the start and end of the period (BCS Inventory Report, Inv. Summary).`}>
         <Table caption="Inventory by store" rows={inventory.rows} columns={summaryColumns} rowKey={(row) => row.store.id} footer={inventory.rows.length > 1 ? inventory.totals : null} minWidth={1300} />
       </Panel>
-      <Panel title="Cost of goods sold by store" description={`${when}. COGS A and COGS B as the BCS Inventory Report's COGS Report tab gives them; shrink is the difference.`}>
+      <Panel title="Cost of goods sold by store" description={`${when}. COGS A is what was used, from counts, purchases, orders and transfers. COGS B is the recipe cost of the items sold. Shrink is the difference.`}>
         <Table caption="Cost of goods sold by store" rows={inventory.cogsRows} columns={cogsColumns} rowKey={(row) => row.store.id} footer={inventory.cogsRows.length > 1 ? inventory.cogsTotals : null} minWidth={820} />
       </Panel>
-      <Panel title="What COGS A is made of" description={`${when}. The counts, MarketMan purchases, orders and transfers behind COGS A.`}>
+      <Panel title="What COGS A is made of" description={`${when}. The counts, MarketMan purchases, orders and transfers behind COGS A. Open orders are sent but not received; partial orders are invoiced items not delivered yet.`}>
         <Table caption="What COGS A is made of" rows={inventory.cogsRows} columns={inputColumns} rowKey={(row) => row.store.id} footer={inventory.cogsRows.length > 1 ? inventory.cogsTotals : null} minWidth={1900} />
       </Panel>
       {inventory.comps.map((table) => {

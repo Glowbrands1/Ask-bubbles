@@ -299,7 +299,7 @@ function inventoryForModel(view: StorePerformanceView): Record<string, unknown> 
     cogs_by_store: inventory.cogsRows.map(cogs),
     ...(inventory.cogsTotals && inventory.cogsRows.length > 1 ? { cogs_total: cogs(inventory.cogsTotals) } : {}),
     how_cogs_works:
-      "COGS A is worked out by the file from counts, purchases, orders and transfers; COGS B is the file's second cost figure; shrink = COGS A less COGS B. The file does not say more about how COGS B is made: do not explain it further.",
+      "COGS A is what was used, worked out from counts, purchases, orders and transfers. COGS B is the recipe (theoretical) cost of the items sold, from MarketMan's Product Mix Summary: scent, oil, packaging and other cost. Each percent is of total revenue. Shrink = COGS A less COGS B: above zero, more was used than the recipes call for. Open orders are purchase orders sent but not received or invoiced at period end; partial orders are the value of invoiced items still not delivered. The file does not say why a store has shrink: do not give a cause.",
     ending_inventory_by_period: inventory.comps.map((table) => {
       const comps = (r: InventoryCompsRow) => ({
         store: storeName(r.store),
