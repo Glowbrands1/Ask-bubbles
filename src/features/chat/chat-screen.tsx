@@ -60,6 +60,7 @@ export function ChatScreen() {
     removeConversation,
     clearConversations,
     accountHistory,
+    hasArchivedChats,
     accountConversationIds,
     conversationSyncFailed,
     retryConversationSync,
@@ -810,6 +811,7 @@ export function ChatScreen() {
                 showHeading={false}
                 accountHistory={accountHistory}
                 importControl={accountHistory ? <HistoryImportButton /> : undefined}
+                hasArchived={hasArchivedChats}
                 archivedControl={
                   accountHistory ? (
                     <ArchivedChatsButton
