@@ -30,7 +30,7 @@ import { pageFormsAccess } from "@/lib/forms/page-scope";
 import { mayDeleteFinalizedForm } from "@/lib/forms/finalized-delete";
 import { HrApprovalTabs, HrApprovedList, HrQueueList, MyFormsWithHr, SiblingHrQueueList } from "@/features/forms/hr-approval-lists";
 import { fetchSiblingHrQueue, type SiblingHrQueue } from "@/lib/partner/sibling-hr-queue";
-import { mayReadHrApproved, needsHrDecision } from "@/lib/forms/hr-approval-rules";
+import { hrRowStateFor, mayReadHrApproved, needsHrDecision } from "@/lib/forms/hr-approval-rules";
 import { hrQueueSummary, listHrApproved, listHrQueue, listMyFormsWithHr, type HrApprovedRow, type HrQueueRow, type MyHrFormRow } from "@/lib/forms/hr-approval";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { HrTrackingUpload, type HrTrackingUploadStatus } from "@/features/forms/hr-tracking-upload";
@@ -222,6 +222,8 @@ export default async function FormMonitoringPage({
          * `mayReadHrApproved`).
          */
         hrApproved: mayReadHrApproved(access.actor, instance),
+        // HR's row says where the form is with HR, not "draft" (HR, 22 Dec 2026).
+        hrRow: hrRowStateFor(access.actor, instance),
         followUpOwner: instance.followUpOwner ?? null,
         updatedAt: instance.updatedAt,
       });
