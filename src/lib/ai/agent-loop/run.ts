@@ -652,7 +652,7 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLe
         },
         attendance_evidence: evidence("With attendance: the manager message of this request and its words that describe the absence, the lateness or the early leaving."),
         incident_time: { type: "string", description: "The time of the incident if the manager gave one, as they said it." },
-        separate_incident_evidence: evidence("Only after the app said this person already has this form on file for this date (same_incident_on_file) and the manager says this is a separate incident: the manager message of this request and those words."),
+        separate_incident_evidence: evidence("When the manager says, after the app said this person already has this form on file for this date (same_incident_on_file, or the same words shown at the card's Create button), that this is a separate incident: the manager message of this request and those words."),
         no_store_evidence: evidence("Only when the manager says this form is for no " + place + " (\"corporate office, not a " + place + "\"): the manager message of this request and those words. Never pass store with it."),
         store: { type: "string", description: "The " + place + " the form is for, as the manager named it (" + examples.placesNamed + "), when the card asks which " + place + " or the manager says one. Only the manager's own " + places + " are accepted." },
       },
