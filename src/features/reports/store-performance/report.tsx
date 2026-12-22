@@ -840,7 +840,12 @@ function ParValue({ row }: { row: ProductionRow }) {
 /* --------------------------------------------------------- inventory --- */
 
 const money = (value: number | null, reason: string = INVENTORY_REASON.cell) => <OrPending value={fmtMoney(value)} reason={reason} />;
-const signed = (value: number | null) => <OrPending value={signedMoney(value)} reason={INVENTORY_REASON.cell} />;
+/** Kept on one line: a browser may break after the minus sign. */
+const signed = (value: number | null) => (
+  <span className="whitespace-nowrap">
+    <OrPending value={signedMoney(value)} reason={INVENTORY_REASON.cell} />
+  </span>
+);
 const percent = (value: number | null) => <OrPending value={fmtPct(value)} reason={INVENTORY_REASON.cell} />;
 
 /** The monthly BCS Inventory Report's five tabs: Inv. Summary, COGS Report and the three Comps (Dec 2026). */
