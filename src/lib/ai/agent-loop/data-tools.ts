@@ -13,6 +13,7 @@ import { FORM_RECORDS_PERMISSION } from "@/lib/forms/chat-form-records";
 import { relativeBusinessDay } from "@/lib/forms/follow-up";
 import { WHATS_NEW, WHATS_NEW_VISIBLE_DAYS, whatsNewFor, type WhatsNewRelease } from "@/config/whats-new";
 import { whatsNewVisibleFor, wovenHrNotifyFor } from "@/lib/whats-new/whats-new-access";
+import { withoutHiddenTracks } from "@/lib/ai-training/track-access";
 import type { TrainingCatalog } from "@/lib/ai-training/types";
 import type { AccessScope, DocumentStatus, KnowledgeDocument, Permission, Role } from "@/types";
 import type { CalendarView } from "@/lib/calendar/types";
@@ -75,8 +76,8 @@ export interface DataToolDeps {
   readonly loadDeletionsBlock: typeof loadFormDeletionsChatBlock;
   /** AI Training -> Assignments: the tracker's people and marks (`ai_assignment_people`, `ai_assignment_marks`). */
   readonly loadAssignmentTracker: () => Promise<AssignmentTracker>;
-  /** AI Training's catalog as a reader who is not an editor sees it (`loadCatalog(false)`): published lessons only. */
-  readonly loadTrainingCatalog: () => Promise<TrainingCatalog>;
+  /** AI Training's catalog as a reader who is not an editor sees it (`loadCatalog(false, viewer)`): published lessons only, without a track kept for people the asker is not one of. */
+  readonly loadTrainingCatalog: (viewer: { email: string | null }) => Promise<TrainingCatalog>;
   /**
    * The Knowledge Base page's document list for one corpus (`listDocuments(scopeId)`, what `GET /api/knowledge/documents`
    * serves the page): retired documents already left out.
@@ -181,7 +182,7 @@ export const DEFAULT_DATA_TOOL_DEPS: DataToolDeps = {
   loadReviewsBlock: (...args) => loadGoogleReviewsChatBlock(...args),
   loadDeletionsBlock: (...args) => loadFormDeletionsChatBlock(...args),
   loadAssignmentTracker: async () => (await import("@/lib/ai-training/assignments-repository")).loadAssignmentTracker(),
-  loadTrainingCatalog: async () => (await import("@/lib/ai-training/repository")).loadCatalog(false),
+  loadTrainingCatalog: async (viewer) => (await import("@/lib/ai-training/repository")).loadCatalog(false, viewer),
   loadKnowledgeDocuments: async (scopeId) => new (await import("@/lib/knowledge/providers/supabase")).SupabaseKnowledgeProvider().listDocuments(scopeId),
   loadHrApprovals: async ({ subject, verified, now, email }) =>
     (await import("@/lib/forms/hr-approval")).readHrApprovalsFor(subject, verified, now, email),
@@ -882,7 +883,7 @@ const TRAINING_LESSONS_LISTED = 40;
 
 /**
  * read_ai_training({topic?}) (board f039 part 2; CLAUDE.md §5): AI Training's lessons as the page lists them to a reader
- * who is not an editor: published lessons only, never a draft or an admin-only module (`loadCatalog(false)`, so an
+ * who is not an editor: published lessons only, never a draft or an admin-only module (`loadCatalog(false, viewer)`, so an
  * editor's drafts never reach the chat), with their track, module, week, summary and when each was posted. `topic`
  * keeps the lessons whose words match. Gated on the page's own View AI training. The assignment tracker is
  * read_ai_assignments.
@@ -893,7 +894,9 @@ export async function readAiTraining(context: DataToolContext, input: { topic?: 
   }
   let catalog: TrainingCatalog;
   try {
-    catalog = await deps.loadTrainingCatalog();
+    // Only a verified sign-in opens the track kept for named people (track-access.ts), and the rule is applied here too.
+    const viewer = { email: context.actor.verified ? context.actor.email ?? null : null };
+    catalog = withoutHiddenTracks(await deps.loadTrainingCatalog(viewer), viewer);
   } catch {
     return { source: AI_TRAINING_SOURCE, reason_code: "read_failed", error: "The AI Training lessons could not be read just now. Say so; never name a lesson." };
   }
