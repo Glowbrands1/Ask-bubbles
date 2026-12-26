@@ -3,6 +3,7 @@ import { offerPayBoxesEnabled } from "@/lib/forms/offer-pay-boxes";
 import { withCardOpening } from "./card-opening";
 import { exitReadBackMismatch, withoutUnsavedExitLines } from "./exit-read-back";
 import { EXIT_METHOD_LABELS } from "@/lib/forms/exit-details";
+import { comingDates } from "./dates";
 import { observationDateMismatch, withoutMisdatedRestatements } from "./observation-dates";
 import { speaksOfTheManager, withoutManagerReasoning } from "./reasoning-leak";
 import type { WhichFormSlot } from "./which-form";
@@ -1183,6 +1184,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     role: input.actor.role,
     salons: authorizedSalonIds(input.actor.scope).map((id) => salonLabel(id)!),
     today: input.today,
+    comingDates: comingDates([...input.history.filter((message) => message.role === "user").map((message) => String(message.content ?? "")), input.question], input.today),
     templates,
     headings: manual?.headings ?? [],
     openFormId: input.openFormId,
