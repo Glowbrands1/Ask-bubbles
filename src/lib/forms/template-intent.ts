@@ -2023,6 +2023,9 @@ const EPP_ROLE_TEMPLATES: { key: string; roles: string[] }[] = [
   { key: "fttc-epp", roles: ["team member"] },
 ];
 
+/** Each performance plan and the roles that name it, for the agent loop's rules book. The hidden SDIT plan is left out. */
+export const eppRoles = (): { key: string; roles: readonly string[] }[] => EPP_ROLE_TEMPLATES.filter((entry) => entry.key !== "sdit-epp");
+
 /**
  * The performance plan the stated role names, or null.
  *

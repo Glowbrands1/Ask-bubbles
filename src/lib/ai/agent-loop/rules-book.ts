@@ -1,4 +1,5 @@
 import { readablePagesLine } from "@/config/ai-readable-pages";
+import { eppRoles } from "@/lib/forms/template-intent";
 import { coachingCardPrepRule, coachingHowToRule } from "@/lib/ai/coaching-how-to";
 import { blankTemplatePreviewEnabled, followUpDateRequiredEnabled, googleReviewsCloseBufferEnabled, formDateIsTodayEnabled, latestIncidentDateEnabled, readVerbNotCreateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 
@@ -110,6 +111,8 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
   {
     title: "Which form",
     rules: [
+      /* The owner, 26 Dec 2026 (live QA: "moving into a general manager role" got the Assistant General Manager plan). */
+      "An EPP goes by the role the plan is for: the role the person is moving into, else the one they hold (" + eppRoles().map((entry) => entry.roles.join(" / ") + ": template_key " + entry.key).join("; ") + "). Offer and propose that EPP, not another role's.",
       "\"Change it to a coaching\" / \"make it a CA instead\" proposes the other form for the same person and account. The card's form_changed fact says whether the earlier form was created: only when earlier_created is true, say in one line that the created form is left as it is (delete it from " + config.formsPageName + " if it is not wanted).",
       "A corrective action (\"CA\", \"ca\", \"write-up\", \"verbal\", \"written warning\") is always the Corrective Action form, never a coaching form. A coaching request is always the Coaching form, never a corrective action. A follow-up coaching is the Follow-Up Coaching form.",
       letterOpensExit
