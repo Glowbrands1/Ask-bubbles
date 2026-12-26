@@ -3,6 +3,7 @@ import { offerPayBoxesEnabled } from "@/lib/forms/offer-pay-boxes";
 import { withCardOpening } from "./card-opening";
 import { exitReadBackMismatch, withoutUnsavedExitLines } from "./exit-read-back";
 import { EXIT_METHOD_LABELS } from "@/lib/forms/exit-details";
+import { comingDates } from "./dates";
 import { observationDateMismatch, withoutMisdatedRestatements } from "./observation-dates";
 import { speaksOfTheManager, withoutManagerReasoning } from "./reasoning-leak";
 import type { WhichFormSlot } from "./which-form";
@@ -12,7 +13,7 @@ import { cardLines, historyReply, withoutAppNotes, withoutCardLines } from "./ca
 import "server-only";
 
 import { withFullOffRosterName, withOneInactiveLine } from "./off-roster-line";
-import { cardTurns, personKey, readLoopRecords, shownTextKey, replyTurns, type CardRecord, type CardSlot, type ExitOfferSlot, type NameQuestionSlot, type PersonAskedSlot, type SameIncidentSlot, type TeamConfirmSlot } from "./card-record";
+import { cardTurns, personKey, readLoopRecords, shownTextKey, replyTurns, type CardRecord, type CardSlot, type ExitOfferSlot, type FormOfferSlot, type NameQuestionSlot, type PersonAskedSlot, type SameIncidentSlot, type TeamConfirmSlot } from "./card-record";
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
@@ -72,7 +73,7 @@ import {
   manualFor,
   turnManual,
   type TurnReads,
-  proposeForm,
+  offerForm, proposeForm,
   readForm,
   readPolicy,
   salonLabel,
@@ -556,6 +557,11 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLe
     input_schema: object({ heading: { type: "string" } }, ["heading"]),
   },
   {
+    name: "offer_form",
+    description: "Call this before a reply that offers to start a form for a named person (\"I can start the <form> for <P>\", \"Want me to put <P>'s <form> together?\"), once for each form offered. It saves what was offered, so the manager's yes makes that card. It shows and makes nothing.",
+    input_schema: object({ template_key: { type: "string" }, employee_id: { type: "string", description: "From find_staff, when you have it." }, employee_name: { type: "string", description: "The person's name, when you have no employee_id." } }, ["template_key"]),
+  },
+  {
     name: "propose_form",
     description: "Show a draft form card for the manager to create. Nothing is saved until they press Create.",
     input_schema: object(
@@ -844,7 +850,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * that await, so a failed read fails there as before. Off, null: each runs where it is awaited, as before.
    */
   const early = parallelReadsEnabled() ? setupReads(input) : null;
-  const { cards: records, nameQuestions, personAsked, sameIncidents, exitOffers, teamConfirms, whichForms, turns: turnRecords } = await readLoopRecords(input.conversationId, input.actor.subject, input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id), {
+  const { cards: records, nameQuestions, personAsked, sameIncidents, exitOffers, formOffers, teamConfirms, whichForms, turns: turnRecords } = await readLoopRecords(input.conversationId, input.actor.subject, input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id), {
     /* QA (23 Nov 2026, duplicate tab): only this tab's own records (`card-record.ts`, `ThisTab`). */
     messageIds: input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id!),
     questionKeys: input.history.filter((turn) => turn.role === "user").map((turn) => personKey(String(turn.content ?? ""))),
@@ -914,6 +920,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     whichFormAsked,
     teamConfirmAsked: Boolean(input.openFormId && teamAsked && teamAsked.sourceKey === personKey(input.openFormId)),
     /* #1055's follow-up: the exit-form offer the last reply's tools made (its record, never the reply's text). */
+    /* The forms the last reply offered, and for whom (offer_form's record, never the reply's text). */
+    formOffers: lastReplyIndex >= 0 ? (replyTurns(input.history, formOffers).get(lastReplyIndex)?.offers ?? []) : [],
     exitOffered: lastReplyIndex >= 0 ? (replyTurns(input.history, exitOffers).get(lastReplyIndex) ?? null) : null,
     /* QA's review of #1062: what each earlier loop turn finished (saved fields, a card), for a request left open. */
     turnRecords,
@@ -972,6 +980,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     find_past_forms: async (args) => withLookupReplyName(context, await findPastForms(context, args, effects), (args as { employee_name?: unknown }).employee_name),
     read_form: (args) => readForm(context, args, effects),
     read_policy: (args) => readPolicy(context, args, effects),
+    offer_form: (args) => offerForm(context, effects, args),
     propose_form: async (args) => {
       const asked = effects.nameQuestion;
       const result = await proposeForm(context, effects, args);
@@ -1175,6 +1184,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     role: input.actor.role,
     salons: authorizedSalonIds(input.actor.scope).map((id) => salonLabel(id)!),
     today: input.today,
+    comingDates: comingDates([...input.history.filter((message) => message.role === "user").map((message) => String(message.content ?? "")), input.question], input.today),
     templates,
     headings: manual?.headings ?? [],
     openFormId: input.openFormId,
@@ -1970,11 +1980,15 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   const exitOfferSlot: ExitOfferSlot | null = effects.exitOffered && stoppedAt === "reply"
     ? { employeeKey: effects.exitOffered.employeeId ? personKey(effects.exitOffered.employeeId) : null, nameKey: personKey(effects.exitOffered.name) }
     : null;
+  /* The forms this turn's reply offers, for the next turn's form offer record (one-way keys only). A card shown this turn is no longer an offer. */
+  const formOfferSlots: FormOfferSlot[] = stoppedAt === "reply" && !effects.proposal
+    ? (effects.formOffers ?? []).map((offer) => ({ templateKey: offer.templateKey, employeeKey: personKey(offer.employeeId) }))
+    : [];
   if (trace) {
     trace.firstTokenMs = firstTokenMs;
     trace.slots = {
       ...(trace.slots ?? {}),
-      agent_loop: { question_key: personKey(input.question), ...(cardSlot ? { card: cardSlot } : {}), ...(nameQuestionSlot ? { name_question: nameQuestionSlot } : {}), ...(personAskedSlot ? { person_asked: personAskedSlot } : {}), ...(sameIncidentSlot ? { same_incident: sameIncidentSlot } : {}), ...(exitOfferSlot ? { exit_offer: exitOfferSlot } : {}), ...(teamConfirmSlot ? { team_confirm: teamConfirmSlot } : {}), ...(whichFormSlot ? { which_form: whichFormSlot } : {}), steps, model_steps: modelSteps, model_calls: modelCalls, ...(turn.manualRead ? { manual_read: turn.manualRead } : {}), step_limit: limit, steps_used: stepNumber - 1 + hiddenCalls, ...(toolModelCalls > 0 ? { tool_model_calls: toolModelCalls } : {}), stopped: stoppedAt, ms: latencyMs, first_token_ms: firstTokenMs, ...(selfReview ? { self_review: selfReview } : {}), ...(draftReview ? { draft_review: draftReview } : {}), ...(levelReview ? { level_review: levelReview } : {}), ...(honestyReview ? { honesty_review: honestyReview } : {}), ...(replyUnwrapped ? { reply_unwrapped: true } : {}), ...(retriesBlocked > 0 ? { stop_retrying: retriesBlocked } : {}), ...(repeatsReused > 0 ? { repeat_calls_reused: repeatsReused } : {}), ...(pronounsReplaced > 0 ? { pronouns_replaced: pronounsReplaced } : {}), ...(fullNamesShortened > 0 ? { full_names_shortened: fullNamesShortened } : {}) },
+      agent_loop: { question_key: personKey(input.question), ...(cardSlot ? { card: cardSlot } : {}), ...(nameQuestionSlot ? { name_question: nameQuestionSlot } : {}), ...(personAskedSlot ? { person_asked: personAskedSlot } : {}), ...(sameIncidentSlot ? { same_incident: sameIncidentSlot } : {}), ...(exitOfferSlot ? { exit_offer: exitOfferSlot } : {}), ...(formOfferSlots.length > 0 ? { form_offers: formOfferSlots } : {}), ...(teamConfirmSlot ? { team_confirm: teamConfirmSlot } : {}), ...(whichFormSlot ? { which_form: whichFormSlot } : {}), steps, model_steps: modelSteps, model_calls: modelCalls, ...(turn.manualRead ? { manual_read: turn.manualRead } : {}), step_limit: limit, steps_used: stepNumber - 1 + hiddenCalls, ...(toolModelCalls > 0 ? { tool_model_calls: toolModelCalls } : {}), stopped: stoppedAt, ms: latencyMs, first_token_ms: firstTokenMs, ...(selfReview ? { self_review: selfReview } : {}), ...(draftReview ? { draft_review: draftReview } : {}), ...(levelReview ? { level_review: levelReview } : {}), ...(honestyReview ? { honesty_review: honestyReview } : {}), ...(replyUnwrapped ? { reply_unwrapped: true } : {}), ...(retriesBlocked > 0 ? { stop_retrying: retriesBlocked } : {}), ...(repeatsReused > 0 ? { repeat_calls_reused: repeatsReused } : {}), ...(pronounsReplaced > 0 ? { pronouns_replaced: pronounsReplaced } : {}), ...(fullNamesShortened > 0 ? { full_names_shortened: fullNamesShortened } : {}) },
     };
   }
 

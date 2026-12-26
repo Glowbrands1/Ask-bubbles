@@ -155,5 +155,6 @@ describe("the loop names nothing of the sibling app's company", () => {
     ];
     const found = sources.flatMap((path) => siblingTerms(readFileSync(path, "utf8"), path));
     expect(found).toEqual([]);
-  });
+    // It hashes every phrase of every loop file: about 2 s alone, over the default 5 s on a busy CI runner.
+  }, 60_000);
 });
