@@ -7,6 +7,7 @@ import type { ReportRoute } from "@/features/reports/reports-routes";
 import {
   change,
   fmtChange,
+  fmtBatches,
   fmtCount,
   fmtDate,
   fmtDay,
@@ -27,16 +28,20 @@ import {
   PENDING_REASON,
   TAB_LABEL,
   fmtDayRuns,
+  type CategoryFullnessRow,
   type DayRow,
   type HeadlineCard,
   type LaborRow,
   type ParItemRow,
   type PlanGap,
   type ProductionRow,
+  type ReviewFlagRow,
   type SalesRow,
   type StorePerformanceTab,
   type StorePerformanceView,
   type ViewStore,
+  type WeeklyNeedItemRow,
+  type WeeklyNeedStoreRow,
 } from "@/lib/reporting/store-performance/view";
 import { cn } from "@/lib/utils/cn";
 
@@ -778,9 +783,18 @@ function DayTable({ days, upcoming = false, m, plan = false }: { days: readonly 
 
 /* ---------------------------------------------------------- production --- */
 
+function FullnessPct({ value }: { value: number | null }) {
+  const text = fmtPct(value);
+  if (text === null) return <OrPending value={null} reason="The nightly production file has no fullness for this row." />;
+  const tone = value !== null && value < 0.75 ? "font-semibold text-red-700" : value !== null && value >= 1 ? "font-semibold text-green-700" : undefined;
+  return <span className={tone}>{text}</span>;
+}
+
 function ProductionTab({ view }: { view: StorePerformanceView }) {
   const m = view.filters.window === "week";
   const { production } = view;
+  const oneStore = view.stores.length === 1;
+  const showCostStatus = production.parItems.some((item) => item.costStatus);
   const columns: Column<ProductionRow>[] = [
     { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
     { key: "waste", label: "Waste $", align: "right", render: (row) => <OrPending m={m} value={fmtMoney(row.wasteTotal, true)} /> },
@@ -803,22 +817,127 @@ function ProductionTab({ view }: { view: StorePerformanceView }) {
     { key: "par", label: "Par", hint: "Units", align: "right", render: (item) => <OrPending value={fmtCount(item.parQty)} reason={PENDING_REASON.no_par} label="No par" /> },
     { key: "cost", label: "Unit cost", align: "right", render: (item) => <OrPending value={fmtMoney(item.unitCost, true)} reason={item.gap?.reason} label={item.parQty === null ? "—" : "No cost"} /> },
     { key: "value", label: "Par value", align: "right", render: (item) => <OrPending value={fmtMoney(item.parValue, true)} reason={item.gap?.reason} label={item.gap?.label} /> },
+    ...(showCostStatus ? [{ key: "cost-status", label: "Cost status", render: (item: ParItemRow) => item.costStatus ?? "" }] : []),
   ];
+  const weeklyStoreColumns: Column<WeeklyNeedStoreRow>[] = [
+    { key: "store", label: "Store", render: (row) => storeLabel(row.store) },
+    { key: "par-items", label: "Par items", align: "right", render: (row) => <OrPending value={fmtCount(row.parItems)} /> },
+    { key: "par-units", label: "Display par", hint: "Units", align: "right", render: (row) => <OrPending value={fmtCount(row.displayParUnits)} /> },
+    { key: "units", label: "Units to produce", align: "right", render: (row) => <OrPending value={fmtCount(row.unitsToProduce)} /> },
+    { key: "batches", label: "Batches to produce", align: "right", render: (row) => <OrPending value={fmtBatches(row.batchesToProduce)} /> },
+    { key: "hol-units", label: "Weekly + holiday", hint: "Units", align: "right", render: (row) => <OrPending value={fmtCount(row.weeklyPlusHolidayUnits)} /> },
+    { key: "hol-batches", label: "Weekly + holiday", hint: "Batches", align: "right", render: (row) => <OrPending value={fmtBatches(row.weeklyPlusHolidayBatches)} /> },
+  ];
+  const weeklyItemColumns: Column<WeeklyNeedItemRow>[] = [
+    { key: "item", label: "Item", render: (item) => <span className="font-medium text-foreground">{item.item}</span> },
+    { key: "cat", label: "Category", render: (item) => item.category ?? "" },
+    { key: "onhand", label: "On hand", hint: "Units", align: "right", render: (item) => <OrPending value={fmtCount(item.onHandInventory)} /> },
+    { key: "par", label: "Display par", hint: "Units", align: "right", render: (item) => <OrPending value={fmtCount(item.displayPar)} /> },
+    { key: "full", label: "Full display & backstock", hint: "Units", align: "right", render: (item) => <OrPending value={fmtCount(item.fullDisplayAndBackstock)} /> },
+    { key: "units", label: "Units to produce", align: "right", render: (item) => <OrPending value={fmtCount(item.unitsToProduce)} /> },
+    { key: "batches", label: "Batches to produce", align: "right", render: (item) => <OrPending value={fmtBatches(item.batchesToProduce)} /> },
+    { key: "holiday", label: "Holiday production", hint: "Units", align: "right", render: (item) => <OrPending value={fmtCount(item.holidayProduction)} /> },
+    { key: "hol-units", label: "Weekly + holiday", hint: "Units", align: "right", render: (item) => <OrPending value={fmtCount(item.weeklyPlusHolidayUnits)} /> },
+    { key: "hol-batches", label: "Weekly + holiday", hint: "Batches", align: "right", render: (item) => <OrPending value={fmtBatches(item.weeklyPlusHolidayBatches)} /> },
+    { key: "backstock", label: "Store backstock", align: "right", render: (item) => <OrPending value={fmtCount(item.storeBackstock)} /> },
+    { key: "fullness", label: "Item fullness", align: "right", render: (item) => <FullnessPct value={item.itemFullness} /> },
+  ];
+  const categoryColumns: Column<CategoryFullnessRow>[] = [
+    ...(oneStore ? [] : [{ key: "store", label: "Store", render: (row: CategoryFullnessRow) => (row.store ? storeLabel(row.store) : "All stores") }]),
+    { key: "cat", label: "Category", render: (row) => row.category },
+    { key: "needed", label: "Amount needed", align: "right", render: (row) => <OrPending value={fmtCount(row.amountNeeded)} /> },
+    { key: "inv", label: "Current inventory", align: "right", render: (row) => <OrPending value={fmtCount(row.currentInventory)} /> },
+    { key: "display", label: "Current display", hint: "Units", align: "right", render: (row) => <OrPending value={fmtCount(row.currentDisplayInv)} /> },
+    { key: "par", label: "Display value", hint: "Units", align: "right", render: (row) => <OrPending value={fmtCount(row.displayValue)} /> },
+    { key: "fullness", label: "Fullness", align: "right", render: (row) => <FullnessPct value={row.fullness} /> },
+    { key: "status", label: "Status", render: (row) => row.fullnessStatus ?? "" },
+  ];
+  const storeFullnessColumns: Column<CategoryFullnessRow>[] = [
+    { key: "store", label: "Store", render: (row) => (row.store ? storeLabel(row.store) : "All stores") },
+    { key: "cat", label: "Category", render: (row) => row.category },
+    { key: "on-display", label: "On-display", hint: "Units", align: "right", render: (row) => <OrPending value={fmtCount(row.onDisplayUnits)} /> },
+    { key: "par", label: "Display par", hint: "Units", align: "right", render: (row) => <OrPending value={fmtCount(row.displayParUnits)} /> },
+    { key: "fullness", label: "Fullness", align: "right", render: (row) => <FullnessPct value={row.fullness} /> },
+    { key: "status", label: "Status", render: (row) => row.fullnessStatus ?? "" },
+  ];
+  const flagColumns: Column<ReviewFlagRow>[] = [
+    { key: "item", label: "Item", render: (row) => <span className="font-medium text-foreground">{row.item}</span> },
+    { key: "sku", label: "SKU", render: (row) => row.sku },
+    { key: "status", label: "Status", render: (row) => row.status ?? "" },
+    { key: "rows", label: "Production rows", align: "right", render: (row) => <OrPending value={fmtCount(row.productionRows)} /> },
+  ];
+  const fileDate = production.parFormDate ? ` of ${fmtDate(production.parFormDate)}` : "";
   return (
     <>
       <Cards cards={production.cards} m={m} />
+      {production.weeklyNeedsByStore.length > 0 ? (
+        <Panel
+          title="What to produce this week"
+          description={`Units and batches each store needs to produce this week, from display quantity plus backstock (nightly BCS Production file${fileDate}). Holiday columns stay visible even when they are 0.`}
+        >
+          <Table
+            caption="What to produce this week"
+            rows={production.weeklyNeedsByStore}
+            columns={weeklyStoreColumns}
+            rowKey={(row) => row.store.id}
+            footer={production.weeklyNeedsTotals}
+            minWidth={980}
+          />
+        </Panel>
+      ) : null}
+      {production.weeklyNeedsByItem.length > 0 ? (
+        <Panel
+          title="What to produce this week, by item"
+          description="Each item's units and batches to produce, based on display quantity plus backstock. Holiday production is shown even when it is 0. A blank cell is unavailable, never filled in."
+        >
+          <Table caption="What to produce this week, by item" rows={production.weeklyNeedsByItem} columns={weeklyItemColumns} rowKey={(item) => item.sku} minWidth={1400} />
+        </Panel>
+      ) : null}
+      {production.categoryFullness.length > 0 ? (
+        <Panel
+          title={oneStore ? "Category fullness" : "Category fullness by store"}
+          description={`Percent of fullness by category${oneStore ? "" : " for each location"} (nightly BCS Production file${fileDate}). Below 75% is flagged in red; 100% in green.`}
+        >
+          <Table
+            caption={oneStore ? "Category fullness" : "Category fullness by store"}
+            rows={production.categoryFullness}
+            columns={categoryColumns}
+            rowKey={(row) => `${row.store?.id ?? "all"}|${row.category}`}
+            minWidth={oneStore ? 820 : 980}
+          />
+        </Panel>
+      ) : null}
+      {production.storeFullness.length > 0 ? (
+        <Panel
+          title="Store fullness %"
+          description={`On-display units against display par, by store and category, for the weekly audit (nightly BCS Production file${fileDate}). Below 75% is flagged in red; 100% in green. Combined stores use summed on-display units divided by summed display par units.`}
+        >
+          <Table
+            caption="Store fullness %"
+            rows={[...production.storeFullness, ...production.storeFullnessTotals]}
+            columns={storeFullnessColumns}
+            rowKey={(row) => `${row.store?.id ?? "all"}|${row.category}`}
+            minWidth={820}
+          />
+        </Panel>
+      ) : null}
+      {production.reviewFlags.length > 0 ? (
+        <Panel title="Review flags" description="Items the nightly production file flagged for review, including items waiting on Marissa. Nothing here is estimated.">
+          <Table caption="Review flags" rows={production.reviewFlags} columns={flagColumns} rowKey={(row) => row.sku} minWidth={640} />
+        </Panel>
+      ) : null}
       <Panel
         title="Production and waste by store"
-        description={`Waste and production entries for ${m ? "the week" : "the period to date"}${production.wasteThrough ? ` through ${fmtDate(production.wasteThrough)}` : ""} (BCS Production & Waste Events${m ? ", added up by day" : ""}); on hand for the week starting ${fmtDate(production.parWeekStarting) ?? "pending"} (BCS Production); par from the BCS Product Display Quantity Form${production.parFormDate ? ` of ${fmtDate(production.parFormDate)}` : ""} × MarketMan item cost.`}
+        description={`Waste and production entries for ${m ? "the week" : "the period to date"}${production.wasteThrough ? ` through ${fmtDate(production.wasteThrough)}` : ""} (BCS Production & Waste Events${m ? ", added up by day" : ""}); on hand for the week starting ${fmtDate(production.parWeekStarting) ?? "pending"} (BCS Production); par from the nightly BCS Production file${fileDate} × MarketMan item cost.`}
       >
         <Table caption="Production and waste by store" rows={production.rows} columns={columns} rowKey={(row) => row.store.id} footer={production.rows.length > 1 ? production.totals : null} minWidth={1300} />
       </Panel>
       {production.parItems.length > 0 ? (
         <Panel
           title="On hand against par, by item"
-          description={`Each item's par from the display form, × its MarketMan cost. Items the form has no par for show "No par"; items MarketMan has no cost for show "No cost". Neither is estimated.`}
+          description={`Each item's par from the nightly BCS Production file, × its MarketMan cost. Items the file has no par for show "No par"; items MarketMan has no cost for show "No cost". Uncosted gift sets are labeled. None of these is estimated.`}
         >
-          <Table caption="On hand against par, by item" rows={production.parItems} columns={itemColumns} rowKey={(item) => item.sku} minWidth={820} />
+          <Table caption="On hand against par, by item" rows={production.parItems} columns={itemColumns} rowKey={(item) => item.sku} minWidth={showCostStatus ? 980 : 820} />
         </Panel>
       ) : null}
       {production.parPendingReason ? <Notice title="Par value is not complete">{production.parPendingReason}</Notice> : null}

@@ -192,7 +192,7 @@ describe("Par value on Production & Waste", () => {
     expect(view.production.totals?.wasteTotal).toBe(sumOrNull(view.production.rows.map((entry) => entry.wasteTotal)));
     const card = view.production.cards.find((entry) => entry.id === "par")!;
     expect(card).toMatchObject({ label: "Par value", value: "$52", note: "1 item missing cost · 1 store not included" });
-    expect(card.helper).toMatch(/Display form of May 12, 2026 × MarketMan cost\./);
+    expect(card.helper).toMatch(/Nightly production file of May 12, 2026 × MarketMan cost\./);
     expect(view.production.parPendingReason).toMatch(/covers only the par items that have a MarketMan cost: 1 par item has no cost/);
     expect(view.production.parPendingReason).toMatch(/Kearney \(No par\) has no par value and is not in the total\./);
     expect(view.summary.points.join(" ")).toMatch(/par value \$52, over the priced par items only \(1 item missing cost · 1 store not included\)/);

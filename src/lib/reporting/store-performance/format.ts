@@ -19,6 +19,12 @@ export function fmtCount(value: number | null | undefined): string | null {
   return ok(value) ? int.format(value) : null;
 }
 
+/** Batches may be fractional: 2 → "2", 1.5 → "1.5". */
+export function fmtBatches(value: number | null | undefined): string | null {
+  if (!ok(value)) return null;
+  return Number.isInteger(value) ? int.format(value) : value.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+}
+
 export function fmtHours(value: number | null | undefined): string | null {
   return ok(value) ? `${one.format(value)} h` : null;
 }

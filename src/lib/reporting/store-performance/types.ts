@@ -39,7 +39,7 @@ export const IMPORT_KIND_LABEL: Readonly<Record<ImportKind, string>> = {
   woven_schedule: "Woven scheduled hours (CSV)",
   woven_labor_plan: "Woven Labor Plan (CSV)",
   woven_labor_plan_daily: "Woven daily Labor Plan (CSV)",
-  display_par: "BCS Product Display Quantity Form",
+  display_par: "BCS Production file (par)",
   item_cost: "MarketMan item costs",
 };
 
@@ -191,9 +191,8 @@ export interface ProductionPayload {
 }
 
 /**
- * One store's par for one item, from the BCS Product Display Quantity Form's
- * "Display Count Library - Final" tab (Pau, 14 Dec 2026: "Marissa's BCS
- * Product Display Quantity Form … is the current par for all 7 stores").
+ * One store's par for one item, from the nightly BCS Production file's
+ * "Display Count Library - Final" tab (and the older May 12 display form).
  */
 export interface DisplayParItem {
   readonly storeId: string;
@@ -202,16 +201,88 @@ export interface DisplayParItem {
   readonly category: string | null;
   /** The form's Display Value: the par quantity, in units. */
   readonly parQty: number;
+  /** The file's Cost Status, when it has one (uncosted gift sets are labeled, never estimated). */
+  readonly costStatus?: string | null;
+}
+
+/** One store-SKU row of Weekly Production Needs. Blank numeric cells stay null. */
+export interface WeeklyProductionNeed {
+  readonly storeId: string;
+  readonly sku: string;
+  readonly item: string;
+  readonly category: string | null;
+  readonly onHandInventory: number | null;
+  readonly displayPar: number | null;
+  readonly fullDisplayAndBackstock: number | null;
+  readonly unitsToProduce: number | null;
+  readonly batchesToProduce: number | null;
+  readonly weeklyPlusHolidayUnits: number | null;
+  readonly weeklyPlusHolidayBatches: number | null;
+  readonly onHandCeiling: number | null;
+  /** A fraction (0.668 = 66.8%). */
+  readonly itemFullness: number | null;
+  readonly storeBackstock: number | null;
+  readonly projectedToSell: number | null;
+  readonly holidayProduction: number | null;
+}
+
+/** One store's row of Weekly Production Summary. */
+export interface WeeklyProductionSummary {
+  readonly storeId: string;
+  readonly parItems: number | null;
+  readonly displayParUnits: number | null;
+  readonly unitsToProduce: number | null;
+  readonly batchesToProduce: number | null;
+  readonly weeklyPlusHolidayUnits: number | null;
+  readonly weeklyPlusHolidayBatches: number | null;
+}
+
+/** One store-category row of Summary Category Fullness. */
+export interface SummaryCategoryFullness {
+  readonly storeId: string;
+  readonly category: string;
+  readonly amountNeeded: number | null;
+  readonly currentInventory: number | null;
+  readonly currentDisplayInv: number | null;
+  readonly displayValue: number | null;
+  /** A fraction (0.668 = 66.8%). */
+  readonly fullness: number | null;
+  readonly fullnessStatus: string | null;
+}
+
+/** One store-category row of Category Fullness (the Store Fullness % tab). */
+export interface CategoryFullness {
+  readonly storeId: string;
+  readonly category: string;
+  readonly onDisplayUnits: number | null;
+  readonly displayParUnits: number | null;
+  /** A fraction (0.668 = 66.8%). */
+  readonly fullness: number | null;
+  readonly fullnessStatus: string | null;
+}
+
+/** One Review Flags row (items waiting on Marissa, and similar). */
+export interface ProductionReviewFlag {
+  readonly sku: string;
+  readonly item: string;
+  readonly status: string | null;
+  readonly productionRows: number | null;
 }
 
 export interface DisplayParPayload {
   readonly kind: "display_par";
-  /** The form's own date ("Date:" on its Display Form tab). */
+  /** The form's own date ("Date:" on its Display Form tab), or the nightly file's date. */
   readonly asOf: string;
   readonly items: readonly DisplayParItem[];
   /** How many other stores' rows the form carried (left out). */
   readonly otherStores: number;
   readonly excluded: readonly string[];
+  /** Present when the nightly production file carries the weekly sheets. Absent on older display forms. */
+  readonly weeklyNeeds?: readonly WeeklyProductionNeed[];
+  readonly weeklySummary?: readonly WeeklyProductionSummary[];
+  readonly summaryCategoryFullness?: readonly SummaryCategoryFullness[];
+  readonly categoryFullness?: readonly CategoryFullness[];
+  readonly reviewFlags?: readonly ProductionReviewFlag[];
 }
 
 /**
