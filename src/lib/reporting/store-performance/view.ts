@@ -7,7 +7,12 @@ import type {
   ConsolidatedDay,
   ConsolidatedPayload,
   DailySummaryPayload,
+  CategoryFullness,
   DisplayParPayload,
+  ProductionReviewFlag,
+  SummaryCategoryFullness,
+  WeeklyProductionNeed,
+  WeeklyProductionSummary,
   ImportKind,
   InventoryReportPayload,
   LaborPlanDay,
@@ -105,7 +110,7 @@ export interface StorePerformanceSources {
   readonly laborPlanDays?: readonly LaborPlanDay[];
   /** The latest daily Labor Plan import, for the source list. */
   readonly laborPlanDaysSource?: { readonly fileName: string; readonly importedAt: string; readonly lastDate: string } | null;
-  /** The latest BCS Product Display Quantity Form: par quantity per store and item. */
+  /** The latest nightly BCS Production file (or older display form): par quantity per store and item. */
   readonly displayPar?: Sourced<DisplayParPayload> | null;
   /** The latest MarketMan item cost export. */
   readonly itemCosts?: Sourced<ItemCostPayload> | null;
@@ -240,14 +245,14 @@ export interface ProductionRow {
   readonly skuCount: number | null;
   readonly onHandUnits: number | null;
   readonly avgWeeklySalesUnits: number | null;
-  /** The display form's par quantities, summed: units. */
+  /** The nightly production file's par quantities, summed: units. */
   readonly parUnits: number | null;
   /**
    * Σ par quantity × item cost over the store's par items that have a cost (Pau, 16 Dec 2026): a partial sum
    * when some have none (`parMissingCost` > 0, said in `parNote`); null when none has a cost.
    */
   readonly parValue: number | null;
-  /** Par items (display form rows) with no MarketMan cost; they add nothing to parValue. Null without par data. */
+  /** Par items with no MarketMan cost; they add nothing to parValue. Null without par data. */
   readonly parMissingCost: number | null;
   /** Totals only: stores in scope with no par value (No par, No cost, Not imported), left out of the total's par value. */
   readonly parStoresLeftOut: readonly ViewStore[];
@@ -258,7 +263,7 @@ export interface ProductionRow {
   readonly parPendingReason: string | null;
 }
 
-/** One item of one store on the par table: on hand (Production file) against par (display form) and its cost (MarketMan). */
+/** One item of one store on the par table: on hand (Production file) against par (nightly production file) and its cost (MarketMan). */
 export interface ParItemRow {
   readonly sku: string;
   readonly item: string;
@@ -269,6 +274,54 @@ export interface ParItemRow {
   readonly parValue: number | null;
   /** "No par" / "No cost", when the row is missing one. */
   readonly gap: PlanGap | null;
+  /** The file's Cost Status, when it has one. Uncosted gift sets are labeled, never estimated. */
+  readonly costStatus?: string | null;
+}
+
+export interface WeeklyNeedStoreRow {
+  readonly store: ViewStore;
+  readonly parItems: number | null;
+  readonly displayParUnits: number | null;
+  readonly unitsToProduce: number | null;
+  readonly batchesToProduce: number | null;
+  readonly weeklyPlusHolidayUnits: number | null;
+  readonly weeklyPlusHolidayBatches: number | null;
+}
+
+export interface WeeklyNeedItemRow {
+  readonly sku: string;
+  readonly item: string;
+  readonly category: string | null;
+  readonly onHandInventory: number | null;
+  readonly displayPar: number | null;
+  readonly fullDisplayAndBackstock: number | null;
+  readonly unitsToProduce: number | null;
+  readonly batchesToProduce: number | null;
+  readonly weeklyPlusHolidayUnits: number | null;
+  readonly weeklyPlusHolidayBatches: number | null;
+  readonly holidayProduction: number | null;
+  readonly itemFullness: number | null;
+  readonly storeBackstock: number | null;
+}
+
+export interface CategoryFullnessRow {
+  readonly store: ViewStore | null;
+  readonly category: string;
+  readonly amountNeeded: number | null;
+  readonly currentInventory: number | null;
+  readonly currentDisplayInv: number | null;
+  readonly displayValue: number | null;
+  readonly onDisplayUnits: number | null;
+  readonly displayParUnits: number | null;
+  readonly fullness: number | null;
+  readonly fullnessStatus: string | null;
+}
+
+export interface ReviewFlagRow {
+  readonly sku: string;
+  readonly item: string;
+  readonly status: string | null;
+  readonly productionRows: number | null;
 }
 
 export interface HeadlineCard {
@@ -355,10 +408,22 @@ export interface StorePerformanceView {
     readonly parPendingReason: string | null;
     /** One store chosen: its items, on hand against par. Empty for several stores. */
     readonly parItems: readonly ParItemRow[];
-    /** The display form's date, when one is imported. */
+    /** The nightly production file's date, when one is imported. */
     readonly parFormDate: string | null;
     readonly wasteThrough: string | null;
     readonly parWeekStarting: string | null;
+    /** Weekly production needs by store, when the nightly file has that sheet. Empty on older display forms. */
+    readonly weeklyNeedsByStore: readonly WeeklyNeedStoreRow[];
+    readonly weeklyNeedsTotals: WeeklyNeedStoreRow | null;
+    /** One store chosen: its items to produce this week. Empty for several stores. */
+    readonly weeklyNeedsByItem: readonly WeeklyNeedItemRow[];
+    /** Category fullness for the selected store(s), from Summary Category Fullness. */
+    readonly categoryFullness: readonly CategoryFullnessRow[];
+    /** All-store Store Fullness % rows, from Category Fullness. */
+    readonly storeFullness: readonly CategoryFullnessRow[];
+    /** Combined store fullness by category: summed on-display ÷ summed display par. */
+    readonly storeFullnessTotals: readonly CategoryFullnessRow[];
+    readonly reviewFlags: readonly ReviewFlagRow[];
   };
   /** The monthly Inventory Report; `period` null until one is imported. */
   readonly inventory: InventoryView;
@@ -391,11 +456,11 @@ export const PENDING_REASON = {
   week_waste: "The Production & Waste file does not cover every day of this week.",
   week_sfs: "Ship-from-store and BOPIS are not in the day-by-day rows.",
   par: "The Production file's par values still need their sources (BCS Product Display Counts, MarketMan on-hand).",
-  par_form_missing: "The BCS Product Display Quantity Form is not imported.",
-  par_cost_missing: "MarketMan's item cost export is not imported yet, and the display form carries no cost.",
+  par_form_missing: "The nightly BCS Production file is not imported.",
+  par_cost_missing: "MarketMan's item cost export is not imported yet, and the nightly production file carries no cost.",
   par_item_cost_missing: "At least one of the store's par items has no cost in MarketMan's export.",
-  no_par: "The display form has no par for this item.",
-  store_no_par: "The display form has no par for this store.",
+  no_par: "The nightly production file has no par for this item.",
+  store_no_par: "The nightly production file has no par for this store.",
   item_no_cost: "MarketMan's cost export has no cost for this item.",
 } as const;
 
@@ -1200,6 +1265,7 @@ function parItemRows(sources: StorePerformanceSources, storeId: string): ParItem
       unitCost: item.unitCost,
       parValue: item.unitCost === null ? null : parQty * item.unitCost,
       gap: item.unitCost === null ? (sources.itemCosts ? PAR_GAP.item_no_cost : PAR_GAP.no_cost_file) : null,
+      costStatus: row?.costStatus ?? item.costStatus ?? null,
     });
   }
   for (const item of onHand) {
@@ -1208,7 +1274,7 @@ function parItemRows(sources: StorePerformanceSources, storeId: string): ParItem
       item.sku,
       row
         ? { ...row, onHandUnits: item.onHandUnits }
-        : { sku: item.sku, item: item.item, category: item.category, onHandUnits: item.onHandUnits, parQty: null, unitCost: null, parValue: null, gap: PAR_GAP.no_par },
+        : { sku: item.sku, item: item.item, category: item.category, onHandUnits: item.onHandUnits, parQty: null, unitCost: null, parValue: null, gap: PAR_GAP.no_par, costStatus: null },
     );
   }
   return [...rows.values()].sort((a, b) => ((a.category ?? "") === (b.category ?? "") ? a.item.localeCompare(b.item) : (a.category ?? "").localeCompare(b.category ?? "")));
@@ -1321,7 +1387,7 @@ function buildProduction(sources: StorePerformanceSources, context: WindowContex
           value: fmtMoney(totals.parValue),
           helper: [
             [parUnitsText, onHandText].filter(Boolean).join(", "),
-            form ? `Display form of ${fmtDate(form.asOf)} × MarketMan cost.` : "Display form × MarketMan cost.",
+            form ? `Nightly production file of ${fmtDate(form.asOf)} × MarketMan cost.` : "Nightly production file × MarketMan cost.",
           ]
             .filter(Boolean)
             .join(". "),
@@ -1331,6 +1397,7 @@ function buildProduction(sources: StorePerformanceSources, context: WindowContex
       ]
     : [];
   const parItems = stores.length === 1 ? parItemRows(sources, stores[0].id) : [];
+  const weekly = weeklyProductionView(form, stores);
   return {
     cards,
     rows,
@@ -1340,7 +1407,168 @@ function buildProduction(sources: StorePerformanceSources, context: WindowContex
     parWeekStarting: plan?.asOf ?? null,
     parItems,
     parFormDate: form?.asOf ?? null,
+    ...weekly,
   };
+}
+
+function storeById(stores: readonly ViewStore[], storeId: string): ViewStore | undefined {
+  return stores.find((store) => store.id === storeId);
+}
+
+function sumField<T>(rows: readonly T[], pick: (row: T) => number | null): number | null {
+  return sumAll(rows.map(pick));
+}
+
+function combinedFullness(onDisplay: number | null, displayPar: number | null): number | null {
+  if (onDisplay === null || displayPar === null || displayPar <= 0) return null;
+  return onDisplay / displayPar;
+}
+
+function weeklyNeedStoreRow(store: ViewStore, summary: WeeklyProductionSummary | undefined): WeeklyNeedStoreRow {
+  return {
+    store,
+    parItems: summary?.parItems ?? null,
+    displayParUnits: summary?.displayParUnits ?? null,
+    unitsToProduce: summary?.unitsToProduce ?? null,
+    batchesToProduce: summary?.batchesToProduce ?? null,
+    weeklyPlusHolidayUnits: summary?.weeklyPlusHolidayUnits ?? null,
+    weeklyPlusHolidayBatches: summary?.weeklyPlusHolidayBatches ?? null,
+  };
+}
+
+function weeklyNeedItemRow(item: WeeklyProductionNeed): WeeklyNeedItemRow {
+  return {
+    sku: item.sku,
+    item: item.item,
+    category: item.category,
+    onHandInventory: item.onHandInventory,
+    displayPar: item.displayPar,
+    fullDisplayAndBackstock: item.fullDisplayAndBackstock,
+    unitsToProduce: item.unitsToProduce,
+    batchesToProduce: item.batchesToProduce,
+    weeklyPlusHolidayUnits: item.weeklyPlusHolidayUnits,
+    weeklyPlusHolidayBatches: item.weeklyPlusHolidayBatches,
+    holidayProduction: item.holidayProduction,
+    itemFullness: item.itemFullness,
+    storeBackstock: item.storeBackstock,
+  };
+}
+
+function summaryFullnessRow(store: ViewStore, row: SummaryCategoryFullness): CategoryFullnessRow {
+  return {
+    store,
+    category: row.category,
+    amountNeeded: row.amountNeeded,
+    currentInventory: row.currentInventory,
+    currentDisplayInv: row.currentDisplayInv,
+    displayValue: row.displayValue,
+    onDisplayUnits: row.currentDisplayInv,
+    displayParUnits: row.displayValue,
+    fullness: row.fullness,
+    fullnessStatus: row.fullnessStatus,
+  };
+}
+
+function storeFullnessRow(store: ViewStore, row: CategoryFullness): CategoryFullnessRow {
+  return {
+    store,
+    category: row.category,
+    amountNeeded: null,
+    currentInventory: null,
+    currentDisplayInv: row.onDisplayUnits,
+    displayValue: row.displayParUnits,
+    onDisplayUnits: row.onDisplayUnits,
+    displayParUnits: row.displayParUnits,
+    fullness: row.fullness,
+    fullnessStatus: row.fullnessStatus,
+  };
+}
+
+function weeklyProductionView(
+  form: DisplayParPayload | null,
+  stores: readonly ViewStore[],
+): Pick<
+  StorePerformanceView["production"],
+  "weeklyNeedsByStore" | "weeklyNeedsTotals" | "weeklyNeedsByItem" | "categoryFullness" | "storeFullness" | "storeFullnessTotals" | "reviewFlags"
+> {
+  const empty = {
+    weeklyNeedsByStore: [] as WeeklyNeedStoreRow[],
+    weeklyNeedsTotals: null as WeeklyNeedStoreRow | null,
+    weeklyNeedsByItem: [] as WeeklyNeedItemRow[],
+    categoryFullness: [] as CategoryFullnessRow[],
+    storeFullness: [] as CategoryFullnessRow[],
+    storeFullnessTotals: [] as CategoryFullnessRow[],
+    reviewFlags: [] as ReviewFlagRow[],
+  };
+  if (!form) return empty;
+  const ids = new Set(stores.map((store) => store.id));
+  const weeklyNeedsByStore = (form.weeklySummary ?? [])
+    .filter((row) => ids.has(row.storeId))
+    .flatMap((row) => {
+      const store = storeById(stores, row.storeId);
+      return store ? [weeklyNeedStoreRow(store, row)] : [];
+    });
+  const weeklyNeedsTotals =
+    weeklyNeedsByStore.length > 1
+      ? {
+          store: { id: "total", number: "", name: `${weeklyNeedsByStore.length} stores`, district: null },
+          parItems: sumField(weeklyNeedsByStore, (row) => row.parItems),
+          displayParUnits: sumField(weeklyNeedsByStore, (row) => row.displayParUnits),
+          unitsToProduce: sumField(weeklyNeedsByStore, (row) => row.unitsToProduce),
+          batchesToProduce: sumField(weeklyNeedsByStore, (row) => row.batchesToProduce),
+          weeklyPlusHolidayUnits: sumField(weeklyNeedsByStore, (row) => row.weeklyPlusHolidayUnits),
+          weeklyPlusHolidayBatches: sumField(weeklyNeedsByStore, (row) => row.weeklyPlusHolidayBatches),
+        }
+      : null;
+  const weeklyNeedsByItem =
+    stores.length === 1
+      ? (form.weeklyNeeds ?? [])
+          .filter((row) => row.storeId === stores[0].id)
+          .map(weeklyNeedItemRow)
+          .sort((a, b) => ((a.category ?? "") === (b.category ?? "") ? a.item.localeCompare(b.item) : (a.category ?? "").localeCompare(b.category ?? "")))
+      : [];
+  const categoryFullness = (form.summaryCategoryFullness ?? [])
+    .filter((row) => ids.has(row.storeId))
+    .flatMap((row) => {
+      const store = storeById(stores, row.storeId);
+      return store ? [summaryFullnessRow(store, row)] : [];
+    })
+    .sort((a, b) => (a.store?.name === b.store?.name ? a.category.localeCompare(b.category) : (a.store?.name ?? "").localeCompare(b.store?.name ?? "")));
+  const storeFullness = (form.categoryFullness ?? [])
+    .filter((row) => ids.has(row.storeId))
+    .flatMap((row) => {
+      const store = storeById(stores, row.storeId);
+      return store ? [storeFullnessRow(store, row)] : [];
+    })
+    .sort((a, b) => (a.store?.name === b.store?.name ? a.category.localeCompare(b.category) : (a.store?.name ?? "").localeCompare(b.store?.name ?? "")));
+  const categories = [...new Set(storeFullness.map((row) => row.category))].sort((a, b) => a.localeCompare(b));
+  const storeFullnessTotals =
+    stores.length > 1
+      ? categories.map((category) => {
+          const rows = storeFullness.filter((row) => row.category === category);
+          const onDisplayUnits = sumField(rows, (row) => row.onDisplayUnits);
+          const displayParUnits = sumField(rows, (row) => row.displayParUnits);
+          return {
+            store: null,
+            category,
+            amountNeeded: null,
+            currentInventory: null,
+            currentDisplayInv: onDisplayUnits,
+            displayValue: displayParUnits,
+            onDisplayUnits,
+            displayParUnits,
+            fullness: combinedFullness(onDisplayUnits, displayParUnits),
+            fullnessStatus: null,
+          };
+        })
+      : [];
+  const reviewFlags = (form.reviewFlags ?? []).map((flag: ProductionReviewFlag) => ({
+    sku: flag.sku,
+    item: flag.item,
+    status: flag.status,
+    productionRows: flag.productionRows,
+  }));
+  return { weeklyNeedsByStore, weeklyNeedsTotals, weeklyNeedsByItem, categoryFullness, storeFullness, storeFullnessTotals, reviewFlags };
 }
 
 /* --------------------------------------------------------- interpretation --- */
@@ -1449,7 +1677,7 @@ function interpret(input: {
       points.push(`${p.unitsProduced.toLocaleString("en-US")} units were produced, worth ${fmtMoney(p.productionValue)} at inventory value.`);
     }
     if (isWeek && (p?.wasteTotal === null || p?.wasteTotal === undefined)) points.push(`No waste or production data for ${forWhat}: ${PENDING_REASON.week_waste}`);
-    if (isWeek) points.push("On hand is the BCS Production file's current week, and par is the display form's, whichever week is chosen.");
+    if (isWeek) points.push("On hand is the BCS Production file's current week, and par is the nightly production file's, whichever week is chosen.");
     if (p) {
       const units = p.parUnits !== null ? `Par is ${p.parUnits.toLocaleString("en-US")} units${p.onHandUnits !== null ? ` against ${p.onHandUnits.toLocaleString("en-US")} on hand` : ""}` : null;
       if (p.parValue !== null && p.parNote) points.push(`${units ?? "Par"}; par value ${fmtMoney(p.parValue)}, over the priced par items only (${p.parNote}). ${production.parPendingReason ?? ""}`.trim());

@@ -1,5 +1,5 @@
 import { INVENTORY_REASON, type InventoryCompsRow, type InventoryRow } from "./build-inventory";
-import { fmtChange, fmtCount, fmtDate, fmtHours, fmtMoney, fmtPct, fmtRange } from "./format";
+import { fmtBatches, fmtChange, fmtCount, fmtDate, fmtHours, fmtMoney, fmtPct, fmtRange } from "./format";
 import { WINDOW_LABEL, type InventoryChange } from "./types";
 import { PENDING_REASON, type PlanGap, type StorePerformanceView, type ViewStore } from "./view";
 
@@ -158,7 +158,7 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
       view: "Production & Waste",
       window: isWeek ? base.window : { name: "Period to date", through: fmtDate(production.wasteThrough) },
       headline: cards(production.cards),
-      par_source: production.parFormDate ? `BCS Product Display Quantity Form of ${fmtDate(production.parFormDate)} (par quantity) × MarketMan item cost` : missing(PENDING_REASON.par_form_missing),
+      par_source: production.parFormDate ? `nightly BCS Production file of ${fmtDate(production.parFormDate)} (par quantity) × MarketMan item cost` : missing(PENDING_REASON.par_form_missing),
       by_store: production.rows.map(row),
       ...(production.totals && production.rows.length > 1 ? { total: row(production.totals) } : {}),
       ...(items.length > 0
@@ -171,9 +171,89 @@ export function storePerformanceForModel(view: StorePerformanceView): Record<str
               par_units: fmtCount(item.parQty) ?? `No par: ${PENDING_REASON.no_par}`,
               unit_cost: fmtMoney(item.unitCost, true) ?? (item.parQty === null ? "no par" : gap(item.gap)),
               par_value: fmtMoney(item.parValue, true) ?? gap(item.gap),
+              ...(item.costStatus ? { cost_status: item.costStatus } : {}),
             })),
             items_without_par: items.filter((item) => item.parQty === null).length,
             items_without_cost: items.filter((item) => item.parQty !== null && item.unitCost === null).length,
+          }
+        : {}),
+      ...(production.weeklyNeedsByStore.length > 0
+        ? {
+            weekly_production_needs_by_store: production.weeklyNeedsByStore.map((entry) => ({
+              store: storeName(entry.store),
+              units_to_produce: or(fmtCount(entry.unitsToProduce)),
+              batches_to_produce: or(fmtBatches(entry.batchesToProduce)),
+              weekly_plus_holiday_units: or(fmtCount(entry.weeklyPlusHolidayUnits)),
+              weekly_plus_holiday_batches: or(fmtBatches(entry.weeklyPlusHolidayBatches)),
+            })),
+            ...(production.weeklyNeedsTotals
+              ? {
+                  weekly_production_needs_total: {
+                    units_to_produce: or(fmtCount(production.weeklyNeedsTotals.unitsToProduce)),
+                    batches_to_produce: or(fmtBatches(production.weeklyNeedsTotals.batchesToProduce)),
+                    weekly_plus_holiday_units: or(fmtCount(production.weeklyNeedsTotals.weeklyPlusHolidayUnits)),
+                    weekly_plus_holiday_batches: or(fmtBatches(production.weeklyNeedsTotals.weeklyPlusHolidayBatches)),
+                  },
+                }
+              : {}),
+          }
+        : {}),
+      ...(production.weeklyNeedsByItem.length > 0
+        ? {
+            weekly_production_needs_by_item: production.weeklyNeedsByItem.map((item) => ({
+              item: item.item,
+              sku: item.sku,
+              ...(item.category ? { category: item.category } : {}),
+              units_to_produce: or(fmtCount(item.unitsToProduce)),
+              batches_to_produce: or(fmtBatches(item.batchesToProduce)),
+              holiday_production: or(fmtCount(item.holidayProduction)),
+              weekly_plus_holiday_units: or(fmtCount(item.weeklyPlusHolidayUnits)),
+              weekly_plus_holiday_batches: or(fmtBatches(item.weeklyPlusHolidayBatches)),
+              full_display_and_backstock: or(fmtCount(item.fullDisplayAndBackstock)),
+            })),
+          }
+        : {}),
+      ...(production.categoryFullness.length > 0
+        ? {
+            category_fullness: production.categoryFullness.map((entry) => ({
+              store: entry.store ? storeName(entry.store) : "All stores",
+              category: entry.category,
+              fullness: or(fmtPct(entry.fullness)),
+              ...(entry.fullnessStatus ? { fullness_status: entry.fullnessStatus } : {}),
+            })),
+          }
+        : {}),
+      ...(production.storeFullness.length > 0
+        ? {
+            store_fullness_percent: production.storeFullness.map((entry) => ({
+              store: entry.store ? storeName(entry.store) : "All stores",
+              category: entry.category,
+              on_display_units: or(fmtCount(entry.onDisplayUnits)),
+              display_par_units: or(fmtCount(entry.displayParUnits)),
+              fullness: or(fmtPct(entry.fullness)),
+              flag: entry.fullness === null ? "pending" : entry.fullness < 0.75 ? "below 75%" : entry.fullness >= 1 ? "at 100%" : "ok",
+            })),
+            ...(production.storeFullnessTotals.length > 0
+              ? {
+                  store_fullness_percent_combined: production.storeFullnessTotals.map((entry) => ({
+                    category: entry.category,
+                    on_display_units: or(fmtCount(entry.onDisplayUnits)),
+                    display_par_units: or(fmtCount(entry.displayParUnits)),
+                    fullness: or(fmtPct(entry.fullness)),
+                    note: "combined stores: summed on-display units ÷ summed display par units",
+                  })),
+                }
+              : {}),
+          }
+        : {}),
+      ...(production.reviewFlags.length > 0
+        ? {
+            review_flags: production.reviewFlags.map((flag) => ({
+              sku: flag.sku,
+              item: flag.item,
+              status: flag.status ?? "pending",
+              production_rows: or(fmtCount(flag.productionRows)),
+            })),
           }
         : {}),
       note: NOTE,

@@ -61,10 +61,10 @@ export async function parseImportFile(fileName: string, bytes: Uint8Array, now: 
   // The BCS Product Display Quantity Form is an Excel binary workbook (.xlsb).
   if (await looksLikeXlsb(bytes)) {
     const binary = await readXlsbWorkbook(bytes);
-    if (looksLikeDisplayParForm(binary)) return parseDisplayParForm(binary);
+    if (looksLikeDisplayParForm(binary)) return parseDisplayParForm(binary, fileName);
     const costs = costSheetOf(binary);
     if (costs) return parseItemCosts(costs, today);
-    throw new ReportParseError("unsupported_workbook", `"${safeName(fileName)}" is an .xlsb workbook, but not the BCS Product Display Quantity Form or a MarketMan cost export.`);
+    throw new ReportParseError("unsupported_workbook", `"${safeName(fileName)}" is an .xlsb workbook, but not the nightly BCS Production file or a MarketMan cost export.`);
   }
 
   const workbook = await readWorkbook(bytes);
@@ -82,12 +82,12 @@ export async function parseImportFile(fileName: string, bytes: Uint8Array, now: 
     case "inventory_report":
       return parseInventoryReport(workbook);
     default: {
-      if (looksLikeDisplayParForm(workbook)) return parseDisplayParForm(workbook);
+      if (looksLikeDisplayParForm(workbook)) return parseDisplayParForm(workbook, fileName);
       const costs = costSheetOf(workbook);
       if (costs) return parseItemCosts(costs, today);
       throw new ReportParseError(
         "unsupported_workbook",
-        `"${safeName(fileName)}" is not one of the files this page reads (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events, Inventory Report, the BCS Product Display Quantity Form, or MarketMan's cost export).`,
+        `"${safeName(fileName)}" is not one of the files this page reads (BCS Daily Summary, Consolidated, Labor Review, Production, Production & Waste Events, Inventory Report, the nightly BCS Production file for par, or MarketMan's cost export).`,
       );
     }
   }
