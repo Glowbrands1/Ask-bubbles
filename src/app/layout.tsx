@@ -4,6 +4,8 @@ import localFont from "next/font/local";
 import { ACTIVE_BRAND, brandStyle } from "@/lib/brand";
 import { pageAuthorizationEnforced, pageIdentity } from "@/lib/auth/page";
 import { activePermissionOverrides } from "@/lib/permissions";
+import { activeDistrictState } from "@/lib/districts/roster";
+import { ensureDistrictsLoaded } from "@/lib/districts/store";
 import { ensurePermissionsLoaded } from "@/lib/permissions/store";
 import { RECOVERY_FORWARD_SCRIPT } from "@/lib/auth/recovery-forward";
 import { Providers } from "./providers";
@@ -180,7 +182,7 @@ export default async function RootLayout({
   const productionAuth = pageAuthorizationEnforced();
   const identity = productionAuth ? await pageIdentity() : null;
   // The saved permissions, so the first paint's navigation already matches what the server enforces.
-  if (identity) await ensurePermissionsLoaded();
+  if (identity) await Promise.all([ensurePermissionsLoaded(), ensureDistrictsLoaded()]);
 
   return (
     <html
@@ -205,6 +207,7 @@ export default async function RootLayout({
         <Providers
           productionAuth={productionAuth}
           initialPermissionOverrides={identity ? activePermissionOverrides() : undefined}
+          districts={identity ? activeDistrictState() : null}
           session={
             identity
               ? {
