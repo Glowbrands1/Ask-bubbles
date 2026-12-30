@@ -353,6 +353,11 @@ const ALLOWED_UI = [
   // Permissions matrix screen saves its overrides through PUT /api/admin/permissions instead of showing a read-only
   // policy. Admin screen only; no chat or form behaviour changes.
   "src/features/admin/permissions-matrix.tsx",
+  // DISTRICTS CHANGED FROM THE LEADERSHIP HUB (Madeline, 25 Dec 2026: "manage users and districts ourselves ... Assign and
+  // change their district, stores and teams"; built for Pau, 28-30 Dec 2026; port from Ask Sunny 810cf6f): the Users
+  // screen reads its area list when it is drawn, not once at load, so a district made there can be picked and is shown by
+  // name. With no saved district change the list is exactly the same. Admin screen only.
+  "src/features/admin/directory-screen.tsx",
   "src/features/chat/message-bubble.tsx",
   "src/features/chat/composer.tsx",
   // PHONE DENSITY (the owner, 27 Nov 2026: "can u compact the apps in phone view pls eveyrthing is too large"; port of
