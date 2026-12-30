@@ -94,17 +94,17 @@ const STATUS_LABEL: Record<DirectoryUser["status"], string> = {
   disabled: "Disabled",
 };
 
-/** Areas an administrator can pick, by scope level. */
-const AREAS: Record<Exclude<ScopeLevel, "global">, { id: string; name: string }[]> = {
+/** Areas an administrator can pick, by scope level. A function: districts can change while the app runs (src/lib/districts). */
+const areasOf = (): Record<Exclude<ScopeLevel, "global">, { id: string; name: string }[]> => ({
   location: COMPANY_LOCATIONS.map((entry) => ({ id: entry.id, name: entry.name })),
   district: COMPANY_DISTRICTS.map((entry) => ({ id: entry.id, name: entry.name })),
   region: COMPANY_REGIONS.map((entry) => ({ id: entry.id, name: entry.name })),
-};
+});
 
 function areaName(scope: AccessScope): string {
   if (scope.level === "global") return "All locations";
   if (!scope.primaryAreaId) return "—";
-  const list = AREAS[scope.level];
+  const list = areasOf()[scope.level];
   return list.find((entry) => entry.id === scope.primaryAreaId)?.name ?? scope.primaryAreaId;
 }
 
@@ -736,7 +736,7 @@ function InviteDialog({
   const reachable = (entries: { id: string; name: string }[]) =>
     reach ? entries.filter((entry) => reach.has(entry.id)) : entries;
   const [level, setLevel] = useState<ScopeLevel>("location");
-  const [areaId, setAreaId] = useState<string>(() => reachable(AREAS.location)[0]?.id ?? "");
+  const [areaId, setAreaId] = useState<string>(() => reachable(areasOf().location)[0]?.id ?? "");
   /*
    * ADDITIONAL LOCATIONS: optional, empty for somebody with one location. Held
    * as stable location ids; the names are only for display.
@@ -753,7 +753,7 @@ function InviteDialog({
     setDisplayName("");
     setRole("employee");
     setLevel("location");
-    setAreaId(reachable(AREAS.location)[0]?.id ?? "");
+    setAreaId(reachable(areasOf().location)[0]?.id ?? "");
     setAdditional([]);
     setLookup({ state: "idle" });
     lookupSeq.current += 1;
@@ -1018,7 +1018,7 @@ function InviteDialog({
               onChange={(event) => {
                 const next = event.target.value as ScopeLevel;
                 setLevel(next);
-                const nextArea = next !== "global" ? (reachable(AREAS[next])[0]?.id ?? "") : "";
+                const nextArea = next !== "global" ? (reachable(areasOf()[next])[0]?.id ?? "") : "";
                 setAreaId(nextArea);
                 choosePrimary(next, nextArea);
               }}
@@ -1048,7 +1048,7 @@ function InviteDialog({
                     Choose a primary area…
                   </option>
                 ) : null}
-                {reachable(AREAS[level]).map((entry) => (
+                {reachable(areasOf()[level]).map((entry) => (
                   <option key={entry.id} value={entry.id}>
                     {entry.name}
                   </option>
@@ -1466,7 +1466,7 @@ function WovenAccountDialog({
                     {access === "one" ? "Choose one location" : "Choose two or more locations"}
                     {loc?.suggestion.level === "location" ? " (matched locations are preselected)" : ""}
                   </legend>
-                  {AREAS.location.map((entry) => (
+                  {areasOf().location.map((entry) => (
                     <label key={entry.id} className="flex items-center gap-2 text-sm">
                       <input
                         type={access === "one" ? "radio" : "checkbox"}

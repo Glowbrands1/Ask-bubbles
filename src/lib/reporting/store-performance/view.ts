@@ -1,3 +1,5 @@
+import { districtKey, savedDistrictOn } from "@/lib/districts/changes";
+import { activeDistrictChanges } from "@/lib/districts/roster";
 import { buildInventory, interpretInventory, type InventoryView } from "./build-inventory";
 import { storeHoliday } from "./holidays";
 import { addDays, daysBetween, sumAll } from "./sheet-kit";
@@ -599,6 +601,15 @@ export function buildStorePerformanceView(
   for (const store of summarySheet?.stores ?? []) districtOf.set(store.storeId, store.district);
   for (const laborWindow of sources.laborReview?.payload.windows ?? []) {
     for (const row of laborWindow.stores) if (!districtOf.get(row.storeId)) districtOf.set(row.storeId, row.district);
+  }
+
+  // A district set on the Leadership Hub's People page wins from its first day, by the last day this report covers.
+  const lastDay = week ? addDays(week, 6) : asOf;
+  const reported = [...new Set([...districtOf.values()].filter((name): name is string => !!name))];
+  for (const store of REPORT_STORES) {
+    const saved = lastDay ? savedDistrictOn(activeDistrictChanges(), store.id, lastDay) : null;
+    // The file's own spelling when it already has this district, so one district never shows as two.
+    if (saved) districtOf.set(store.id, reported.find((name) => districtKey(name) === districtKey(saved)) ?? saved);
   }
 
   const allowed = REPORT_STORES.filter((store) => allowedStoreIds === null || allowedStoreIds.includes(store.id));

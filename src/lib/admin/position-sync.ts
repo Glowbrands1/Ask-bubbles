@@ -1,4 +1,4 @@
-import { COMPANY_LOCATION_ENTRIES } from "@/config/company/locations";
+import { locationById } from "@/lib/locations";
 import type { PlannedRow } from "@/lib/employees/woven/access/types";
 import type { Role, ScopeLevel } from "@/types";
 
@@ -76,10 +76,10 @@ export function readPositionSyncConfig(env: Record<string, string | undefined> =
   return { enabled: on(env[WOVEN_POSITION_SYNC_ENABLED_ENV]), actorEmail: actor.includes("@") ? actor : null };
 }
 
-/** The district a store area (`loc-66`) belongs to, or null (Buff City Soap's stores have none configured yet). */
+/** The district a store area (`loc-66`) belongs to, or null (none until one is set on the Leadership Hub's People page). */
 export function districtOfSalon(salonAreaId: string | null): string | null {
   if (!salonAreaId) return null;
-  return COMPANY_LOCATION_ENTRIES.find((location) => `loc-${location.code}` === salonAreaId)?.districtId ?? null;
+  return locationById(salonAreaId)?.districtId ?? null;
 }
 
 export interface Scope {
@@ -117,7 +117,7 @@ export function targetScope(role: Role, salonAreaId: string | null, keepAlso: re
 }
 
 /** What the sync would change, from the access plan's rows (each row already carries the account and Woven's view). */
-export function decidePositionChanges(rows: readonly PlannedRow[], accounts: ReadonlyMap<string, { alsoCoversAreaIds: string[] }>): { changes: PositionChange[]; skipped: Skipped[] } {
+export function decidePositionChanges(rows: readonly PlannedRow[], accounts: ReadonlyMap<string, { alsoCoversAreaIds: string[] }>, held: ReadonlySet<string> = new Set()): { changes: PositionChange[]; skipped: Skipped[] } {
   const changes: PositionChange[] = [];
   const skipped: Skipped[] = [];
   for (const row of rows) {
@@ -125,6 +125,11 @@ export function decidePositionChanges(rows: readonly PlannedRow[], accounts: Rea
     if (!account || account.via !== "link" || account.management !== "woven_linked" || !row.externalEmployeeId) continue;
     const skip = (reason: string) => skipped.push({ appUserId: account.appUserId, reason });
     if (account.isProtected) continue;
+    // Set by hand on the Leadership Hub's People page (Madeline, 28 Dec 2026: override what is not right in Woven).
+    if (held.has(account.appUserId)) {
+      skip("set_by_hand");
+      continue;
+    }
     if (row.wovenStatus !== "active") continue;
     if (account.status !== "active" && account.status !== "invited") continue;
     if (!TIER[account.role]) {

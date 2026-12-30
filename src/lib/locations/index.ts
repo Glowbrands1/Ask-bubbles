@@ -42,6 +42,8 @@ export interface CompanyArea {
 }
 
 export interface CompanyDistrict extends CompanyArea {
+  /** The person who runs it, `"Last, First"`, when one is set. */
+  readonly manager?: string;
   readonly regionId: string | null;
 }
 
@@ -52,7 +54,7 @@ export const REGION_ID_PREFIX = "reg-";
 export { LOCATION_CODE_PATTERN };
 
 export const COMPANY_REGIONS: readonly CompanyArea[] = COMPANY_REGION_ENTRIES;
-export const COMPANY_DISTRICTS: readonly CompanyDistrict[] = COMPANY_DISTRICT_ENTRIES;
+export const COMPANY_DISTRICTS: readonly CompanyDistrict[] = COMPANY_DISTRICT_ENTRIES.map((entry) => ({ ...entry }));
 
 function toLocation(entry: CompanyLocationEntry): CompanyLocation {
   const district = COMPANY_DISTRICTS.find((candidate) => candidate.id === entry.districtId) ?? null;

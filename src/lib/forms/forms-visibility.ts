@@ -1,6 +1,10 @@
 import "server-only";
 
 import { businessToday } from "@/lib/business-date";
+import { isManager } from "@/lib/districts/changes";
+import { formerManagers } from "@/lib/districts/roster";
+import { ensureDistrictsLoaded } from "@/lib/districts/store";
+import { COMPANY_DISTRICTS, locationIdsInArea } from "@/lib/locations";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { canAccessAdminConsole } from "@/lib/permissions";
 import { authorizedLocationIds } from "./location-scope";
@@ -186,21 +190,55 @@ export async function resolveFormsVisibilityChecked(identity: VisibilityIdentity
   return { scope, incomplete };
 }
 
+/**
+ * The stores of the districts this District Manager runs, and the ones they ran and no longer do, as set on the
+ * Leadership Hub's People page. Until a district has a manager nothing is read. When the account cannot be read, every
+ * handed-over store is left out.
+ */
+async function districtStores(identity: VisibilityIdentity, failed: Failed): Promise<{ runs: string[]; handedOver: Set<string> }> {
+  const former = formerManagers();
+  if (identity.role !== "district_manager" || (former.length === 0 && !COMPANY_DISTRICTS.some((district) => district.manager))) return { runs: [], handedOver: new Set() };
+  let email: string | null = null;
+  let displayName: string | null = null;
+  let read = false;
+  try {
+    const { data, error } = await getSupabaseAdmin().from("app_users").select("email, display_name").eq("id", identity.subject).maybeSingle();
+    if (error) failed("app_users", error);
+    else if (data) {
+      ({ email, display_name: displayName } = data as { email: string | null; display_name: string | null });
+      read = true;
+    }
+  } catch (error) {
+    failed("app_users", error);
+  }
+  const mine = (manager: string | undefined) => isManager(manager, email, displayName);
+  return {
+    runs: COMPANY_DISTRICTS.filter((district) => mine(district.manager)).flatMap((district) => locationIdsInArea(district.id)),
+    handedOver: new Set(former.filter((entry) => !read || mine(entry.manager)).map((entry) => entry.locationId)),
+  };
+}
+
 async function resolveScope(identity: VisibilityIdentity, failed: Failed): Promise<AccessScope> {
   if (canAccessAdminConsole(identity.role)) return ALL_STORES;
   if ((await designationOf(identity.subject, failed)) === "all") return ALL_STORES;
 
   /*
    * A `location` scope IS a store assignment, so its stores are honoured as
-   * assigned, and they lead. Every other level (global, district, region) names
-   * no store. In both cases Woven's stores for the person are added: the
+   * assigned, and they lead. So is a district's, once stores are put in
+   * districts on the Leadership Hub's People page; a District Manager named
+   * there as running a district reads its stores (`districtStores`), and a
+   * store they no longer run is not theirs because Woven still lists it. In
+   * every case Woven's stores for the person are added: the
    * primary, then each further store they are assigned to.
    */
   const { scope } = identity;
-  const assigned = scope?.level === "location" ? authorizedLocationIds(scope) : [];
+  await ensureDistrictsLoaded();
+  const named = scope?.level === "location" || scope?.level === "district" ? authorizedLocationIds(scope) : [];
+  const { runs, handedOver } = await districtStores(identity, failed);
+  const assigned = [...named, ...runs];
   const woven = await wovenPerson(identity.subject, failed);
   const affiliated = woven?.employeeId ? await wovenAffiliatedStores(woven.employeeId, failed) : [];
-  const stores = [...new Set([...assigned, ...(woven?.homeStore ? [woven.homeStore] : []), ...affiliated])];
+  const stores = [...new Set([...assigned, ...[...(woven?.homeStore ? [woven.homeStore] : []), ...affiliated].filter((id) => !handedOver.has(id))])];
   if (stores.length === 0) return NO_STORES;
   return { level: "location", primaryAreaId: stores[0]!, alsoCoversAreaIds: stores.slice(1) };
 }

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { ensureDistrictsLoaded } from "@/lib/districts/store";
 import type { ReportingScope } from "@/lib/reporting/scope/authorized-locations";
 
 import { loadStorePerformanceSources, StorePerformanceStoreError } from "./repository";
@@ -74,6 +75,7 @@ export async function loadStorePerformanceView(scope: ReportingScope, request: S
   const date = request.date && ISO.test(request.date) ? request.date : null;
   try {
     const week = request.week && ISO.test(request.week.trim()) ? request.week.trim() : null;
+    await ensureDistrictsLoaded();
     const sources = await loadStorePerformanceSources({ reportDate: date, storeIds, week });
     return { status: "ok", view: buildStorePerformanceView(sources, filtersFromRequest(request), storeIds) };
   } catch (error) {
