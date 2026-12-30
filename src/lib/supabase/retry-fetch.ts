@@ -3,7 +3,7 @@
  * ONE DATABASE REQUEST REFUSED BY MISTAKE IS ASKED AGAIN
  * ============================================================================
  *
- * 27–30 Dec 2026: of the seven or more reads a scheduled run sends together, Supabase now and then refused ONE in Ask Sunny with
+ * 27–30 Dec 2026: of the seven or more reads a scheduled run sends together, Supabase now and then refused ONE in the sibling app with
  * 401 PGRST303 (a sign-in token claims check, though the key was right) and answered the rest. That one
  * refusal ended the whole hourly new-hire invitation run, 18 times in 72, and dropped single reads elsewhere. This app's
  * client is the same, so it asks again too.
