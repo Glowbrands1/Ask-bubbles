@@ -51,6 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 const { COMPANY_DISTRICTS, COMPANY_LOCATIONS, locationById, locationIdsInArea } = await import("@/lib/locations");
 const { changeDistricts, districtBoard } = await import("./hub.server");
+const { isManager } = await import("./changes");
 const { ensureDistrictsLoaded, __resetDistrictStore } = await import("./store");
 const { resolveFormsVisibility } = await import("@/lib/forms/forms-visibility");
 const { decidePositionChanges } = await import("@/lib/admin/position-sync");
@@ -147,5 +148,21 @@ describe("override what is not right in Woven", () => {
     const { changes, skipped } = decidePositionChanges([row("hand"), row("other")], new Map(), new Set(["hand"]));
     expect(changes.map((c) => c.appUserId)).toEqual(["other"]);
     expect(skipped).toEqual([{ appUserId: "hand", reason: "set_by_hand" }]);
+  });
+});
+
+describe("who a district's manager is", () => {
+  it("whole names only: a name inside another name is someone else", () => {
+    expect(isManager("Smith, Ann", "joann.smithson@example.com", "Joann Smithson")).toBe(false);
+    expect(isManager("Smith, Ann", "x@example.com", "Annette Smith")).toBe(false);
+    for (const [email, name] of [["Ann.Smith@example.com", "Ann"], ["annsmith@example.com", null], ["x@example.com", "Ann Lee Smith"], ["ann.smith2@example.com", null]] as const) expect(isManager("Smith, Ann", email, name)).toBe(true);
+    expect(isManager("O'Neil-Ray, Ann", "x@example.com", "Ann ONeil Ray")).toBe(true);
+  });
+
+  it("two accounts with one name: neither is given the district", async () => {
+    const twice = [...USERS, user("quill2", "Quill Marlowe")];
+    const district = "District";
+    await expect(changeDistricts({ action: "district_manager", district, managerId: "quill", effective: db.today }, ACTOR, twice)).rejects.toThrow("also named Quill Marlowe");
+    expect(db.rows).toEqual([]);
   });
 });
