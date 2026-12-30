@@ -42,7 +42,9 @@ export async function runPositionSync(input: { env?: Record<string, string | und
     const actor = await deps.actor(config.actorEmail);
     if (!actor) return { status: "off", code: "actor_not_an_administrator" };
     const plan = await deps.loadPlan(input.now ?? new Date());
-    if (!plan.guard.mutationsAllowed) return { status: "blocked", code: "guards" };
+    // The count of accounts to create says nothing about this step, which creates none (nor does it stop the invitations or
+    // the link step). Every other guard, the counts of role and store changes included, still stops it.
+    if (plan.guard.codes.some((code) => code !== "creates_exceed_batch_limit")) return { status: "blocked", code: "guards" };
     const linked = plan.rows.filter((r) => r.account?.via === "link").map((r) => r.account!.appUserId);
     const { changes, skipped } = decidePositionChanges(plan.rows, await deps.alsoCovers(linked), await deps.heldAccounts?.());
     if (changes.length > MAX_CHANGES_PER_RUN) {

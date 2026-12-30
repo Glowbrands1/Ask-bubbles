@@ -34,7 +34,8 @@ import type { Role, ScopeLevel } from "@/types";
  *     Woven itself created, which always matches the mapping.
  *   - Extra stores an admin granted (`also covers`) are kept as they are.
  *
- * Only while the access guards allow changes, only for Woven-Active people,
+ * Only while the access guards allow changes (the count of accounts to create
+ * aside: this step creates none), only for Woven-Active people,
  * and at most MAX_CHANGES_PER_RUN a run (more: nothing, and the run says so).
  * Each change is made by `patchUser` in the name of WOVEN_POSITION_SYNC_ACTOR,
  * an active admin with every store, exactly as if they had edited the account

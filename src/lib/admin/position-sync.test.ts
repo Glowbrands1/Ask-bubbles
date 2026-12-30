@@ -144,7 +144,8 @@ describe("who moves, and to what", () => {
 
 describe("runPositionSync", () => {
   const ON = { WOVEN_POSITION_SYNC_ENABLED: "true", WOVEN_POSITION_SYNC_ACTOR: "admin@example.com" };
-  const plan = (rows: PlannedRow[], mutationsAllowed = true) => ({ rows, guard: { mutationsAllowed } }) as never;
+  // The guard is read by its codes, on purpose (29 Dec 2026), as the invitations and the link step read it.
+  const plan = (rows: PlannedRow[], codes: string[] = []) => ({ rows, guard: { mutationsAllowed: codes.length === 0, codes } }) as never;
   const deps = (rows: PlannedRow[], over: Partial<PositionSyncDeps> = {}) => {
     const applied: string[] = [];
     const told: number[] = [];
@@ -177,9 +178,25 @@ describe("runPositionSync", () => {
     expect(d.told).toEqual([1]);
   });
 
+  /*
+   * Production, 29 Dec 2026: "The directory sync succeeded, but: position_sync guards." Woven listed 47 people with no
+   * account, over the 25 accounts one run may create, and every run stopped here though this step creates none.
+   */
+  it("a count of accounts to create does not stop it; every other guard still does", async () => {
+    const one = row({ id: "A", role: "assistant_manager", proposedRole: "location_manager" });
+    const d = deps([one], { loadPlan: async () => plan([one], ["creates_exceed_batch_limit"]) });
+    expect(await runPositionSync({ env: ON }, d)).toEqual({ status: "completed", applied: 1, failed: 0, skipped: 0 });
+    expect(d.applied).toEqual(["A"]);
+    for (const code of ["directory_sync_stale", "active_count_dropped", "terminations_exceed_threshold", "location_moves_exceed_threshold", "role_changes_exceed_threshold", "mappings_disappeared"]) {
+      const blocked = deps([one], { loadPlan: async () => plan([one], ["creates_exceed_batch_limit", code]) });
+      expect(await runPositionSync({ env: ON }, blocked)).toEqual({ status: "blocked", code: "guards" });
+      expect(blocked.apply).not.toHaveBeenCalled();
+    }
+  });
+
   it("nothing while the guards stop changes, or when more than the cap would change at once", async () => {
     const one = row({ role: "assistant_manager", proposedRole: "location_manager" });
-    expect(await runPositionSync({ env: ON }, deps([one], { loadPlan: async () => plan([one], false) }))).toEqual({ status: "blocked", code: "guards" });
+    expect(await runPositionSync({ env: ON }, deps([one], { loadPlan: async () => plan([one], ["directory_sync_stale"]) }))).toEqual({ status: "blocked", code: "guards" });
     const many = Array.from({ length: MAX_CHANGES_PER_RUN + 1 }, (_, i) => row({ id: `E${i}`, role: "assistant_manager", proposedRole: "location_manager" }));
     const d = deps(many);
     expect(await runPositionSync({ env: ON }, d)).toEqual({ status: "blocked", code: "too_many_changes", changes: MAX_CHANGES_PER_RUN + 1 });
