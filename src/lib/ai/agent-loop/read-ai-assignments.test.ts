@@ -12,7 +12,7 @@ import { DEFAULT_DATA_TOOL_DEPS, dataToolHandlers, readAiAssignments, type DataT
 const ADMIN = { level: "global", primaryAreaId: null, alsoCoversAreaIds: [] } as never;
 const TRACKER = {
   people: [{ id: "p1", name: "Brindle Oakhart", group: null, startDate: null, sortOrder: null }],
-  marks: [{ personId: "p1", month: "2026-11", half: 0 as const, state: "done" as const }],
+  marks: [{ personId: "p1", period: { month: "2026-11", half: 0 as const }, state: "done" as const }],
 };
 const ctx = (email: string, role = "admin") => ({ actor: { role: role as never, scope: ADMIN, email }, question: "who hasn't done their AI assignment yet?", scopeId: "s", today: "2026-11-14" });
 
