@@ -84,7 +84,7 @@ export interface DataToolDeps {
    */
   readonly loadKnowledgeDocuments: (scopeId: string) => Promise<readonly KnowledgeDocument[]>;
   /** HR approval (`readHrApprovalsFor`): HR's queue, or the asker's own forms with HR. */
-  readonly loadHrApprovals: (input: { subject: string; verified: boolean; now: Date; email?: string }) => Promise<HrApprovalsRead>;
+  readonly loadHrApprovals: (input: { subject: string; verified: boolean; now: Date; email?: string; role?: Role | null; scope?: AccessScope | null }) => Promise<HrApprovalsRead>;
   /**
    * The follow-up queue (`readFollowUpQueue`): the forms and counts Home, the rail badge and the Forms Register's
    * banner and pills show this reader. Null when the asker is not a verified account. Optional, so a test's deps that
@@ -176,6 +176,8 @@ export type HrApprovalsRead =
   | {
       readonly kind: "manager";
       readonly forms: readonly { line: string; label: string; state: string; requestedAt: string | null; latestNote: string | null }[];
+      /** A District Manager's: other managers' Corrective Actions with HR at their stores (`listDistrictFormsWithHr`). */
+      readonly district?: { readonly forms: readonly { line: string; label: string; requestedAt: string | null }[]; readonly incomplete: boolean };
     };
 
 export const DEFAULT_DATA_TOOL_DEPS: DataToolDeps = {
@@ -184,8 +186,14 @@ export const DEFAULT_DATA_TOOL_DEPS: DataToolDeps = {
   loadAssignmentTracker: async () => (await import("@/lib/ai-training/assignments-repository")).loadAssignmentTracker(),
   loadTrainingCatalog: async (viewer) => (await import("@/lib/ai-training/repository")).loadCatalog(false, viewer),
   loadKnowledgeDocuments: async (scopeId) => new (await import("@/lib/knowledge/providers/supabase")).SupabaseKnowledgeProvider().listDocuments(scopeId),
-  loadHrApprovals: async ({ subject, verified, now, email }) =>
-    (await import("@/lib/forms/hr-approval")).readHrApprovalsFor(subject, verified, now, email),
+  loadHrApprovals: async ({ subject, verified, now, email, role, scope }) => {
+    // A District Manager also reads the Corrective Actions with HR at the stores the Forms page shows them.
+    const reader =
+      role === "district_manager" && scope
+        ? await (await import("@/lib/forms/chat-form-records")).chatFormsActor({ subject, verified, role, scope })
+        : null;
+    return (await import("@/lib/forms/hr-approval")).readHrApprovalsFor(subject, verified, now, email, reader);
+  },
   loadCalendar: async ({ subject, email, displayName, verified, role, scope, from, to }) => {
     if (!verified || !subject || !scope) return null;
     const { loadCalendarFor } = await import("@/lib/calendar/load.server");
@@ -402,7 +410,7 @@ function levelCheckForModel(check: CaLevelCheck): Record<string, unknown> {
 
 export async function readHrApprovals(context: DataToolContext, deps: DataToolDeps = DEFAULT_DATA_TOOL_DEPS): Promise<ToolResult> {
   const subject = context.actor.subject ?? "";
-  const read = await deps.loadHrApprovals({ subject, verified: context.actor.verified === true, now: context.now ?? new Date(), ...(context.actor.email ? { email: context.actor.email } : {}) });
+  const read = await deps.loadHrApprovals({ subject, verified: context.actor.verified === true, now: context.now ?? new Date(), role: context.actor.role, scope: context.actor.scope, ...(context.actor.email ? { email: context.actor.email } : {}) });
   if (read.kind === "off") {
     return { source: hrApprovalsSource(), note: "HR approval of forms is not turned on. Say that forms are finalized directly, and nothing else about HR approval." };
   }
@@ -444,6 +452,18 @@ export async function readHrApprovals(context: DataToolContext, deps: DataToolDe
       sent: formatBusinessTime(row.requestedAt) ?? row.requestedAt,
       ...(row.latestNote ? { hr_note: untrusted(row.latestNote, hrApprovalsSource()) } : {}),
     })),
+    ...(read.district
+      ? {
+          corrective_actions_with_hr_at_your_stores: read.district.forms.map((row) => ({
+            form: untrusted(row.line, hrApprovalsSource()),
+            state: row.label,
+            sent: formatBusinessTime(row.requestedAt) ?? row.requestedAt,
+          })),
+          district_note:
+            "corrective_actions_with_hr_at_your_stores are Corrective Actions other managers made at this District Manager's stores that HR has not approved yet. They can open and edit each one from " + appConfig().formsPageName + ". HR's notes on them go only to the manager who sent the form: say so if asked, never guess them." +
+            (read.district.incomplete ? " Some of their stores couldn't be checked just now, so this list may be missing some: say so." : ""),
+        }
+      : {}),
     note:
       read.forms.length === 0
         ? "This manager has no form with HR right now (none waiting, sent back, rejected, or approved in the last 30 days)."
@@ -1183,7 +1203,7 @@ export function dataToolSpecs(config: AppConfig) {
     {
       name: "read_hr_approvals",
       description:
-        "HR approval of forms: for HR, every form waiting for their approval (oldest first, overdue after one business day, including the ones the manager replied to after HR sent them back) and the ones they sent back or rejected, plus (approved_recently) the forms HR already approved, and (other_app) the forms waiting for them and already approved in the sibling app; for any other manager, only the forms THEY created or sent to HR, each with its state (waiting for HR approval, sent back by HR for changes, manager replied to changes, rejected by HR, or approved by HR in the last 30 days) and HR's latest note to them. Use it for \"has HR approved it?\", \"was my CA for <name> approved?\", \"what's waiting on me?\", \"what have I approved?\", \"did HR send my form back?\". A form waiting for HR is not on file; an approved one is.",
+        "HR approval of forms: for HR, every form waiting for their approval (oldest first, overdue after one business day, including the ones the manager replied to after HR sent them back) and the ones they sent back or rejected, plus (approved_recently) the forms HR already approved, and (other_app) the forms waiting for them and already approved in the sibling app; for any other manager, only the forms THEY created or sent to HR, each with its state (waiting for HR approval, sent back by HR for changes, manager replied to changes, rejected by HR, or approved by HR in the last 30 days) and HR's latest note to them; for a District Manager, also the Corrective Actions other managers made that are with HR at their " + places + " (no HR notes). Use it for \"has HR approved it?\", \"was my CA for <name> approved?\", \"what's waiting on me?\", \"what have I approved?\", \"did HR send my form back?\", \"which CAs are with HR?\". A form waiting for HR is not on file; an approved one is.",
       input_schema: { type: "object", properties: {}, required: [] },
     },
     {

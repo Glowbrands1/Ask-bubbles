@@ -28,10 +28,10 @@ import {
 import { coachingOutOfHrView } from "@/lib/forms/hr-coaching-hidden";
 import { pageFormsAccess } from "@/lib/forms/page-scope";
 import { mayDeleteFinalizedForm } from "@/lib/forms/finalized-delete";
-import { HrApprovalTabs, HrApprovedList, HrQueueList, MyFormsWithHr, SiblingHrQueueList } from "@/features/forms/hr-approval-lists";
+import { DistrictFormsWithHr, HrApprovalTabs, HrApprovedList, HrQueueList, MyFormsWithHr, SiblingHrQueueList } from "@/features/forms/hr-approval-lists";
 import { fetchSiblingHrQueue, type SiblingHrQueue } from "@/lib/partner/sibling-hr-queue";
-import { mayReadHrApproved, needsHrDecision } from "@/lib/forms/hr-approval-rules";
-import { hrQueueSummary, listHrApproved, listHrQueue, listMyFormsWithHr, type HrApprovedRow, type HrQueueRow, type MyHrFormRow } from "@/lib/forms/hr-approval";
+import { HR_STATE_LABEL, awaitingHr, mayReadHrApproved, needsHrDecision } from "@/lib/forms/hr-approval-rules";
+import { hrQueueSummary, listDistrictFormsWithHr, listHrApproved, listHrQueue, listMyFormsWithHr, type HrApprovedRow, type HrQueueRow, type MyHrFormRow } from "@/lib/forms/hr-approval";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { HrTrackingUpload, type HrTrackingUploadStatus } from "@/features/forms/hr-tracking-upload";
 import { hrTrackingStatus } from "@/lib/forms/hr-tracking-import";
@@ -113,6 +113,8 @@ export default async function FormMonitoringPage({
   let hrQueue: HrQueueRow[] = [];
   let hrSummary: { pending: number; overdue: number } | null = null;
   let myWithHr: MyHrFormRow[] = [];
+  /** A District Manager's: the Corrective Actions HR has at their stores (Pau, 1 Jan 2027). */
+  let districtWithHr: MyHrFormRow[] = [];
   /*
    * THE SIBLING APP'S QUEUE, AS A TAB (owner, 23 Nov 2026: "1 tab for sunny 1 tab for bubbles"; then, of a link to the
    * sibling's page: "i dont want the sunny approval in a different page and link, just a tab pls"). For a verified HR
@@ -135,7 +137,7 @@ export default async function FormMonitoringPage({
           approvedView ? listHrApproved(access.actor) : Promise.resolve<HrApprovedRow[]>([]),
         ]);
       }
-      myWithHr = await listMyFormsWithHr(access.actor);
+      [myWithHr, districtWithHr] = await Promise.all([listMyFormsWithHr(access.actor), listDistrictFormsWithHr(access.actor)]);
     } catch {
       // A failed approval read leaves the ordinary list as it is; the tab and the card simply do not show.
     }
@@ -222,6 +224,8 @@ export default async function FormMonitoringPage({
          * `mayReadHrApproved`).
          */
         hrApproved: mayReadHrApproved(access.actor, instance),
+        // A draft that is with HR says so: whoever may see the row may know it (`actorMaySeeInstance`).
+        hrStatus: awaitingHr(instance.hrApprovalState) ? HR_STATE_LABEL[instance.hrApprovalState!] : null,
         followUpOwner: instance.followUpOwner ?? null,
         updatedAt: instance.updatedAt,
       });
@@ -289,6 +293,7 @@ export default async function FormMonitoringPage({
           </Notice>
         ) : null}
         {!hrView ? <MyFormsWithHr rows={myWithHr} /> : null}
+        {!hrView ? <DistrictFormsWithHr rows={districtWithHr} /> : null}
         {hrTrackingOffered ? <HrTrackingUpload status={hrTracking} assistantName={ACTIVE_BRAND.assistantName} /> : null}
 
         {approvedView ? (
