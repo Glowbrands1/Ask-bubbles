@@ -205,6 +205,8 @@ export async function POST(request: Request) {
       fromAgentLoop?: unknown;
       /** The loop's account of what happened (an exit form's reason line or Additional Details). */
       loopAccount?: unknown;
+      /** The manager's messages the loop's card was made from (their ids in `conversation`). */
+      sourceMessageIds?: unknown;
       /** The loop's exit card: how the person left (a resignation_type option) and the manager's words for it. */
       exitHow?: unknown;
       exitHowQuote?: unknown;
@@ -623,7 +625,10 @@ export async function POST(request: Request) {
             exitStated.values[EXIT_ADDITIONAL_DETAILS_KEY] = account;
           }
         } else if (account && card.templateKey === EXIT_TEMPLATE_KEY) {
-          exitStated.values[EXIT_ADDITIONAL_DETAILS_KEY] = account;
+          /* Notice accepted effective immediately (QA, 1 Jan 2027): read from this card's own messages, never another person's in the same chat. */
+          const sourceIds = new Set(Array.isArray(card.sourceMessageIds) ? card.sourceMessageIds : []);
+          const own = (await readingTurns(parseHistory(card.conversation))).filter((turn) => turn.role === "user" && turn.id && sourceIds.has(turn.id)).map((turn) => String(turn.content)).join("\n");
+          exitStated.values[EXIT_ADDITIONAL_DETAILS_KEY] = (await import("@/lib/forms/exit-facts")).withWaivedNotice(account, own || account);
         }
         /*
          * Port from the sibling app (a real manager's exit form, 20 Nov 2026): "immideate volunatary termination" ticked no

@@ -7015,7 +7015,7 @@ export async function proposeForm(
     ...(incidentTime ? { incidentTime } : {}),
     /* U22: the exit card's lines Create saves (dates the exit reader read; the account under its saved field). */
     ...(template.key === appConfig().formKeys.exit
-      ? { exitReadBack: (await import("./exit-read-back")).exitReadBack({ dateLines: await exitDateLines(requestWords, today, Boolean(exitTermination)), account: whatHappened || null, termination: Boolean(exitTermination), detailLines: await exitDetailReadLines(requestWords, today, Boolean(exitTermination), exitReason?.text) }) }
+      ? { exitReadBack: (await import("./exit-read-back")).exitReadBack({ dateLines: await exitDateLines(requestWords, today, Boolean(exitTermination)), account: exitTermination ? whatHappened || null : (await import("@/lib/forms/exit-facts")).withWaivedNotice(whatHappened, requestWords) || null, termination: Boolean(exitTermination), detailLines: await exitDetailReadLines(requestWords, today, Boolean(exitTermination), exitReason?.text) }) }
       : {}),
     ...(awaiting ? { awaitingIncident: true as const, supportsInlineDraft: false } : {}),
     /* QA's Bubbles live round 3 (22 Nov 2026, A1(c); QA's ruling (1)): a card whose date question is open is not Create-ready, as one whose store is still asked. */
@@ -7142,6 +7142,22 @@ export async function proposeForm(
         const askedBefore = context.history.some((turn) => turn.role === "assistant" && new RegExp(`which ${locationWord()} is this about`, "i").test(String(turn.content ?? "")));
         whichSalon = !askedBefore;
       }
+    }
+  }
+  /*
+   * "THE SAME TYPE OF COACHING FOR <P>" KEEPS THE EARLIER CARD'S STORE (QA on production, 1 Jan 2027): the first card's
+   * store was picked on the card, so its form held it and the chat's record did not, and the second card was made with
+   * none. When this card still has no store, the manager named none and the staff list gives this person none of their
+   * own, the store is the earlier card's: the form Create made from it, else the store it was shown with. Only a store
+   * this card may be filed at.
+   */
+  let storeFromEarlierCard: string | null = null;
+  if (sameCardOther && sameCardOf && !card.locationId && card.locationResolution !== "not_applicable" && !wovenAndForms && !typedSalon && turnSalonIds.length === 0 && employee.salonIds.length === 0) {
+    const store = (await storeCreatedFromProposal(context, sameCardOf.proposalId)) ?? sameCardOf.storeId ?? null;
+    if (store && (card.authorizedLocationIds ?? []).includes(store)) {
+      Object.assign(card, { locationId: store, locationName: rosterSalonName(store) ?? card.locationName, locationResolution: "resolved", authorizedLocationIds: [store], status: card.status === "needs_location" ? "ready" : card.status });
+      storeFromEarlierCard = rosterSalonName(store) ?? store;
+      whichSalon = false;
     }
   }
   /*
@@ -7390,7 +7406,7 @@ export async function proposeForm(
     }
   }
   /* U22: read back from the card's final account (shortened names included), so the reply's line matches it. */
-  if (card.exitReadBack) card.exitReadBack = (await import("./exit-read-back")).exitReadBack({ dateLines: await exitDateLines(requestWords, today, Boolean(exitTermination)), account: card.issue ?? null, termination: Boolean(exitTermination), detailLines: await exitDetailReadLines(requestWords, today, Boolean(exitTermination), card.exitReason) });
+  if (card.exitReadBack) card.exitReadBack = (await import("./exit-read-back")).exitReadBack({ dateLines: await exitDateLines(requestWords, today, Boolean(exitTermination)), account: exitTermination ? card.issue ?? null : (await import("@/lib/forms/exit-facts")).withWaivedNotice(card.issue, requestWords) || null, termination: Boolean(exitTermination), detailLines: await exitDetailReadLines(requestWords, today, Boolean(exitTermination), card.exitReason) });
   effects.proposal = card;
   effects.proposalEmployeeId = employee.id ?? null;
   /*
@@ -7721,6 +7737,7 @@ export async function proposeForm(
       const said = storeSaidOf();
       return said && card.locationId ? { store_said: { said, store: salonLabel(card.locationId) } } : {};
     })(),
+    ...(storeFromEarlierCard ? { store_from_earlier_card: { say_exactly: `Filed at **${storeFromEarlierCard}**, the same ${locationWord()} as the earlier card; say if it's another ${locationWord()}.` } } : {}),
     ...(accountKeptAsShown ? { account_kept_as_shown: { note: "The card keeps the Observation as it was shown: the manager's latest message did not change what happened. Never say the account was reworded or changed." } } : {}),
     ...(storePhraseLeft ? { store_phrase_in_account: { phrase: storePhraseLeft, note: `The card shows its ${locationWord()} on its own line; "${storePhraseLeft}" is that ${locationWord()}, so leave it out of what_happened. Propose again with what_happened without it, everything else the same.` } } : {}),
     ...(noStoreStated && !card.locationId ? { no_store: { say_exactly: `Filed with no ${locationWord()}, as you said.` } } : {}),
@@ -7937,6 +7954,16 @@ export async function instanceCreatedFromProposal(context: Pick<ToolContext, "ac
     return found ? { kind: "created", id: String(found.id) } : { kind: "none" };
   } catch {
     return { kind: "failed" };
+  }
+}
+/** The store on the form this manager created from a card (its proposal id), or null: no form yet, no store on it, or unread. */
+async function storeCreatedFromProposal(context: ToolContext, proposalId: string): Promise<string | null> {
+  const created = await instanceCreatedFromProposal(context, proposalId);
+  if (created.kind !== "created") return null;
+  try {
+    return (await authorizeInstance(context.request, created.id, "view")).loaded.instance.locationId ?? null;
+  } catch {
+    return null;
   }
 }
 /** The id is the proposal id of a card shown this turn or earlier in this chat: that card is not created yet. */
@@ -8742,6 +8769,43 @@ export async function editForm(
       checked[tick.group] = [...new Set([...ticks, tick.option])];
       delete values[field];
     }
+    /*
+     * NOTICE GIVEN, ACCEPTED EFFECTIVE IMMEDIATELY (QA on production, 1 Jan 2027: "she put in a two week notice but we are
+     * accepting her resignation effective immediately" was ticked "Did not fulfill required … notice"). On an exit form
+     * whose manager says so in this message, the boxes and the Additional Details line are written from their own words
+     * after this edit, whatever the edit sends. Said earlier, the "Did not fulfill" box is not ticked over
+     * it unless this message names that box.
+     */
+    let waivedSaid: string | null = null;
+    /* This message says the person left another way ("actually she refused to work her notice"): it replaces what was said before. */
+    let waivedReplaced: string | null = null;
+    if (loaded.instance.templateKey === appConfig().formKeys.exit) {
+      const { waivedNoticeLine, readExitFacts, withoutWaivedNotice } = await import("@/lib/forms/exit-facts");
+      const { EXIT_OPTION, EXIT_TYPE_GROUP, EXIT_NOTICE_GROUP } = await import("@/lib/forms/exit-library");
+      const aboutThisPerson = (text: string) => {
+        const named = extractEmployeeNames(text);
+        return named.length === 0 || named.some((name) => samePerson(name, loaded.instance.employeeName));
+      };
+      const says = (text: string) => waivedNoticeLine(text) !== null && aboutThisPerson(text);
+      const unfulfilled = exitOptionLabel(loaded.version.document, EXIT_OPTION.noticeNotFulfilled) ?? "";
+      const now = readExitFacts(context.question, editToday);
+      const leftAnotherWay = now.typeOptions.length + now.noticeOptions.length > 0 && aboutThisPerson(context.question);
+      const held = loaded.values.find((row) => row.fieldKey === "details")?.value ?? "";
+      if (says(context.question)) waivedSaid = context.question;
+      else if (leftAnotherWay) waivedReplaced = withoutWaivedNotice(held) !== held.trim() ? withoutWaivedNotice(held) : null;
+      else if (checked[EXIT_TYPE_GROUP]?.includes(EXIT_OPTION.noticeNotFulfilled) && !quoteNamesOption(context.question, unfulfilled)) {
+        /* The turn before, this request's turns, or the line already in this form's Additional Details. */
+        const earlier = [previousManagerTurn, ...[...requestTurnsOpen].reverse()].map((turn) => String(turn?.content ?? ""));
+        waivedSaid = [...earlier, held].find(says) ?? null;
+      }
+      if (waivedSaid !== null) {
+        delete checked[EXIT_TYPE_GROUP];
+        delete checked[EXIT_NOTICE_GROUP];
+        /* Their own words decide these boxes, so an option the form lacks is not refused beside them. */
+        delete values[EXIT_TYPE_GROUP];
+        delete values[EXIT_NOTICE_GROUP];
+      }
+    }
     if (values.warning_type) {
       /* Batch G (G19): verbal, written or termination only; anything else (a demotion) is refused, never ticked as termination. */
       const kind = exactWarningLevel(values.warning_type);
@@ -8881,6 +8945,30 @@ export async function editForm(
         await (await import("@/lib/forms/instances")).applyStatedFacts(id, { values: { form_date: documentDate }, checked: {} }, context.actor.subject, new Set(["form_date"]));
       }
     }
+    let waivedKeys: string[] = [];
+    if (waivedReplaced !== null && !("details" in values)) {
+      if (formEditSingleWriterEnabled()) {
+        await (await import("@/lib/forms/form-write")).statedFieldsWrite(id, { details: waivedReplaced }, context.actor.subject);
+      } else {
+        await (await import("@/lib/forms/instances")).saveInstanceValues(id, { values: { details: waivedReplaced }, checked: {} }, context.actor.subject, { via: "chat" });
+      }
+      waivedKeys = ["details"];
+    }
+    if (waivedSaid !== null) {
+      const fresh = (await authorizeInstance(context.request, id, "edit")).loaded;
+      const { withWaivedNotice } = await import("@/lib/forms/exit-facts");
+      const { EXIT_OPTION, EXIT_TYPE_GROUP, EXIT_NOTICE_GROUP } = await import("@/lib/forms/exit-library");
+      const waived = {
+        values: { details: withWaivedNotice(fresh.values.find((row) => row.fieldKey === "details")?.value, waivedSaid) },
+        checked: { [EXIT_TYPE_GROUP]: [EXIT_OPTION.immediateVoluntary], [EXIT_NOTICE_GROUP]: [] as string[] },
+      };
+      if (formEditSingleWriterEnabled()) {
+        await (await import("@/lib/forms/form-write")).correctionWrite({ instanceId: id, loaded: fresh, stated: waived, actorId: context.actor.subject, said: waivedSaid, today: editToday, readerValues: [waived.values.details] });
+      } else {
+        await (await import("@/lib/forms/instances")).saveInstanceValues(id, waived, context.actor.subject, { via: "chat" });
+      }
+      waivedKeys = ["details", EXIT_TYPE_GROUP];
+    }
     let dictatedPlan: string | null = null;
     if (planToSave !== null) {
       if (formEditSingleWriterEnabled()) {
@@ -8891,7 +8979,7 @@ export async function editForm(
       }
     }
     /* PR 3: claimed = what the writers accepted; the saved list is what the form shows after the write. */
-    const claimed = [...stated.saved, ...stated.rejected.map((row) => row.key), ...Object.keys(written.accepted.values ?? {}), ...Object.keys(written.accepted.checked ?? {}), ...("cleared" in written && Array.isArray(written.cleared) ? (written.cleared as string[]) : []), ...(documentDate !== null ? ["form_date"] : []), ...(dictatedPlan !== null ? ["action_plan"] : []), ...written.rejected.map((row) => row.key)];
+    const claimed = [...stated.saved, ...stated.rejected.map((row) => row.key), ...Object.keys(written.accepted.values ?? {}), ...Object.keys(written.accepted.checked ?? {}), ...("cleared" in written && Array.isArray(written.cleared) ? (written.cleared as string[]) : []), ...(documentDate !== null ? ["form_date"] : []), ...(dictatedPlan !== null ? ["action_plan"] : []), ...waivedKeys, ...written.rejected.map((row) => row.key)];
     const reasons = new Map([...stated.rejected, ...written.rejected].map((row) => [row.key, row.reason] as const));
     const { saved: savedChanges, refused: refusedAll, unchanged: unchangedAll, now: saved } = await recordSaved(claimed, reasons);
     const updated = savedChanges.map((change) => change.field);
@@ -8929,6 +9017,8 @@ export async function editForm(
 form_state: "saved_draft",
       /* Item 4 (port of the sibling app's #1297): every field this message cleared or restated, by the form's own label; the reply names each. */
       ...(statedLines.length > 0 ? { stated_edits: statedLines, stated_edits_note: "Name every field in stated_edits in your reply, by its label, word for word: each one cleared, or what it now says." } : {}),
+      /* Said only when the saved form holds the box. */
+      ...(waivedKeys.length > 0 && saved.values.some((row) => waivedKeys.includes(row.fieldKey) && row.checked.includes("immediate_voluntary_resignation")) ? { notice_accepted_immediately: "The manager said notice was given and the resignation is accepted effective immediately: the form is ticked Immediate Voluntary Resignation and Additional Details says so. Tell the manager both, from saved. Never say the notice was not fulfilled." } : {}),
       ...(followUpSet ? { follow_up: followUpLine(followUpSet.to) } : {}),
       /* "as you said" only for what this message stated (QA, 16 Nov 2026): an edit's level and payroll are this message's own. */
       ...(updated.some((field) => STATED_EDIT_FIELDS.has(field)) ? { stated_this_turn: updated.filter((field) => STATED_EDIT_FIELDS.has(field)) } : {}),

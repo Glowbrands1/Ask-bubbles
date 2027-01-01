@@ -2,7 +2,7 @@ import { EXIT_ACCOUNT_SYSTEM, EXIT_EMPLOYEE_SYSTEM } from "@/config/company/form
 import { shiftDays } from "@/lib/business-date";
 import { exitProseFactsEnabled } from "@/lib/config/chat-quality-flags";
 
-import { EXIT_DERIVED_KEYS, exitFactValues, readExitFacts, type ExitFacts } from "./exit-facts";
+import { EXIT_DERIVED_KEYS, exitFactValues, readExitFacts, withWaivedNotice, type ExitFacts } from "./exit-facts";
 import { datesInText } from "./form-date-answer";
 
 /**
@@ -280,6 +280,9 @@ export function applyExitDraft(input: {
     if (trimmed.value) values.details = trimmed.value;
     else delete values.details;
   }
+  /* QA, 1 Jan 2027: notice given and accepted effective immediately is stated in Additional Details, in the app's own line. */
+  const details = withWaivedNotice(values.details, input.notes);
+  if (details) values.details = details;
 
   Object.assign(values, derived.values);
   Object.assign(checked, derived.checked);
