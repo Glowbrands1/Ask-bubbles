@@ -6,6 +6,7 @@ import { followUpRequiredHint, followUpRequiredKind } from "@/lib/forms/follow-u
 import { syncCorrectiveActionPlan } from "@/lib/forms/ca-action-plan-sync";
 import { PAYROLL_DEDUCT_AMOUNT_KEY } from "@/lib/forms/payroll-deduct-amount";
 import { errorResponse } from "@/lib/api/respond";
+import { editHistoryFor, recordReviewEdit, withoutReviewChanges } from "@/lib/forms/ca-draft-review";
 import { REQUIRED_FIELDS_BLANK } from "@/lib/forms/required-fields";
 import { POLICY_ACKNOWLEDGEMENT_REQUIRED } from "@/lib/forms/policy-verification";
 import {
@@ -100,8 +101,10 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       throw error;
     });
     // The approval columns only for those who may read HR's decision (`redactHrApproval`).
+    const editHistory = await editHistoryFor(actor, loaded);
     const withHr = {
-      ...redactLoadedHrApproval(actor, loaded),
+      ...withoutReviewChanges(redactLoadedHrApproval(actor, loaded)),
+      ...(editHistory.length > 0 ? { editHistory } : {}),
       ...(hrApproval ? { hrApproval } : {}),
       ...(finalizeToHr ? { finalizeToHr: true } : {}),
       ...(finalizeApproves ? { finalizeApproves: true } : {}),
@@ -167,6 +170,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       { pastHrHold, hrHistoryOnly, ...(sentBase(body?.base) ? { base: sentBase(body?.base)! } : {}) },
     );
     if (pastHrHold || hrHistoryOnly) await recordHrEdit(id, actor);
+    await recordReviewEdit(before, actor);
     /*
      * CARD_CHANGE_PLAN_REBUILD_ENABLED (Pau, 28 Oct 2026): payroll deduct
      * changed from the Change something panel rebuilds the Corrective Action
@@ -189,7 +193,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         : false;
     const loaded = await loadInstance(id);
     return NextResponse.json({
-      ...(loaded ? redactLoadedHrApproval(actor, loaded) : loaded),
+      ...(loaded ? withoutReviewChanges(redactLoadedHrApproval(actor, loaded)) : loaded),
       rejected: result.rejected,
       ...(loaded ? offerStoreCheckView(loaded.instance) : {}),
       ...(planRebuilt ? { actionPlanRebuilt: true } : {}),

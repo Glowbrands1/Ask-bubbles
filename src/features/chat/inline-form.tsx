@@ -11,6 +11,7 @@ import { Input, Label, Textarea } from "@/components/ui/field";
 import { Notice } from "@/components/ui/feedback";
 import { Dialog, DialogActions, DialogContent } from "@/components/ui/overlays";
 import { FinalizedChangePanel } from "./finalized-change-panel";
+import { FormEditHistory, type FormEditEntryView } from "@/features/forms/form-edit-history";
 import { HrApprovalPanel, type HrApprovalPanelView } from "@/features/forms/hr-approval-panel";
 import { FollowUpOwnerPicker } from "@/features/forms/follow-up-owner-picker";
 import { downloadFormPdf, formsFetch, FormsFetchError, printFormPdf } from "@/features/forms/forms-fetch";
@@ -168,6 +169,8 @@ interface LoadedInstance {
    * `finalizeToHr`: this reader's Finalize sends the form to HR instead ("Finalize and send for approval").
    */
   hrApproval?: HrApprovalPanelView;
+  /** What somebody other than the creator changed on a Corrective Action; sent only to those who may read it. */
+  editHistory?: readonly FormEditEntryView[];
   finalizeToHr?: boolean;
   /** HR, on someone else's form waiting for HR or sent back: this Finalize is HR's Approve (HR, 11 Dec 2026). */
   finalizeApproves?: boolean;
@@ -1198,6 +1201,8 @@ export function InlineForm({
               }}
             />
           ) : null}
+
+          {loaded.editHistory ? <FormEditHistory entries={loaded.editHistory} /> : null}
 
           {!readOnly && stillBlank.size > 0 ? (
             <p data-testid="missing-fields-reminder" className="flex items-start gap-1 text-xs font-medium text-status-failed">
