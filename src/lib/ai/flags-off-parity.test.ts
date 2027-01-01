@@ -298,6 +298,8 @@ const ALLOWED_UI = [
   "src/features/admin/woven/woven-view-screen.tsx",
   "src/features/forms/hr-approval-panel.tsx",
   "src/features/forms/hr-approval-screen.tsx",
+  // The edit history of a Corrective Action before HR approves it (Pau, 1 Jan 2027: "Keep an edit history so the creator and HR can see what the DM changed").
+  "src/features/forms/form-edit-history.tsx",
   "src/app/(app)/forms/hr-approval/",
   "src/features/dashboard/overview.tsx",
   // Then (Pau, via QA, 23 Nov 2026, QA approved, both apps; #1115, the same as Ask Sunny #1288): "when manager replies in
