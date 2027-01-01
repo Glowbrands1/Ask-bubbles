@@ -17,6 +17,7 @@ import { CORRECTABLE_KEYS, correctionValues, employmentChangeKind, syncNarrative
 import { changeOnEditableDraft } from "./editable-draft";
 import { EXIT_CORRECTABLE_KEYS, exitCorrectionValues } from "./exit-details";
 import { isExitDocumentKeys } from "./exit-draft";
+import { waivedNoticeLine, withWaivedNotice } from "./exit-facts";
 import { formDateChange, formDateChangeUnclear, formDateReply } from "./form-date-answer";
 import { resolveFormDate, withDateMoved } from "./form-date-grounding";
 import { authorizeInstance } from "./instance-scope";
@@ -297,11 +298,16 @@ async function correctFromFormReaders(
    * THE EXIT FORM'S CORRECTION is its own readers' reading, plus the one
    * header line a correction may name on purpose — the employee's name.
    */
+  const waivedDetails = isExit && exitCorrection && waivedNoticeLine(input.question)
+    ? withWaivedNotice(loaded.values.find((row) => row.fieldKey === "details")?.value, input.question)
+    : null;
   const exitValues =
     exitCorrection || employmentCorrection?.values.employee_name
       ? {
           values: {
             ...(exitCorrection?.values ?? {}),
+            /* QA, 1 Jan 2027: notice given and accepted effective immediately; added after what Additional Details holds. */
+            ...(waivedDetails ? { details: waivedDetails } : {}),
             ...(employmentCorrection?.values.employee_name
               ? { employee_name: employmentCorrection.values.employee_name }
               : {}),
@@ -343,7 +349,7 @@ async function correctFromFormReaders(
   const correctable: ReadonlySet<string> = kind
     ? CORRECTABLE_KEYS
     : isExit
-      ? EXIT_CORRECTABLE_KEYS
+      ? new Set([...EXIT_CORRECTABLE_KEYS, ...(waivedDetails ? ["details"] : [])])
       : new Set([
           PAYROLL_DEDUCT_KEY,
           WARNING_TYPE_KEY,

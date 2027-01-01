@@ -623,7 +623,7 @@ export async function POST(request: Request) {
             exitStated.values[EXIT_ADDITIONAL_DETAILS_KEY] = account;
           }
         } else if (account && card.templateKey === EXIT_TEMPLATE_KEY) {
-          exitStated.values[EXIT_ADDITIONAL_DETAILS_KEY] = account;
+          exitStated.values[EXIT_ADDITIONAL_DETAILS_KEY] = (await import("@/lib/forms/exit-facts")).withWaivedNotice(account, userTurns);
         }
         /*
          * Port from the sibling app (a real manager's exit form, 20 Nov 2026): "immideate volunatary termination" ticked no
