@@ -263,6 +263,8 @@ export async function createInlineForm({
       /* The loop's exit card: the reason the person is leaving and the manager's words for it (B6, 22 Nov 2026); checked again by the route. */
       ...(proposal.fromAgentLoop && proposal.exitReason && proposal.exitReasonQuote ? { exitReason: proposal.exitReason, exitReasonQuote: proposal.exitReasonQuote } : {}),
       ...(proposal.fromAgentLoop && proposal.issue ? { loopAccount: proposal.issue } : {}),
+      /* The manager's messages this card was made from, so an exit form's Additional Details never takes another person's (1 Jan 2027). */
+      ...(proposal.fromAgentLoop ? { sourceMessageIds: proposal.sourceMessageIds } : {}),
       /*
        * AI_READS_CODE_CHECKS_ENABLED: what the reader took from the manager's
        * words, each with its quote. Absent with the flag off. The route checks
