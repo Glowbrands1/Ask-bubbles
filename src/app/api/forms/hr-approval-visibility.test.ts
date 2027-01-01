@@ -99,7 +99,11 @@ const KNOWS: Viewer[] = ["the creator (a store manager)", "HR (a district manage
  * on purpose (owner, 27 Nov 2026, asked whether admins may open these forms: "yes admin"). Lists still leave them out
  * for administrators, and HR's notes stay with the creator, the sender and HR.
  */
-const OPENS: Viewer[] = [...KNOWS, "admin", "developer"];
+/*
+ * The District Manager, changed on purpose (Pau, 1 Jan 2027: "ALL district manager should see"): these forms are
+ * Corrective Actions. Every other form, and every other rule: district-manager-ca-with-hr-jan1-e2e.test.ts.
+ */
+const OPENS: Viewer[] = [...KNOWS, "the store's district manager", "admin", "developer"];
 /** Who reads the store's ordinary forms at all (global readers and the store's own). */
 const READS_STORE: Viewer[] = [
   "the creator (a store manager)",
@@ -340,8 +344,9 @@ describe("Edit as new draft never hands back someone else's revision waiting for
     openRevision = { id: REVISION, createdBy: CREATOR, status: "draft", hrApprovalState: "pending" };
   });
 
-  it("the store's district manager gets one plain refusal: no form, no name, nothing about HR", async () => {
-    const { detail } = await load("the store's district manager", ON);
+  // The regional manager: a District Manager may open a Corrective Action with HR since 1 Jan 2027.
+  it("the store's regional manager gets one plain refusal: no form, no name, nothing about HR", async () => {
+    const { detail } = await load("the store's regional manager", ON);
     const response = await detail.POST(json({ action: "revise" }), params(ORDINARY));
     expect(response.status).toBe(409);
     const body = await response.text();

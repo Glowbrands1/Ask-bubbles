@@ -2,7 +2,7 @@ import { editDistance as closeEditDistance } from "@/lib/forms/close-spelling";
 import { quoteNamesOption } from "@/lib/forms/option-label";
 import { whichFormChoice, whichFormEntry, type WhichFormEntry, type WhichFormRecord } from "./which-form";
 import "server-only";
-import { heldForHr, hrApprovedShownToAllEnabled, mayReadHrApproved, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
+import { awaitingHr, heldForHr, HR_STATE_LABEL, hrApprovedShownToAllEnabled, mayReadHrApproved, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
 import { OFFER_PAY_ANNUAL_KEY, OFFER_PAY_BOX_KEYS, OFFER_PAY_HOURLY_KEY, OFFER_PAY_LINE_KEY, OFFER_PAY_STILL_NEEDED_LABEL, hasOfferPayBoxes, offerPayFromWords, offerPayPrinted, routeOfferPay, withOfferPayBoxes } from "@/lib/forms/offer-pay-boxes";
 
 import { keptPlanSteps } from "@/lib/forms/stated-plan-steps";
@@ -2348,6 +2348,8 @@ async function findFormsInPeriod(context: ToolContext, input: { form?: unknown; 
         store: salonLabel(row.locationId, row.locationName) ?? `no ${locationWord()}`,
         // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the AI says "approved by HR" where the Forms Register shows it.
         ...(hrApprovedShownToAllEnabled() && mayReadHrApproved(actor, row) ? { approved_by_hr: true } : {}),
+        // Not approved yet: where it stands, for whoever may see the row (its creator and senders, HR, a CA's District Managers).
+        ...(awaitingHr(row.hrApprovalState) ? { hr_status: HR_STATE_LABEL[row.hrApprovalState!] } : {}),
       })),
       complete,
       counts,
@@ -2680,6 +2682,8 @@ async function findPastFormsRead(context: ToolContext, input: { employee_name?: 
         ...(levelText(row.id) ? { level: levelText(row.id) } : {}),
         // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the AI says "approved by HR" where the Forms Register shows it.
         ...(hrApprovedShownToAllEnabled() && mayReadHrApproved(actor, row) ? { approved_by_hr: true } : {}),
+        // Not approved yet: where it stands, for whoever may see the row (its creator and senders, HR, a CA's District Managers).
+        ...(awaitingHr(row.hrApprovalState) ? { hr_status: HR_STATE_LABEL[row.hrApprovalState!] } : {}),
         choice: choices.get(row)!,
       }));
     /* "Draw me up a coaching document … she already has one" (the live re-run's sun-late-date): none on file is no reason to stop. */
@@ -8189,7 +8193,9 @@ export async function editForm(
     ) {
       const approvals = await import("@/lib/forms/hr-approval");
       const hrApprover = await (await import("@/lib/forms/hr-approval-approvers")).resolveHrApprover(context.actor.subject);
-      const formsActor = { id: context.actor.subject, role: context.actor.role, verified: context.actor.verified, scope: context.actor.scope, visibility: context.actor.scope, hrApprover } as unknown as FormsActor;
+      // The stores the forms are read under, never the stored scope (often every store); unread, none.
+      const visibility = (await turnFormsActor(context).catch(() => null))?.visibility ?? { level: "location" as const, primaryAreaId: null, alsoCoversAreaIds: [] };
+      const formsActor = { id: context.actor.subject, role: context.actor.role, verified: context.actor.verified, scope: context.actor.scope, visibility, hrApprover } as unknown as FormsActor;
       if (!approvals.mayEditWhileWithHr(formsActor, held.instance)) {
         return {
           reason_code: "held_for_hr",

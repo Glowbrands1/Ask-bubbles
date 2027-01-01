@@ -140,6 +140,7 @@ interface LoadedValueRow {
 interface LoadedInstance {
   instance: {
     id: string;
+    templateKey?: string;
     templateName: string;
     templateVersion: number;
     templateVersionId: string;
@@ -441,6 +442,8 @@ export function InlineForm({
    * `toHr`: this Finalize sends the form to HR, so the button and the confirmation say so.
    */
   const hrApproval = loaded.hrApproval ?? null;
+  // A Corrective Action with HR is also read by its District Managers (Pau, 1 Jan 2027).
+  const hrReaders = loaded.instance.templateKey === "dpoa" ? "your District Manager, and HR" : "and HR";
   const heldForHr = hrApproval?.state === "pending" && !hrApproval.canEdit && hrApproval.released !== true;
   const hrReviewing = hrApproval?.state === "pending" && hrApproval.canEdit;
   const toHr = loaded.finalizeToHr === true;
@@ -1175,8 +1178,8 @@ export function InlineForm({
                   ? "Approves this form as HR and freezes these values. The person who sent it is told it was approved."
                   : toHr
                   ? loaded.instance.revisesInstanceId
-                    ? "Sends this form to HR. It is finalized, and replaces the finalized original, when HR approves it; until then only you, the person who started it, and HR can see it."
-                    : "Sends this form to HR. It is finalized when HR approves it; until then only you, the person who started it, and HR can see it."
+                    ? `Sends this form to HR. It is finalized, and replaces the finalized original, when HR approves it; until then only you, the person who started it, ${hrReaders} can see it.`
+                    : `Sends this form to HR. It is finalized when HR approves it; until then only you, the person who started it, ${hrReaders} can see it.`
                   : loaded.instance.revisesInstanceId
                   ? "Freezes these values and replaces the finalized original. Signatures are signed on paper afterwards."
                   : "Freezes these values. Signatures are signed on paper afterwards."}
