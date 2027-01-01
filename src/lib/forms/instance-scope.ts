@@ -16,7 +16,7 @@ import {
 import { authorizeLocation, authorizedLocationIds } from "./location-scope";
 import { offerLetterDraftAccess } from "./offer-letter-library";
 import { hiddenAsPrivate } from "./private-creators";
-import { awaitingHr, CORRECTIVE_ACTION_KEY, districtManagerReadsWithHr, hiddenWhileAwaitingHr, hrApprovalEnabled, isCreatorOrSender } from "./hr-approval-rules";
+import { awaitingHr, CORRECTIVE_ACTION_KEY, deleteHeldForDistrictManager, hiddenWhileAwaitingHr, hrApprovalEnabled, isUnsentCorrectiveAction } from "./hr-approval-rules";
 import { coachingListFilterFor } from "./hr-coaching-hidden";
 import { getTemplateByKey } from "./repository";
 import type { Permission } from "@/types";
@@ -93,6 +93,24 @@ export function opensAsAdmin(actor: Pick<FormsActor, "role" | "verified">): bool
   return actor.verified === true && actor.role !== null && canAccessAdminConsole(actor.role);
 }
 
+/**
+ * ============================================================================
+ * WHO READS A CORRECTIVE ACTION DRAFT NOBODY HAS SENT TO HR (1 Jan 2027)
+ * ============================================================================
+ *
+ * Its creator, the District Managers of its store (to review it before it goes to HR), HR and administrators. Not a
+ * Regional Manager and not another manager at the store, who read it until then. This only takes readers away: the
+ * store rule below still decides which drafts the rest may open. With the HR approval step off there is no "before HR",
+ * and a draft reads as it always did.
+ */
+export function mayNotSeeUnsentCa(actor: FormsActor, instance: InstanceRow): boolean {
+  return hrApprovalEnabled() && isUnsentCorrectiveAction(instance) && instance.createdBy !== actor.id && !readsUnsentCas(actor);
+}
+
+function readsUnsentCas(actor: FormsActor): boolean {
+  return !actor.verified || actor.role === "district_manager" || actor.hrApprover === true || opensAsAdmin(actor);
+}
+
 export function actorMaySeeInstance(
   actor: FormsActor,
   instance: InstanceRow,
@@ -125,6 +143,7 @@ export function actorMaySeeInstance(
    */
   if (hrApprovalEnabled() && awaitingHr(instance.hrApprovalState) && (actor.hrApprover === true || opensAsAdmin(actor))) return true;
   if (hiddenWhileAwaitingHr(actor, instance)) return false;
+  if (mayNotSeeUnsentCa(actor, instance)) return false;
   // Demo: unverified identity, no scope, no enforcement. See `location-scope`.
   const visibility = actor.visibility;
   if (!visibility) return true;
@@ -231,6 +250,8 @@ export function instanceListFilterFor(actor: FormsActor): InstanceListFilter | u
           hideAwaitingHrExceptCreatedBy: actor.id,
           // A District Manager reads the Corrective Actions HR has, at their own stores (Pau, 1 Jan 2027).
           ...(actor.verified && actor.role === "district_manager" ? { hideAwaitingHrExceptTemplate: CORRECTIVE_ACTION_KEY } : {}),
+          // Other people's unsent Corrective Actions (`mayNotSeeUnsentCa`).
+          ...(readsUnsentCas(actor) ? {} : { hideUnsentTemplateExceptOwn: CORRECTIVE_ACTION_KEY }),
         }
       : {};
   // Preview and global: unrestricted, one ordered bounded read.
@@ -389,14 +410,13 @@ export async function authorizeInstance(
 
   if (!actorMaySeeInstance(actor, loaded.instance)) throw new InstanceNotVisibleError();
 
-  // Seeing and editing another manager's Corrective Action while HR has it (1 Jan 2027) is not deleting it.
-  if (
-    action === "manage" &&
-    actor.hrApprover !== true &&
-    districtManagerReadsWithHr(actor, loaded.instance) &&
-    !isCreatorOrSender(actor, loaded.instance)
-  ) {
-    throw new InstanceProtectedError("This Corrective Action is with HR, so it can't be deleted here. You can open it and edit it.");
+  // Seeing and editing another manager's Corrective Action before HR approves it (1 Jan 2027) is not deleting it.
+  if (action === "manage" && deleteHeldForDistrictManager(actor, loaded.instance)) {
+    throw new InstanceProtectedError(
+      awaitingHr(loaded.instance.hrApprovalState)
+        ? "This Corrective Action is with HR, so it can't be deleted here. You can open it and edit it."
+        : "Another manager created this Corrective Action, so you can't delete it. You can open it and edit it.",
+    );
   }
 
   return { actor, loaded };
