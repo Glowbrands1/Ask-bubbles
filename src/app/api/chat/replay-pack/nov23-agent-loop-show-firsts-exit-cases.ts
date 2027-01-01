@@ -36,7 +36,8 @@ function onFile(t: ReplayContext, exits: readonly string[]): void {
     created_at: `${formDate}T15:00:00Z`, updated_at: `${formDate}T15:00:00Z`,
   });
   (t.forms() as Record<string, unknown>[]).push(
-    row("ca-corisanne-1107", "dpoa", "Corrective Action Form", "2026-11-07", "draft"),
+    // The reader's own: a colleague's unsent Corrective Action draft is not theirs to read (Pau, 1 Jan 2027).
+    { ...row("ca-corisanne-1107", "dpoa", "Corrective Action Form", "2026-11-07", "draft"), created_by: "qa-manager" },
     row("ca-corisanne-1111", "dpoa", "Corrective Action Form", "2026-11-11"),
     row("ca-corisanne-1116", "dpoa", "Corrective Action Form", "2026-11-16"),
     row("coaching-corisanne-1109", "coaching", "Coaching Form", "2026-11-09"),

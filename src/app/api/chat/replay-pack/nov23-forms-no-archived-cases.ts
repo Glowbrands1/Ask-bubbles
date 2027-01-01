@@ -98,7 +98,8 @@ export const NOV23_FORMS_NO_ARCHIVED_CASES: ReplayCase[] = [
     async run(t: ReplayContext) {
       vi.setSystemTime(new Date("2026-11-20T20:54:00Z"));
       t.directory(STAFF);
-      t.as("location_manager", WEST_DODGE);
+      // A District Manager: another manager's unsent Corrective Action draft is not read by a store manager (Pau, 1 Jan 2027).
+      t.as("district_manager", WEST_DODGE, "dm-bramble-sexton");
       fileForms(t, "nov23-chat", "location_manager");
       t.modelSays("Here are the forms on file.");
       await t.thread().say("how many CA forms are on file this month?");
