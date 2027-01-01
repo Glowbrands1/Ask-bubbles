@@ -3,6 +3,7 @@ import { quoteNamesOption } from "@/lib/forms/option-label";
 import { whichFormChoice, whichFormEntry, type WhichFormEntry, type WhichFormRecord } from "./which-form";
 import "server-only";
 import { caDraftDetails, type CaDraftDetail } from "@/lib/forms/ca-draft-review";
+import type { WrittenFields } from "@/lib/forms/recorded-writes";
 import { heldForHr, hrApprovalEnabled, hrApprovedShownToAllEnabled, hrStatusLabel, mayReadHrApproved, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
 import { OFFER_PAY_ANNUAL_KEY, OFFER_PAY_BOX_KEYS, OFFER_PAY_HOURLY_KEY, OFFER_PAY_LINE_KEY, OFFER_PAY_STILL_NEEDED_LABEL, hasOfferPayBoxes, offerPayFromWords, offerPayPrinted, routeOfferPay, withOfferPayBoxes } from "@/lib/forms/offer-pay-boxes";
 
@@ -8158,10 +8159,12 @@ export async function editForm(
   const review = await import("@/lib/forms/ca-draft-review");
   const id = typeof input.instance_id === "string" ? input.instance_id.trim() : "";
   const before = hrApprovalEnabled() && FORM_ID.test(id) ? await (await import("@/lib/forms/instances")).loadInstance(id).catch(() => null) : null;
-  const result = await editFormUnrecorded(context, effects, input);
+  const { recordingWrites } = await import("@/lib/forms/recorded-writes");
+  const written: WrittenFields = new Map();
+  const result = await recordingWrites(id, written, () => editFormUnrecorded(context, effects, input));
   if (before && before.instance.createdBy !== context.actor.subject) {
     const hrApprover = await (await import("@/lib/forms/hr-approval-approvers")).resolveHrApprover(context.actor.subject);
-    await review.recordReviewEdit(before, { id: context.actor.subject, hrApprover });
+    await review.recordReviewEdit(before, { id: context.actor.subject, hrApprover }, written);
   }
   return result;
 }

@@ -683,8 +683,10 @@ function chatHalf(half: 0 | 1): string[] {
  * Quarters since 24 Nov 2026: the first third took 510 s of its 540 s on main fac6ee9 (the others 391 s and 393 s), and
  * the sibling app's ninth timed out the same day (ETIMEDOUT, no assertion failed) as cases were added. The job runs the
  * children one after another, so its total (28 of its 45 minutes) is unchanged.
+ * Fifths since 1 Jan 2027: the first quarter reached its 540 s on a pull request that added 3 cases (ETIMEDOUT, no
+ * assertion failed; the others 361 s, 384 s and 438 s).
  */
-const REPLAY_PACK_PARTS = 4;
+const REPLAY_PACK_PARTS = 5;
 const REPLAY_PACK_E2E = `${REPLAY_PACK}/replay-pack-e2e.test.ts`;
 const CHILDREN: readonly { readonly name: string; readonly paths: () => readonly string[]; readonly env?: Readonly<Record<string, string>> }[] = [
   { name: "src/lib/ai, src/lib/forms", paths: () => ["src/lib/ai", "src/lib/forms"] },

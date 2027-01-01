@@ -68,6 +68,7 @@ import { isIsoCalendarDate } from "./form-date-answer";
 import { getCurrentVersion, getVersion, type TemplateVersionRow } from "./repository";
 import { HELD_FOR_HR, asHrApprovalState, heldForHr, withoutHeldForHr, type HrApprovalState } from "./hr-approval-rules";
 import { editableDraftNow, inHrEditScope } from "./hr-edit-scope";
+import { noteWritten } from "./recorded-writes";
 import { hrHoldLive, releaseStaleHold } from "./hr-approval-approvers";
 import { COACHING_PERMISSION } from "./hr-coaching-hidden";
 
@@ -849,6 +850,7 @@ async function writeValues(
       })
     : await supabase.from("form_instance_values").upsert(rows, { onConflict: "instance_id,field_key" });
   if (error) throw new Error(`Could not save the form: ${error.message}`);
+  noteWritten(instanceId, rows);
 
   /*
    * ONE DATE EVERYWHERE. QA follow-up, 22 Oct 2026: `form_instances.form_date`
